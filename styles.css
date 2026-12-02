@@ -12,7 +12,16 @@ body {
   box-shadow: 0 0 26px #00e0ff66, inset 0 0 18px #00dcff33; background: #030a18f0;
 }
 .hud { width: 100%; padding: 8px 10px; border: 1px solid #49dcff55; background: linear-gradient(180deg, #0f2348c7, #081228a8); }
-.hud h1 { margin: 0; text-align: center; letter-spacing: 0.2rem; color: #ffe760; }
+.hud h1 {
+  margin: 0; text-align: center; letter-spacing: 0.2rem; color: #ffe760;
+  text-shadow: 0 0 6px #ffe76088, 0 0 18px #ff9f43aa, 0 0 34px #ff4f8a66;
+  animation: titleGlow 2.6s ease-in-out infinite alternate;
+}
+@keyframes titleGlow {
+  from { text-shadow: 0 0 5px #ffe76066, 0 0 14px #ff9f4399, 0 0 24px #ff4f8a44; }
+  to { text-shadow: 0 0 9px #ffe760cc, 0 0 24px #ff9f43dd, 0 0 44px #ff4f8a88; }
+}
+#combo { font-weight: bold; }
 .stats { margin-top: 8px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; font-size: 0.95rem; text-shadow: 0 0 8px #4be0ff44; }
 .meters { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
 .bomb-meter { display: flex; gap: 4px; margin-left: 6px; }
@@ -24,6 +33,12 @@ body {
 progress { width: 100%; height: 14px; accent-color: #ff5b8d; }
 
 .game-area { width: min(96vw, 640px); position: relative; }
+.game-area::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  background:
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 10, 0.38) 100%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px);
+}
 .debug-panel {
   position: absolute;
   top: 8px;
