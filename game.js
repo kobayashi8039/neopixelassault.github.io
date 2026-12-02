@@ -54,145 +54,232 @@ const BOSS_SCALE = 3;
 const BGM_FILE = 'Untitled.mp3';
 
 const sprites = {
+  // ---- Player ships: fighter jets (nose, glass canopy, swept wings, twin nozzles) ----
+  // FALCON: sleek standard-issue jet.
   playerFalcon: [
-    '00000000033000000000',
-    '00000000366300000000',
-    '000000036ff630000000',
-    '00000036ffff63000000',
-    '0000036ffffff6300000',
-    '000036ff9ff9ff630000',
-    '00036ffffffffff63000',
-    '0036ffffffffffff6300',
-    '036ffff333333ffff630',
-    '36fffff366663fffff63',
-    '36ffff36666663ffff63',
-    '036fff36666663fff630',
-    '0036ff366dd663ff6300',
-    '00036f3dddddd3f63000',
-    '0000363d9dd9d3630000',
-    '00000363dddd36300000',
-    '00000003300330000000',
-    '00000000000000000000',
+    '0000000000330000000000',
+    '0000000003kk3000000000',
+    '000000003kkkk300000000',
+    '00000003kkkkkk30000000',
+    '0000003hhhhhhhh3000000',
+    '000003hhhhhhhhhh300000',
+    '00003hh2hhhhhh2hh30000',
+    '0003hh22hhhhhh22hh3000',
+    '003hh222hhhhhh222hh300',
+    '03hh22hhhhhhhhhh22hh30',
+    '3hh22hhiihhhhiihh22hh3',
+    'hh22hhiiiiiiiiiihh22hh',
+    'h22hhiii333333iiihh22h',
+    '022hhii3dddddd3iihh220',
+    '0022hii3d7dd7d3iih2200',
+    '00022ii3dddddd3ii22000',
+    '00002iii3dddd3iii20000',
+    '000000iii3003iii000000',
+    '0000000ii3003ii0000000',
+    '00000000i3003i00000000',
   ],
+  // RAPTOR: aggressive interceptor, sharp nose, forward-swept wings.
   playerRaptor: [
-    '00000000088000000000',
-    '000000008cc800000000',
-    '00000008cffc80000000',
-    '0000008cffffc8000000',
-    '000008cf9ff9fc800000',
-    '00008cffffffffc80000',
-    '0008cffffffffffc8000',
-    '008cffffffffffffc800',
-    '08cffff888888ffffc80',
-    '8cfffff8cccc8fffffc8',
-    '8cffff8cccccc8ffffc8',
-    '08cfff8ccddcc8fffc80',
-    '008cff8cddddc8ffc800',
-    '0008cf8c9dd9c8fc8000',
-    '00008cc8dddd8cc80000',
-    '00000880888808800000',
-    '00000008000080000000',
-    '00000000000000000000',
+    '0000000000880000000000',
+    '0000000008kk8000000000',
+    '000000008kkkk800000000',
+    '00000008kkkkkk80000000',
+    '0000008iiiiiiii8000000',
+    '000008ii8iiii8ii800000',
+    '00008iii8iiii8iii80000',
+    '88808iiiiiiiiiiii80888',
+    '88888iiiii88iiiii88888',
+    '088888iii8888iii888880',
+    '00888iiiii88iiiii88800',
+    '00088iiiiiiiiiiii88000',
+    '00008iii3iiii3iii80000',
+    '000008ii3dddd3ii800000',
+    '0000008i3d77d3i8000000',
+    '00000008i3dd3i80000000',
+    '0000000083dd3800000000',
+    '0000000008338000000000',
+    '0000000000880000000000',
+    '0000000000000000000000',
   ],
+  // NOVA: heavy wide-body gunship, twin cannons, big engine band.
   playerNova: [
-    '00000000022000000000',
-    '000000002aa200000000',
-    '00000002aaaa20000000',
-    '0000002aaaaaa2000000',
-    '000002aa9aa9aa200000',
-    '00002aaaaaaaaaa20000',
-    '0002aaffaaaaffaa2000',
-    '002aaafffaafffaaa200',
-    '02aaffffffffffffaa20',
-    '2aaaffffffffffffaaa2',
-    '7aaffffffffffffffaa7',
-    '77aaffffaaaaffffaa77',
-    '07aa2222aaaa2222aa70',
-    '007a2dd2aaaa2dd2a700',
-    '0007adddaaaaddda7000',
-    '0000a9dd9aa9dd9a0000',
-    '00000adddaaddda00000',
-    '00000000000000000000',
+    '0020000000330000000200',
+    '0020000003kk3000000200',
+    '002000003kkkk300000200',
+    '00200003hhhhhh30000200',
+    '0000003hhhhhhhh3000000',
+    '000003hhhhhhhhhh300000',
+    '00003hh22hhhh22hh30000',
+    '0003hh2222hh2222hh3000',
+    '003hh22hhhhhhhh22hh300',
+    '03hh22hhiiiiiihh22hh30',
+    '3hh22hhiiiiiiiihh22hh3',
+    'hh22hhii777777iihh22hh',
+    'h22hhii7dddddd7iihh22h',
+    '022hii73d7dd7d37iih220',
+    '0022ii3dddddddd3ii2200',
+    '00022i3dddddddd3i22000',
+    '00002ii3dddddd3ii20000',
+    '000000iii3333iii000000',
+    '0000002ii3003ii2000000',
+    '00000000ii33ii00000000',
   ],
+  // ---- AEGIS defense machines ----
+  // scout: eye-drone — one big red eye, two side rotor rings, antenna.
   scout: [
-    '8000000000000008',
-    '8800000ee0000088',
-    '88800effffe00888',
-    '0880effffffe0880',
-    '008effffffffe800',
-    '00eeff9ff9ffee00',
-    '00eeffffffffee00',
-    '000effffffffe000',
-    '0000effffffe0000',
-    '00000effffe00000',
-    '000000eeee000000',
+    '0000000990000000',
+    '0000000ii0000000',
+    '3330iiiiiiii0333',
+    '3030ihhhhhhi0303',
+    '3030ihllllhi0303',
+    '3030ihlfllhi0303',
+    '3030ihhhhhhi0303',
+    '3330iiiiiiii0333',
+    '00000ii77ii00000',
+    '000000i77i000000',
+    '0000000ii0000000',
     '0000000000000000',
   ],
+  // tank: heavy turret mech — twin gun barrels, dome turret, armored skirt, treads.
   tank: [
-    '00077777700777777000',
-    '007gggggg77gggggg700',
-    '07gffffff77ffffffg70',
-    '7gff6666f77f6666ffg7',
-    '7ffffffff77ffffffff7',
-    '7fff6666f77f6666fff7',
-    '77ff6996f77f6996ff77',
-    '77fffffff77fffffff77',
-    '077f6666f77f6666f770',
-    '00777777700777777700',
-    '0007dddd7007dddd7000',
-    '00007dd700007dd70000',
-    '00000999000099900000',
-    '00000000000000000000',
+    '00000dd000000dd00000',
+    '00000dd000000dd00000',
+    '00000ddiiiiiidd00000',
+    '0000iihhhhhhhhii0000',
+    '000ihhhhilllihhhi000',
+    '00ihhhhhhhhhhhhhhi00',
+    '0ihh22hhhhhhhh22hhi0',
+    '0ihh22hiiiiiih22hhi0',
+    '0ihhhhhiiiiiihhhhhi0',
+    '00ihhhhiiiiiihhhhi00',
+    '00ijjjjjjjjjjjjjji00',
+    '0ijjj9jjjjjjjj9jjji0',
+    '0iddddiiddddiiddddi0',
+    '00dddddddddddddddd00',
   ],
+  // zig: insect drone, wings out (frame A).
   zig: [
-    '0c000000cc000000c0',
-    '0cc0000cccc0000cc0',
-    'ccc0cc0cccc0cc0ccc',
-    '0ccccffccccffcccc0',
-    '00cccfffccfffccc00',
-    '000ccf9fccf9fcc000',
-    '000cffffccffffc000',
-    '0000ccf0000fcc0000',
-    '00000cc0000cc00000',
-    '000000000000000000',
+    '0000000llll0000000',
+    '0000000icci0000000',
+    '000000icccci000000',
+    '00cc0iccllcci0cc00',
+    '0cccc0icccci0cccc0',
+    'cccc00icccci00cccc',
+    '0cc0000icci0000cc0',
+    '0000000icci0000000',
+    '00000000cc00000000',
+    '000000000c00000000',
   ],
+  // zig: insect drone, wings raised (frame B, flapping).
+  zigB: [
+    '0cc0000llll0000cc0',
+    '0ccc000icci000ccc0',
+    '00ccc0icccci0ccc00',
+    '000cciccllccicc000',
+    '00000iiccccii00000',
+    '000000icccci000000',
+    '0000000icci0000000',
+    '0000000icci0000000',
+    '00000000cc00000000',
+    '000000000c00000000',
+  ],
+  // gold: supply transport — golden cargo container in a carrier-drone frame.
   gold: [
-    '9000000990000009',
-    'g900009gg900009g',
-    'gg9009gggg9009gg',
-    'gggggggggggggggg',
-    'gffffffggffffffg',
-    'gf9999fggf9999fg',
-    'gffffffggffffffg',
-    '0gffffg00gffffg0',
-    '00gffg0000gffg00',
-    '000gg000000gg000',
-    '0009g000000g9000',
-    '0000000000000000',
+    '0000000ii0000000',
+    'i00000iiii00000i',
+    'ii000iggggi000ii',
+    '0ii0iggggggi0ii0',
+    '00iiggggggggii00',
+    '00iggg9999gggi00',
+    '00iggg9999gggi00',
+    '00iiggggggggii00',
+    '0ii0iggggggi0ii0',
+    'ii000iggggi000ii',
+    'i00000i77i00000i',
+    '00000ii00ii00000',
   ],
+  // boss: sector guardian — horned machine face, red eyes, core in the chest.
   boss: [
-    '000000000000077777770000000000000',
-    '0000000000077fffffff7700000000000',
-    '00000000077f888888888f77000000000',
-    '000000077f888888f888888f770000000',
-    '00000077f88fffffffffff88f77000000',
-    '0000077f8ff66fffffff66ff8f7700000',
-    '000077f8fffffffffffffffff8f770000',
-    '00077f8ff0ff0fffffff0ff0ff8f77000',
-    '0077f8fffffffffffffffffffff8f7700',
-    '077f8ff66ff66fff9fff66ff66ff8f770',
-    '77f8fffffffff9999999fffffffff8f77',
-    '77f8fffffffff9999999fffffffff8f77',
-    '077f8ff66ff66fff9fff66ff66ff8f770',
-    '0077f8fffffffffffffffffffff8f7700',
-    '00077f8ff0ff0fffffff0ff0ff8f77000',
-    '000077f8fffffffffffffffff8f770000',
-    '0000077f8ff66fffffff66ff8f7700000',
-    '00000077f88fffffffffff88f77000000',
-    '000000077feeeeeeeeeeeeef770000000',
-    '00000000077feeeeeeeeef77000000000',
-    '0000000000077fdddddf7700000000000',
-    '0000000000007d9d9d9d7000000000000',
+    '0n00000000000000nn0000000000000n0',
+    '0nn000000000000nnn000000000000nn0',
+    '00nn0000000000n9n000000000000nn00',
+    '00nnn000000000iiiii000000000nnn00',
+    '000nnn00000iiihhhhhiii00000nnn000',
+    '0000nnn000iihhlllllhhii000nnn0000',
+    '00000nn00iiihhlllllhhiii00nn00000',
+    '00000n00iiihhhhhhhhhhhiii00n00000',
+    '0000n0oohhhiihhhhhhhiihhhoo0n0000',
+    '0000n0oohhhii9999999iihhhoo0n0000',
+    '0000n0oohhhii9999999iihhhoo0n0000',
+    '0000n0oohhhiihhhhhhhiihhhoo0n0000',
+    '0000n0oohhhiidddddddiihhhoo0n0000',
+    '00000nn00iihhdddddddhhii00nn00000',
+    '000000nn0iiihhhhhhhhhiii0nn000000',
+    '0000000nnneeeeeeeeeeeeennn0000000',
+    '00000000nneeeeeeeeeeeeenn00000000',
+    '000000000neeeeeeeeeeeeen000000000',
+    '0000000000dddnnnnnnnddd0000000000',
+    '00000000000dnnnnnnnnnd00000000000',
+    '000000000000d9d9d9d9d000000000000',
+    '0000000000000d9d9d9d0000000000000',
+  ],
+  // boss arms (right side; the left arm is drawn mirrored). One sprite per pose.
+  // DOWN: arm hanging at the side, claw at the bottom.
+  bossArmDown: [
+    'eei0000000',
+    'eeee000000',
+    '0eee000000',
+    '0eeee00000',
+    '00eee00000',
+    '00eeee0000',
+    '000eei0000',
+    '000eeee000',
+    '0000eee000',
+    '0000eeee00',
+    '00000eei00',
+    '00000hhh00',
+    '0000h0h0h0',
+    '0000h0h0h0',
+    '00000h0h00',
+    '0000000000',
+  ],
+  // RAISED: arm up/out with the claw open (shoulder joint near the bottom).
+  bossArmRaised: [
+    '00000h00h0',
+    '00000h00h0',
+    '000000hh00',
+    '00000eei00',
+    '0000eeee00',
+    '0000eee000',
+    '000eee0000',
+    '000eei0000',
+    '00eeee0000',
+    '00eee00000',
+    '0eeee00000',
+    '0eee000000',
+    'eeee000000',
+    'eei0000000',
+    '0000000000',
+    '0000000000',
+  ],
+  // FIRE: arm thrust forward (toward the player), claw open.
+  bossArmFire: [
+    'eei0000000',
+    'eeee000000',
+    '0eeee00000',
+    '0eeee00000',
+    '0eeei00000',
+    '0eeee00000',
+    '00eeee0000',
+    '00eeee0000',
+    '00eeei0000',
+    '00eeee0000',
+    '000hhh0000',
+    '00h0h0h000',
+    '00h0h0h000',
+    '00h000h000',
+    '0000000000',
+    '0000000000',
   ],
   power: [
     '000aa000',
@@ -220,6 +307,13 @@ const palette = {
   e: '#ff3860',
   f: '#ffffff',
   g: '#ffb400',
+  h: '#aebfd4',
+  i: '#5b6b82',
+  j: '#2e3d55',
+  k: '#37e0ff',
+  l: '#ff2e4d',
+  n: '#8f1023',
+  o: '#e02340',
 };
 const playerSpriteMap = { falcon: sprites.playerFalcon, raptor: sprites.playerRaptor, nova: sprites.playerNova };
 const difficultyTable = {
@@ -230,9 +324,9 @@ const difficultyTable = {
 
 // Playable ships: stats are keyed by the playerSkin setting values.
 const SHIPS = {
-  falcon: { name: 'FALCON', trait: 'バランス型', speed: 6, cooldown: 10, bulletPower: 1, twin: false },
-  raptor: { name: 'RAPTOR', trait: '高速・連射', speed: 7.5, cooldown: 5, bulletPower: 0.8, twin: false },
-  nova: { name: 'NOVA', trait: '重装・高火力', speed: 5, cooldown: 12, bulletPower: 1, twin: true },
+  falcon: { name: 'FALCON', trait: '制式戦闘機', speed: 6, cooldown: 10, bulletPower: 1, twin: false },
+  raptor: { name: 'RAPTOR', trait: '高速迎撃機', speed: 7.5, cooldown: 5, bulletPower: 0.8, twin: false },
+  nova: { name: 'NOVA', trait: '重装砲撃機', speed: 5, cooldown: 12, bulletPower: 1, twin: true },
 };
 
 function currentShip() {
@@ -756,6 +850,7 @@ function spawnWave() {
       attackPhase: 0,
       burstCounter: 0,
       flash: 0, entering: 150, corePulse: 0,
+      armPose: 'down', strafePhase: Math.random() * Math.PI * 2, bobPhase: 0,
     };
     state.boss.y = -70;
     playScene(SCENES.boss, null);
@@ -818,8 +913,8 @@ function firePlayerBullets() {
     bullets.push({ x: state.player.x + 12, y: noseY - 1, vx: 0.7, vy: -8.9, power: ship.bulletPower });
     state.player.cooldown = ship.cooldown + 2;
   } else if (ship.twin) {
-    bullets.push({ x: state.player.x - 10, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
-    bullets.push({ x: state.player.x + 10, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
+    bullets.push({ x: state.player.x - 15, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
+    bullets.push({ x: state.player.x + 15, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
     state.player.cooldown = ship.cooldown;
   } else {
     bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
@@ -867,6 +962,12 @@ function collide(a, b) {
 
 function getEnemyBounds(enemy) {
   return { x: enemy.x, y: enemy.y, w: enemy.sprite[0].length * ENEMY_SCALE, h: enemy.sprite.length * ENEMY_SCALE };
+}
+
+// The zig insect drone flaps: two frames alternate every ~10 frames.
+function enemyDrawSprite(enemy) {
+  if (enemy.type !== 'zig') return enemy.sprite;
+  return Math.floor(state.time / 10 + enemy.phase * 5) % 2 === 0 ? sprites.zig : sprites.zigB;
 }
 
 function getPlayerBounds() {
@@ -945,19 +1046,93 @@ function handleInputMovement() {
   state.player.y += y * state.player.speed;
 }
 
+// ---------- Boss arms ----------
+// The boss has two clawed arms, authored as pixel sprites (right side
+// only; the left arm is drawn mirrored). Arms are visual + bullet
+// origins only — collisions stay body-only so an arm you cannot shoot
+// can never hurt you.
+// origin = shoulder joint position inside the arm sprite (pixels),
+// hand = claw centre inside the arm sprite (pixels).
+const BOSS_ARM = {
+  scale: 3,
+  shoulderX: 40,
+  shoulderY: -6,
+  poses: {
+    down: { sprite: 'bossArmDown', origin: { x: 1, y: 0 }, hand: { x: 6, y: 13 } },
+    raised: { sprite: 'bossArmRaised', origin: { x: 1, y: 13 }, hand: { x: 6, y: 1 } },
+    fire: { sprite: 'bossArmFire', origin: { x: 1, y: 0 }, hand: { x: 4, y: 13 } },
+  },
+};
+
+function bossArmBob() {
+  return Math.sin(state.time * 0.07) * 2.5;
+}
+
+// Pose follows the attack cycle: hands thrust forward (fire) just
+// before a fan/aimed volley, both arms raised around a radial burst,
+// hanging (with a gentle sway) otherwise and during entry.
+function bossArmPose(boss) {
+  if (!boss || boss.entering > 0) return 'down';
+  if (boss.attackPhase === 2) return boss.fireCooldown <= 12 ? 'raised' : 'down';
+  return boss.fireCooldown <= 16 ? 'fire' : 'down';
+}
+
+function bossHandPositions() {
+  const boss = state.boss;
+  if (!boss) return [];
+  const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
+  const dx = BOSS_ARM.shoulderX + (pose.hand.x - pose.origin.x) * BOSS_ARM.scale;
+  const dy = BOSS_ARM.shoulderY + (pose.hand.y - pose.origin.y) * BOSS_ARM.scale + bossArmBob();
+  return [
+    { x: boss.x - dx, y: boss.y + dy },
+    { x: boss.x + dx, y: boss.y + dy },
+  ];
+}
+
+function drawBossArms() {
+  const boss = state.boss;
+  const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
+  const sprite = sprites[pose.sprite];
+  const bob = bossArmBob();
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(boss.x, boss.y);
+    ctx.scale(side, 1);
+    drawSprite(
+      sprite,
+      BOSS_ARM.shoulderX - pose.origin.x * BOSS_ARM.scale,
+      BOSS_ARM.shoulderY - pose.origin.y * BOSS_ARM.scale + bob,
+      BOSS_ARM.scale,
+    );
+    ctx.restore();
+  }
+}
+
 function spawnBossPattern() {
   if (!state.boss) return;
   const boss = state.boss;
   const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  const hands = bossHandPositions();
 
   if (boss.attackPhase === 0) {
+    // Fan spread from the body; the centre and widest shots are
+    // replaced by claw shots from the hands (total count stays fair).
     for (let i = -5; i <= 5; i += 1) {
+      if (i === 0 || Math.abs(i) === 5) continue;
       state.enemyBullets.push({ x: boss.x, y: boss.y + 54, vx: i * 0.6 * speedMul, vy: (2.5 + Math.abs(i) * 0.18) * speedMul });
     }
+    for (const hand of hands) {
+      state.enemyBullets.push({ x: hand.x, y: hand.y, vx: (hand.x < boss.x ? -0.8 : 0.8) * speedMul, vy: 3.1 * speedMul });
+    }
   } else if (boss.attackPhase === 1) {
+    // Aimed spread: 3 from the body + 1 aimed shot from each claw.
     const angle = Math.atan2(state.player.y - boss.y, state.player.x - boss.x);
-    for (let i = -2; i <= 2; i += 1) {
+    for (let i = -1; i <= 1; i += 1) {
       state.enemyBullets.push({ x: boss.x, y: boss.y + 54, vx: Math.cos(angle + i * 0.15) * 3.2 * speedMul, vy: Math.sin(angle + i * 0.15) * 3.2 * speedMul });
+    }
+    for (const hand of hands) {
+      const ha = Math.atan2(state.player.y - hand.y, state.player.x - hand.x);
+      state.enemyBullets.push({ x: hand.x, y: hand.y, vx: Math.cos(ha) * 3.2 * speedMul, vy: Math.sin(ha) * 3.2 * speedMul });
     }
   } else {
     boss.burstCounter += 0.5;
@@ -1046,13 +1221,19 @@ function updateEntities() {
     if (state.boss.entering > 0) {
       state.boss.entering -= 1;
       state.boss.y += (130 - state.boss.y) * 0.045 + 0.6;
+      state.boss.armPose = 'down';
       if (state.boss.entering % 18 === 0) spawnParticles(state.boss.x, state.boss.y + 50, { count: 4, colors: ['#ff4f6d', '#ffe96d'], speed: 2, size: 2, gravity: 0.03 });
     } else {
-    state.boss.x += state.boss.direction * (2.2 + state.stage * 0.1);
-    if (state.boss.x < 130 || state.boss.x > canvas.width - 130) state.boss.direction *= -1;
+    // After entry the boss hovers: a gentle vertical bob plus a slow
+    // sine strafe that always stays inside the canvas margins.
+    state.boss.strafePhase = (state.boss.strafePhase || 0) + 0.011;
+    state.boss.x = canvas.width / 2 + Math.sin(state.boss.strafePhase) * (canvas.width / 2 - 170);
+    state.boss.bobPhase = (state.boss.bobPhase || 0) + 0.03;
+    state.boss.y = 130 + Math.sin(state.boss.bobPhase) * 10;
+    state.boss.armPose = bossArmPose(state.boss);
 
-    if (state.boss.entering <= 0) state.boss.fireCooldown -= 1;
-    if (state.boss.fireCooldown <= 0 && state.boss.entering <= 0) {
+    state.boss.fireCooldown -= 1;
+    if (state.boss.fireCooldown <= 0) {
       spawnBossPattern();
       state.boss.fireCooldown = Math.max(12, 26 - state.stage);
     }
@@ -1304,8 +1485,18 @@ function drawEntities() {
       ctx.beginPath(); ctx.arc(enemy.x, enemy.y, glowR, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
-    spriteCenterDraw(enemy.sprite, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
-    if (enemy.flash > 0) drawFlashSprite(enemy.sprite, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
+    const drawSpr = enemyDrawSprite(enemy);
+    spriteCenterDraw(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
+    if (enemy.type === 'gold') {
+      // blinking beacon on top of the transport frame
+      const blinkOn = Math.floor(state.time / 16) % 2 === 0;
+      ctx.save();
+      ctx.shadowColor = blinkOn ? '#ff2e4d' : '#ffffff'; ctx.shadowBlur = 10;
+      ctx.fillStyle = blinkOn ? '#ff2e4d' : '#ffffff';
+      ctx.beginPath(); ctx.arc(enemy.x + shakeX, enemy.y - (drawSpr.length * ENEMY_SCALE) / 2 - 5, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    if (enemy.flash > 0) drawFlashSprite(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
     if (enemy.maxHp > 1) {
       const barY = enemy.y + (enemy.sprite.length * ENEMY_SCALE) / 2 + 4;
       ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(enemy.x - 15, barY - 1, 30, 5);
@@ -1315,6 +1506,7 @@ function drawEntities() {
   }
 
   if (state.boss) {
+    drawBossArms();
     spriteCenterDraw(sprites.boss, state.boss.x, state.boss.y, BOSS_SCALE);
     if (state.boss.flash > 0) drawFlashSprite(sprites.boss, state.boss.x, state.boss.y, BOSS_SCALE);
     // pulsing core
@@ -1396,8 +1588,13 @@ function drawEntities() {
 }
 
 function drawScreenTexts() {
-  ctx.fillStyle = '#aef3ff'; ctx.font = '16px "Courier New", monospace'; ctx.textAlign = 'left';
-  ctx.fillText(`DIFF: ${state.settings.difficulty.toUpperCase()}  SKIN: ${state.settings.playerSkin.toUpperCase()}`, 10, 24);
+  // Difficulty / skin readout is debug information: only drawn in debug
+  // mode (the DOM debug panel carries the rest). It used to sit dimly in
+  // the top-left corner during normal play and hurt readability.
+  if (state.debug.enabled) {
+    ctx.fillStyle = '#c7f5ff'; ctx.font = '16px "Courier New", monospace'; ctx.textAlign = 'left';
+    ctx.fillText(`DIFF: ${state.settings.difficulty.toUpperCase()}  SKIN: ${state.settings.playerSkin.toUpperCase()}`, 10, 24);
+  }
 
   // bomb / hit screen flash
   if (state.flashTimer > 0) {
@@ -1411,17 +1608,21 @@ function drawScreenTexts() {
     vg.addColorStop(0, 'rgba(255,0,40,0)'); vg.addColorStop(1, `rgba(255,0,40,${pulse})`);
     ctx.fillStyle = vg; ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
-  // combo counter (scales in, fades out)
+  // combo counter (scales in, fades out) — dark backing pill + bright
+  // colors and a stronger glow so it stays readable over any background
   if (state.combo > 1 && state.comboTimer > 0 && state.started) {
     const fade = Math.min(1, state.comboTimer / 40);
     const scale = state.comboTimer > 185 ? 1 + (state.comboTimer - 185) * 0.03 : 1;
     ctx.save(); ctx.translate(canvas.width - 86, 64); ctx.scale(scale, scale);
+    ctx.globalAlpha = fade * 0.55; ctx.fillStyle = '#02040f';
+    if (typeof ctx.roundRect === 'function') { ctx.beginPath(); ctx.roundRect(-54, -32, 108, 56, 12); ctx.fill(); }
+    else ctx.fillRect(-54, -32, 108, 56);
     ctx.globalAlpha = fade; ctx.textAlign = 'center';
-    ctx.font = 'bold 26px "Courier New", monospace';
-    ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 12;
-    ctx.fillStyle = state.combo >= 5 ? '#ffe96d' : '#ffb37a';
+    ctx.font = 'bold 28px "Courier New", monospace';
+    ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 18;
+    ctx.fillStyle = state.combo >= 5 ? '#fff3a0' : '#ffc98a';
     ctx.fillText(`x${state.combo}`, 0, 0);
-    ctx.font = 'bold 11px "Courier New", monospace'; ctx.shadowBlur = 0; ctx.fillStyle = '#ffd9ae';
+    ctx.font = 'bold 11px "Courier New", monospace'; ctx.shadowBlur = 6; ctx.shadowColor = '#ff9f43'; ctx.fillStyle = '#ffffff';
     ctx.fillText('COMBO', 0, 16);
     ctx.restore(); ctx.globalAlpha = 1;
   }
@@ -1576,10 +1777,17 @@ function applySettingsFromUI() {
   syncBgmPlayback();
 }
 
+// In-game compact mode: while a run is active the header collapses to a
+// slim bar (CSS: body.in-game) so the battlefield gets the space back.
+function setInGame(on) {
+  document.body.classList.toggle('in-game', on);
+}
+
 function startFromNewGame() {
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
   // Intro cutscene first; the run (and BGM) starts when it ends or is skipped.
@@ -1594,6 +1802,7 @@ function startFromSave() {
   ensureAudio();
   const save = loadProgress();
   state.started = true;
+  setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
   syncBgmPlayback();
@@ -1607,6 +1816,7 @@ function startFromSave() {
 
 function restartFromGameOver() {
   if (!state.started || state.running) return;
+  setInGame(true);
   const save = loadProgress();
   if (save) resetGame(save.stage, save.score, 3);
   else resetGame(1, 0, 3);
@@ -1620,6 +1830,7 @@ function backToTitle() {
   // Save the run in progress so Continue can pick it up from the title.
   if (state.started) saveProgress();
   state.started = false;
+  setInGame(false);
   state.running = false;
   state.paused = false;
   stopBgm();
