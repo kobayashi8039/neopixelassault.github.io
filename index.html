@@ -10,6 +10,18 @@
     <main class="game-shell">
       <header class="hud">
         <h1>NEO PIXEL ASSAULT</h1>
+        <p class="subtitle">― ピクセル化災厄に抗え ―</p>
+        <div class="title-cast">
+          <div class="cast-member">
+            <img id="castAoi" class="cast-avatar" alt="黒瀬アオイ" />
+            <span class="cast-name aoi">アオイ</span>
+          </div>
+          <p id="castGreeting" class="cast-greeting mira"></p>
+          <div class="cast-member">
+            <img id="castMira" class="cast-avatar" alt="ミラ" />
+            <span class="cast-name mira">ミラ</span>
+          </div>
+        </div>
         <div class="stats">
           <span id="score">SCORE: 000000</span>
           <span id="lives">LIVES: 3</span>
@@ -73,18 +85,21 @@
               <span class="ship-name">FALCON</span>
               <span class="ship-trait">制式戦闘機</span>
               <span class="ship-stats">バランス型：速度・火力ともに標準</span>
+              <span class="ship-bars"></span>
             </button>
             <button type="button" class="ship-card" data-ship="raptor">
               <canvas class="ship-preview" width="60" height="54" aria-hidden="true"></canvas>
               <span class="ship-name">RAPTOR</span>
               <span class="ship-trait">高速迎撃機</span>
               <span class="ship-stats">高速・連射：素早く動けて手数が多い</span>
+              <span class="ship-bars"></span>
             </button>
             <button type="button" class="ship-card" data-ship="nova">
               <canvas class="ship-preview" width="60" height="54" aria-hidden="true"></canvas>
               <span class="ship-name">NOVA</span>
               <span class="ship-trait">重装砲撃機</span>
               <span class="ship-stats">重装・高火力：ツインショット / 速度は遅め</span>
+              <span class="ship-bars"></span>
             </button>
           </div>
         </div>
@@ -134,6 +149,7 @@
             </select>
           </label>
         </div>
+        <p class="press-start">PRESS START<span>ボタンを押して開始</span></p>
         <div class="menu-actions">
           <button id="startButton" type="button" class="primary-btn">新規ゲーム開始</button>
           <button id="continueButton" type="button" class="ghost-btn">セーブから再開</button>

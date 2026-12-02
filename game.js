@@ -45,6 +45,9 @@ const csSkip = document.getElementById('csSkip');
 const commsToast = document.getElementById('commsToast');
 const commsToastPortrait = document.getElementById('commsToastPortrait');
 const commsToastText = document.getElementById('commsToastText');
+const castAoi = document.getElementById('castAoi');
+const castMira = document.getElementById('castMira');
+const castGreeting = document.getElementById('castGreeting');
 
 const SAVE_KEY = 'neo-pixel-assault-save-v2';
 const WAVES_PER_STAGE = 5;
@@ -52,6 +55,13 @@ const PLAYER_SCALE = 3;
 const ENEMY_SCALE = 3;
 const BOSS_SCALE = 3;
 const BGM_FILE = 'Untitled.mp3';
+// Golden core (gold-enemy drop only): OVERDRIVE lasts 12s of game time.
+const OVERDRIVE_FRAMES = 12 * 60;
+// Bomb tuning (round 5 nerf): strong against small fry, no longer a
+// guaranteed full wipe. Tanks are armoured and take reduced blast
+// damage; the boss takes ~10% of its max HP (min 4).
+const BOMB_ENEMY_DAMAGE = 6;
+const BOMB_TANK_DAMAGE = 3;
 
 const sprites = {
   // ---- Player ships: fighter jets (nose, glass canopy, swept wings, twin nozzles) ----
@@ -356,6 +366,19 @@ const state = {
   cutscene: false, gameOverSceneShown: false, rareToastStage: 0,
   nebulaBlobs: Array.from({ length: 7 }, (_, i) => ({ x: (i * 97 + 60) % 640, y: (i * 173 + 40) % 800, r: 90 + (i % 3) * 55, hue: ['#7b4dff', '#ff4f8a', '#2a7bff', '#00c2a8'][i % 4], speed: 0.12 + (i % 3) * 0.08 })),
   starLayers: [0.5, 1.2, 2.4].map((sp) => Array.from({ length: 45 }, () => ({ x: Math.random() * 640, y: Math.random() * 800, speed: sp * (0.7 + Math.random() * 0.6), size: sp < 1 ? 1 : sp < 2 ? 2 : 3 }))),
+  // Background depth layers: mid-ground debris silhouettes drifting
+  // between the far stars and the gameplay, plus sparse fast dust in
+  // the near foreground for a sense of speed.
+  debris: Array.from({ length: 6 }, (_, i) => ({
+    x: (i * 113 + 70) % 640, y: (i * 211 + 90) % 800,
+    size: 13 + (i % 3) * 7, speed: 0.55 + (i % 4) * 0.18,
+    drift: (i % 2 === 0 ? 1 : -1) * 0.12,
+    pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((i * 37 + k * 53) % 40) / 100),
+  })),
+  dust: Array.from({ length: 14 }, () => ({ x: Math.random() * 640, y: Math.random() * 800, speed: 5.5 + Math.random() * 3.5, size: 1 + Math.random() * 1.4 })),
+  nebulaCache: null,
+  overdrive: 0,
+  bombFx: null,
   powerSpawnTimer: 0,
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
@@ -798,6 +821,8 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.effects = [];
   state.boss = null;
   state.particles = []; state.popups = []; state.flashTimer = 0; state.warningTimer = 0; state.muzzle = 0;
+  state.overdrive = 0;
+  state.bombFx = null;
   state.powerSpawnTimer = 260;
   state.gameOverSceneShown = false;
   state.rareToastStage = 0;
@@ -905,21 +930,25 @@ function firePlayerBullets() {
   if (state.player.cooldown > 0 || !state.running) return;
 
   const ship = currentShip();
+  // OVERDRIVE (golden core): damage x2 and fire cooldown halved,
+  // applied as multipliers on top of the ship's own stats.
+  const od = state.overdrive > 0;
+  const power = ship.bulletPower * (od ? 2 : 1);
   const noseY = state.player.y - state.player.height / 2;
   const bullets = [];
+  let baseCooldown = ship.cooldown;
   if (state.player.weapon === 'TRIPLE') {
-    bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.4, power: ship.bulletPower });
-    bullets.push({ x: state.player.x - 12, y: noseY - 1, vx: -0.7, vy: -8.9, power: ship.bulletPower });
-    bullets.push({ x: state.player.x + 12, y: noseY - 1, vx: 0.7, vy: -8.9, power: ship.bulletPower });
-    state.player.cooldown = ship.cooldown + 2;
+    bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.4, power });
+    bullets.push({ x: state.player.x - 12, y: noseY - 1, vx: -0.7, vy: -8.9, power });
+    bullets.push({ x: state.player.x + 12, y: noseY - 1, vx: 0.7, vy: -8.9, power });
+    baseCooldown = ship.cooldown + 2;
   } else if (ship.twin) {
-    bullets.push({ x: state.player.x - 15, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
-    bullets.push({ x: state.player.x + 15, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
-    state.player.cooldown = ship.cooldown;
+    bullets.push({ x: state.player.x - 15, y: noseY - 4, vx: 0, vy: -9.5, power });
+    bullets.push({ x: state.player.x + 15, y: noseY - 4, vx: 0, vy: -9.5, power });
   } else {
-    bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
-    state.player.cooldown = ship.cooldown;
+    bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.5, power });
   }
+  state.player.cooldown = Math.max(1, Math.round(baseCooldown * (od ? 0.5 : 1)));
 
   state.bullets.push(...bullets);
   state.muzzle = 4;
@@ -927,33 +956,63 @@ function firePlayerBullets() {
   playSfx('shot');
 }
 
-function useBomb() {
-  if (!state.running || state.bombs <= 0 || state.cutscene) return;
-  state.bombs -= 1;
+// Bomb kills finish here once their staggered delay runs out: the
+// explosion, score and drops land as the shockwave reaches the enemy.
+function finalizeBombKill(enemy) {
+  state.score += enemy.score;
+  if (enemy.type === 'gold') {
+    addPopup(enemy.x, enemy.y - 24, 'RARE!', '#ffd700');
+    state.powerups.push({ x: enemy.x, y: enemy.y, vy: 1.7, kind: 'core' });
+  }
+  spawnExplosion(enemy.x, enemy.y, false);
+  playSfx('explosion');
+  enemy.y = canvas.height + 120;
+  enemy.dying = undefined;
+}
+
+// Detonation lands ~0.15s after the button press (the charge-up runs
+// on the bombFx timeline in updateEntities). Enemy bullets are still
+// all cleared — that is the bomb's defensive value — but hull damage
+// is tuned down (see BOMB_*_DAMAGE) and deaths ripple outward from
+// the ship instead of everything vanishing in one frame.
+function detonateBomb() {
+  const fx = state.bombFx;
+  if (!fx || fx.detonated) return;
+  fx.detonated = true;
   state.enemyBullets = [];
+  state.flashTimer = 12;
+  state.shake = Math.max(state.shake, 16);
+  // Shockwave ring 1 of 3; rings 2 and 3 follow on the timeline.
+  state.effects.push({ x: state.player.x, y: state.player.y, life: 30, maxLife: 30, color: '#8ff5ff', radius: 10, type: 'shockwave' });
+  spawnParticles(state.player.x, state.player.y, { count: 34, colors: ['#8ff5ff', '#ffe96d', '#ffffff'], speed: 5.4, size: 2.4, gravity: 0 });
+  state.popups.push({ x: canvas.width / 2, y: canvas.height / 2 - 70, text: 'BOMB!', color: '#ffe96d', life: 52, maxLife: 52, big: true });
   for (const enemy of state.enemies) {
-    enemy.hp -= 4;
+    if (enemy.dying !== undefined) continue;
+    enemy.hp -= enemy.type === 'tank' ? BOMB_TANK_DAMAGE : BOMB_ENEMY_DAMAGE;
+    enemy.flash = 6;
     if (enemy.hp <= 0) {
-      state.score += enemy.score;
-      if (enemy.type === 'gold') {
-        addPopup(enemy.x, enemy.y - 24, 'RARE!', '#ffd700');
-        dropPowerup(enemy.x, enemy.y, true);
-      }
-      spawnExplosion(enemy.x, enemy.y, false);
-      enemy.y = canvas.height + 80;
-      playSfx('explosion');
+      const dist = Math.hypot(enemy.x - state.player.x, enemy.y - state.player.y);
+      enemy.dying = Math.min(18, Math.round(dist / 34));
     }
   }
   if (state.boss) {
-    state.boss.hp -= 30;
+    const dmg = Math.max(4, Math.round(state.boss.maxHp * 0.1));
+    state.boss.hp -= dmg;
+    state.boss.flash = 6;
+    addPopup(state.boss.x, state.boss.y + 64, `-${dmg}`, '#ff9f80');
     addEffect(state.boss.x, state.boss.y, '#ff4f8a');
     playSfx('bossHit');
   }
-  state.shake = Math.max(state.shake, 14);
-  state.flashTimer = 10;
-  state.effects.push({ x: state.player.x, y: state.player.y, life: 30, maxLife: 30, color: '#8ff5ff', radius: 10, type: 'shockwave' });
-  state.effects.push({ x: state.player.x, y: state.player.y, life: 22, maxLife: 22, color: '#ffe96d', radius: 6, type: 'shockwave' });
-  spawnParticles(state.player.x, state.player.y, { count: 30, colors: ['#8ff5ff', '#ffe96d', '#ffffff'], speed: 5, size: 2.4, gravity: 0 });
+  playSfx('explosion');
+}
+
+function useBomb() {
+  if (!state.running || state.bombs <= 0 || state.cutscene || state.bombFx) return;
+  state.bombs -= 1;
+  // The presentation runs on a short timeline in updateEntities:
+  // charge (0.15s) -> detonation flash -> 3 staggered shockwaves,
+  // with enemy deaths rippling outward by distance.
+  state.bombFx = { t: 0, detonated: false };
 }
 
 function collide(a, b) {
@@ -990,13 +1049,16 @@ function onEnemyKilled(enemy) {
   state.combo = Math.min(9, state.combo + 1);
   state.comboTimer = 200;
   spawnExplosion(enemy.x, enemy.y, enemy.type === 'tank');
-  // Gold enemies always drop a powerup.
-  dropPowerup(enemy.x, enemy.y, enemy.type === 'gold');
+  // Gold enemies always drop the golden core (OVERDRIVE); normal
+  // enemies keep the usual random-drop chance.
+  if (enemy.type === 'gold') state.powerups.push({ x: enemy.x, y: enemy.y, vy: 1.7, kind: 'core' });
+  else dropPowerup(enemy.x, enemy.y);
   playSfx('explosion');
 }
 
 function playerHit() {
   if (state.player.invincible > 0) return;
+  state.overdrive = 0;
   state.hitsTaken += 1;
   if (!state.settings.invincibleMode) state.lives -= 1;
   state.player.invincible = 120;
@@ -1019,7 +1081,13 @@ function applyPowerup(kind) {
   if (kind === 'life') state.lives = Math.min(5, state.lives + 1);
   else if (kind === 'bomb') state.bombs = Math.min(5, state.bombs + 1);
   else if (kind === 'shield') state.player.invincible = Math.max(state.player.invincible, 180);
-  else {
+  else if (kind === 'core') {
+    // Golden core: OVERDRIVE for 12s. Re-pickup refreshes the timer.
+    // All boosts are computed from state.overdrive each frame, so
+    // expiry / death / leaving the run reverts cleanly by itself.
+    state.overdrive = OVERDRIVE_FRAMES;
+    addPopup(state.player.x, state.player.y - 46, 'OVERDRIVE!', '#ffd700');
+  } else {
     state.player.weapon = 'TRIPLE';
     state.player.weaponTimer = 600;
   }
@@ -1042,8 +1110,10 @@ function handleInputMovement() {
     y = state.touch.dy;
   }
 
-  state.player.x += x * state.player.speed;
-  state.player.y += y * state.player.speed;
+  // OVERDRIVE also boosts thrust by 25%.
+  const spd = state.player.speed * (state.overdrive > 0 ? 1.25 : 1);
+  state.player.x += x * spd;
+  state.player.y += y * spd;
 }
 
 // ---------- Boss arms ----------
@@ -1152,6 +1222,30 @@ function updateEntities() {
   if (state.warningTimer > 0) state.warningTimer -= 1;
   if (state.flashTimer > 0) state.flashTimer -= 1;
   if (state.muzzle > 0) state.muzzle -= 1;
+  // OVERDRIVE countdown. updateEntities only runs during active play,
+  // so the timer naturally pauses while a cutscene is open.
+  if (state.overdrive > 0) {
+    state.overdrive -= 1;
+    if (state.time % 3 === 0 && state.particles.length < MAX_PARTICLES) {
+      state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 46, y: state.player.y + (Math.random() - 0.5) * 34, vx: (Math.random() - 0.5) * 0.5, vy: 1 + Math.random(), life: 0, maxLife: 14 + Math.random() * 8, size: 1.3 + Math.random() * 1.5, color: ['#ffd700', '#ffe96d', '#fff6c9'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
+    }
+  }
+  // Bomb presentation timeline: charge sparks gather at the ship for
+  // ~0.15s, then detonation, then shockwave rings 2 and 3 stagger out.
+  if (state.bombFx) {
+    const fx = state.bombFx;
+    fx.t += 1;
+    if (!fx.detonated && fx.t <= 9 && state.particles.length < MAX_PARTICLES) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 34 + Math.random() * 14;
+      state.particles.push({ x: state.player.x + Math.cos(a) * r, y: state.player.y + Math.sin(a) * r, vx: -Math.cos(a) * 2.4, vy: -Math.sin(a) * 2.4, life: 0, maxLife: 12, size: 1.6, color: ['#8ff5ff', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 1, shape: 'spark' });
+    }
+    if (!fx.detonated && fx.t >= 9) detonateBomb();
+    if (fx.detonated && (fx.t === 17 || fx.t === 25)) {
+      state.effects.push({ x: state.player.x, y: state.player.y, life: 30, maxLife: 30, color: fx.t === 17 ? '#ffe96d' : '#ffffff', radius: 8, type: 'shockwave' });
+    }
+    if (fx.t > 60) state.bombFx = null;
+  }
   // engine exhaust: animated particles under the ship
   if (state.time % 2 === 0) {
     state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 6, y: state.player.y + state.player.height / 2 + 2, vx: (Math.random() - 0.5) * 0.5, vy: 2.2 + Math.random() * 1.4, life: 0, maxLife: 16 + Math.random() * 8, size: 1.6 + Math.random() * 1.8, color: ['#42ff9e', '#52ffd9', '#ffe96d'][state.time % 3], gravity: -0.01, drag: 0.98, shape: 'flame' });
@@ -1191,6 +1285,12 @@ function updateEntities() {
   state.enemyBullets = state.enemyBullets.filter((b) => b.y < canvas.height + 35 && b.x > -30 && b.x < canvas.width + 30);
 
   for (const enemy of state.enemies) {
+    // Bomb-killed enemies hang frozen until their staggered death lands.
+    if (enemy.dying !== undefined) {
+      enemy.dying -= 1;
+      if (enemy.dying <= 0) finalizeBombKill(enemy);
+      continue;
+    }
     if (enemy.flash > 0) enemy.flash -= 1;
     if (enemy.hitShake > 0) enemy.hitShake -= 1;
     // Golden rare enemy leaves a sparkle trail.
@@ -1212,7 +1312,9 @@ function updateEntities() {
       playSfx('enemyShot');
     }
 
-    if (enemy.y > canvas.height + 40) enemy.y = -40;
+    // Only living enemies loop back to the top; a dead one parked
+    // off-screen (bomb kill) must stay there until it is filtered.
+    if (enemy.y > canvas.height + 40 && enemy.hp > 0) enemy.y = -40;
   }
 
   if (state.boss) {
@@ -1282,6 +1384,7 @@ function resolveCollisions() {
   for (const bullet of state.bullets) {
     const bulletBox = { x: bullet.x, y: bullet.y, w: bullet.laser ? 8 : 6, h: bullet.laser ? 20 : 10 };
     for (const enemy of state.enemies) {
+      if (enemy.dying !== undefined) continue;
       if (!collide(bulletBox, getEnemyBounds(enemy))) continue;
       bullet.y = -100;
       enemy.hp -= bullet.power;
@@ -1317,6 +1420,7 @@ function resolveCollisions() {
   }
 
   for (const enemy of state.enemies) {
+    if (enemy.dying !== undefined) continue;
     if (!collide(playerBox, getEnemyBounds(enemy))) continue;
     enemy.y = canvas.height + 120;
     playerHit();
@@ -1364,25 +1468,83 @@ function drawStarLayers(alphaMul = 1) {
     }
   });
 }
+// Nebula colour blobs are pre-rendered to an offscreen canvas once
+// per stage/theme (radial gradients every frame were the expensive
+// part); the layer then scrolls very slowly under the stars.
+function getNebulaLayer() {
+  const key = `${currentTheme()}:${state.stage}:${state.settings.stageTheme}`;
+  if (state.nebulaCache && state.nebulaCache.key === key) return state.nebulaCache.canvas;
+  const off = document.createElement('canvas');
+  off.width = canvas.width;
+  off.height = canvas.height;
+  const octx = off.getContext('2d');
+  for (const blob of state.nebulaBlobs) {
+    const rg = octx.createRadialGradient(blob.x, blob.y, 0, blob.x, blob.y, blob.r);
+    rg.addColorStop(0, `${blob.hue}55`); rg.addColorStop(1, `${blob.hue}00`);
+    octx.fillStyle = rg;
+    octx.beginPath(); octx.arc(blob.x, blob.y, blob.r, 0, Math.PI * 2); octx.fill();
+  }
+  state.nebulaCache = { key, canvas: off };
+  return off;
+}
+
+// Far-back ringed planet for the nebula sector; drifts almost
+// imperceptibly so the scene feels deep rather than flat.
+function drawNebulaPlanet() {
+  const now = performance.now();
+  const px = 508 + Math.sin(now * 0.00011) * 6;
+  const py = 150 + Math.sin(now * 0.00007) * 9;
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  const pg = ctx.createRadialGradient(px - 18, py - 20, 6, px, py, 58);
+  pg.addColorStop(0, '#3d2a6e'); pg.addColorStop(0.6, '#241a4d'); pg.addColorStop(1, '#120b2e');
+  ctx.fillStyle = pg;
+  ctx.beginPath(); ctx.arc(px, py, 54, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(190,150,255,0.38)'; ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.ellipse(px, py, 96, 22, -0.32, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(120,220,255,0.22)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(px, py, 109, 27, -0.32, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+
 function drawNebulaBackground() {
   const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
   g.addColorStop(0, '#1a2a70'); g.addColorStop(1, '#080b1f');
   ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  for (const blob of state.nebulaBlobs) {
-    blob.y += blob.speed;
-    if (blob.y - blob.r > canvas.height) { blob.y = -blob.r; blob.x = Math.random() * canvas.width; }
-    const rg = ctx.createRadialGradient(blob.x, blob.y, 0, blob.x, blob.y, blob.r);
-    rg.addColorStop(0, `${blob.hue}55`); rg.addColorStop(1, `${blob.hue}00`);
-    ctx.fillStyle = rg;
-    ctx.beginPath(); ctx.arc(blob.x, blob.y, blob.r, 0, Math.PI * 2); ctx.fill();
-  }
+  drawNebulaPlanet();
+  const layer = getNebulaLayer();
+  const oy = (state.time * 0.12) % canvas.height;
+  ctx.drawImage(layer, 0, -oy);
+  ctx.drawImage(layer, 0, canvas.height - oy);
   drawStarLayers(1);
+}
+
+// Far-back wireframe moon for the grid layer: outline + latitude /
+// longitude ellipses, drifting a few pixels over a long period.
+function drawGridMoon() {
+  const now = performance.now();
+  const mx = 118 + Math.sin(now * 0.00007) * 5;
+  const my = 106 + Math.cos(now * 0.00009) * 5;
+  const r = 62;
+  ctx.save();
+  ctx.fillStyle = 'rgba(83,220,255,0.05)';
+  ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(83,220,255,0.4)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.stroke();
+  for (const f of [-0.55, 0, 0.55]) {
+    ctx.beginPath();
+    ctx.ellipse(mx, my + f * r, r * Math.sqrt(1 - f * f), Math.max(4, r * 0.32 * Math.sqrt(1 - f * f)), 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.beginPath(); ctx.ellipse(mx, my, r * 0.34, r, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
 }
 
 function drawGridBackground() {
   const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
   g.addColorStop(0, '#02101c'); g.addColorStop(0.45, '#032230'); g.addColorStop(1, '#050a18');
   ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawGridMoon();
   drawStarLayers(0.35);
   const horizon = 150; const cx = canvas.width / 2; const t = (performance.now() * 0.05) % 1;
   ctx.strokeStyle = 'rgba(83, 220, 255, 0.28)'; ctx.lineWidth = 1;
@@ -1407,10 +1569,27 @@ function drawSunsetBackground() {
   const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
   g.addColorStop(0, '#4b1f4f'); g.addColorStop(0.55, '#ff6f61'); g.addColorStop(1, '#1d1d3f');
   ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = 'rgba(255, 234, 130, 0.42)';
-  ctx.beginPath(); ctx.arc(canvas.width / 2, 190, 95, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255, 180, 120, 0.16)';
-  ctx.beginPath(); ctx.arc(canvas.width / 2, 190, 135, 0, Math.PI * 2); ctx.fill();
+  // Big low sun with retro banding: the disc is clipped, then stripes
+  // of the sky gradient are painted back over it, widening downward.
+  const sx = canvas.width / 2;
+  const sy = 308;
+  const sr = 128;
+  const halo = ctx.createRadialGradient(sx, sy, sr * 0.4, sx, sy, sr * 2.1);
+  halo.addColorStop(0, 'rgba(255,190,110,0.35)'); halo.addColorStop(1, 'rgba(255,190,110,0)');
+  ctx.fillStyle = halo; ctx.fillRect(sx - sr * 2.1, sy - sr * 2.1, sr * 4.2, sr * 4.2);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.clip();
+  ctx.fillStyle = 'rgba(255,216,130,0.6)';
+  ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  ctx.fillStyle = g;
+  let by = sy - sr + 30;
+  let gap = 2.5;
+  while (by < sy + sr) {
+    ctx.fillRect(sx - sr, by, sr * 2, gap);
+    by += 16 + gap;
+    gap += 1.7;
+  }
+  ctx.restore();
   drawStarLayers(0.55);
 }
 
@@ -1419,6 +1598,49 @@ function drawBackground() {
   if (theme === 'grid') drawGridBackground();
   else if (theme === 'sunset') drawSunsetBackground();
   else drawNebulaBackground();
+}
+
+// Mid layer: dark asteroid silhouettes drifting between the far
+// background and the gameplay plane.
+function drawDebris() {
+  ctx.save();
+  for (const rock of state.debris) {
+    rock.y += rock.speed;
+    rock.x += rock.drift;
+    if (rock.y - rock.size > canvas.height) { rock.y = -rock.size; rock.x = Math.random() * canvas.width; }
+    if (rock.x < -40) rock.x = canvas.width + 30;
+    if (rock.x > canvas.width + 40) rock.x = -30;
+    ctx.beginPath();
+    for (let k = 0; k < rock.pts.length; k += 1) {
+      const a = (k / rock.pts.length) * Math.PI * 2;
+      const rr = rock.size * rock.pts[k];
+      const px = rock.x + Math.cos(a) * rr;
+      const py = rock.y + Math.sin(a) * rr;
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(13,17,30,0.88)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,180,230,0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Foreground: sparse fast dust streaks close to the camera. Kept
+// tiny and translucent so they sell speed without hiding gameplay.
+function drawDust() {
+  ctx.save();
+  ctx.fillStyle = '#cfe9ff';
+  for (const d of state.dust) {
+    d.y += d.speed;
+    if (d.y > canvas.height + 4) { d.y = -4; d.x = Math.random() * canvas.width; }
+    ctx.globalAlpha = 0.22;
+    ctx.fillRect(d.x, d.y, d.size, d.size * 3.2);
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
 }
 
 function drawFlashSprite(sprite, cx, cy, scale) {
@@ -1437,12 +1659,32 @@ const POWER_STYLE = {
   life: { color: '#62ffb0', dark: '#063d22', label: '+', name: 'LIFE' },
   bomb: { color: '#ff7c9f', dark: '#4d0f24', label: 'B', name: 'BOMB' },
   shield: { color: '#6ee7ff', dark: '#083344', label: 'S', name: 'SHIELD' },
+  core: { color: '#ffd700', dark: '#4d3800', label: '◆', name: 'CORE' },
 };
 function drawPowerup(power) {
   const st = POWER_STYLE[power.kind] || POWER_STYLE.weapon;
   const pulse = 1 + Math.sin(state.time * 0.14 + power.x * 0.05) * 0.12;
   const r = 13 * pulse;
   ctx.save();
+  if (power.kind === 'core') {
+    // Golden core: a slowly rocking diamond with a bright heart,
+    // clearly distinct from the round normal powerups.
+    ctx.translate(power.x, power.y);
+    ctx.rotate(Math.PI / 4 + Math.sin(state.time * 0.1 + power.x * 0.03) * 0.16);
+    ctx.shadowColor = st.color; ctx.shadowBlur = 20;
+    ctx.fillStyle = st.dark; ctx.fillRect(-r * 0.8, -r * 0.8, r * 1.6, r * 1.6);
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = st.color; ctx.lineWidth = 2; ctx.strokeRect(-r * 0.8, -r * 0.8, r * 1.6, r * 1.6);
+    ctx.fillStyle = '#fff3a0'; ctx.fillRect(-r * 0.32, -r * 0.32, r * 0.64, r * 0.64);
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,215,0,0.55)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(power.x, power.y, r + 5 + Math.sin(state.time * 0.14) * 1.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = st.color; ctx.font = 'bold 8px "Courier New", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(st.name, power.x, power.y + r + 10);
+    ctx.restore(); ctx.textBaseline = 'alphabetic';
+    return;
+  }
   ctx.shadowColor = st.color; ctx.shadowBlur = 14;
   ctx.fillStyle = st.dark; ctx.beginPath(); ctx.arc(power.x, power.y, r, 0, Math.PI * 2); ctx.fill();
   ctx.shadowBlur = 0;
@@ -1554,6 +1796,22 @@ function drawEntities() {
       ctx.beginPath(); ctx.arc(state.player.x, state.player.y, sr - 5, state.time * 0.05, state.time * 0.05 + Math.PI * 1.4); ctx.stroke();
       ctx.restore();
     }
+    // OVERDRIVE golden aura
+    if (state.overdrive > 0) {
+      const ar = state.player.width / 2 + 18 + Math.sin(state.time * 0.22) * 3;
+      ctx.save(); ctx.strokeStyle = 'rgba(255,215,0,0.9)'; ctx.lineWidth = 2.5; ctx.shadowColor = '#ffd700'; ctx.shadowBlur = 16;
+      ctx.beginPath(); ctx.arc(state.player.x, state.player.y, ar, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,243,160,0.7)'; ctx.lineWidth = 1.5; ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.arc(state.player.x, state.player.y, ar - 6, -state.time * 0.09, -state.time * 0.09 + Math.PI * 1.3); ctx.stroke();
+      ctx.restore();
+    }
+    // bomb charge-up glow gathering at the ship
+    if (state.bombFx && !state.bombFx.detonated) {
+      ctx.save(); ctx.globalAlpha = 0.35 + 0.3 * Math.sin(state.time * 0.6);
+      ctx.fillStyle = '#bff3ff'; ctx.shadowColor = '#8ff5ff'; ctx.shadowBlur = 20;
+      ctx.beginPath(); ctx.arc(state.player.x, state.player.y, 6 + state.bombFx.t * 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
   }
 
   // particles
@@ -1578,11 +1836,19 @@ function drawEntities() {
       ctx.beginPath(); ctx.arc(effect.x, effect.y, effect.radius, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     }
   }
-  // score popups
-  ctx.save(); ctx.textAlign = 'center'; ctx.font = 'bold 13px "Courier New", monospace';
+  // score popups (big ones, e.g. BOMB!, get a headline treatment)
+  ctx.save(); ctx.textAlign = 'center';
   for (const pop of state.popups) {
     ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
-    ctx.fillStyle = pop.color; ctx.fillText(pop.text, pop.x, pop.y);
+    ctx.fillStyle = pop.color;
+    if (pop.big) {
+      ctx.font = 'bold 42px "Courier New", monospace';
+      ctx.shadowColor = pop.color; ctx.shadowBlur = 22;
+    } else {
+      ctx.font = 'bold 13px "Courier New", monospace';
+      ctx.shadowBlur = 0;
+    }
+    ctx.fillText(pop.text, pop.x, pop.y);
   }
   ctx.restore(); ctx.globalAlpha = 1;
 }
@@ -1626,6 +1892,22 @@ function drawScreenTexts() {
     ctx.fillText('COMBO', 0, 16);
     ctx.restore(); ctx.globalAlpha = 1;
   }
+  // OVERDRIVE countdown chip (golden core active)
+  if (state.overdrive > 0 && state.started) {
+    const sec = Math.ceil(state.overdrive / 60);
+    ctx.save(); ctx.translate(118, 64); ctx.textAlign = 'center';
+    ctx.globalAlpha = 0.55; ctx.fillStyle = '#1a1200';
+    if (typeof ctx.roundRect === 'function') { ctx.beginPath(); ctx.roundRect(-106, -32, 212, 56, 12); ctx.fill(); }
+    else ctx.fillRect(-106, -32, 212, 56);
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 24px "Courier New", monospace';
+    ctx.shadowColor = '#ffd700'; ctx.shadowBlur = 16;
+    ctx.fillStyle = '#ffe96d';
+    ctx.fillText('OVERDRIVE', 0, 0);
+    ctx.font = 'bold 12px "Courier New", monospace'; ctx.shadowBlur = 6; ctx.fillStyle = '#ffffff';
+    ctx.fillText(`${sec}s`, 0, 17);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
   // WARNING banner before boss
   if (state.warningTimer > 0 && Math.floor(state.time / 14) % 2 === 0) {
     ctx.save(); ctx.textAlign = 'center';
@@ -1652,6 +1934,39 @@ function drawScreenTexts() {
 
   if (!state.started) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // Hero presentation: the selected ship, large, hovering over a
+    // glow ring with its engine flame lit. Swaps with ship selection.
+    const heroSprite = playerSpriteMap[state.settings.playerSkin] || sprites.playerFalcon;
+    const hx = canvas.width / 2;
+    const hy = 262 + Math.sin(performance.now() * 0.0016) * 8;
+    const heroScale = PLAYER_SCALE * 2;
+    const heroHalfH = (heroSprite.length * heroScale) / 2;
+    ctx.save();
+    const hg = ctx.createRadialGradient(hx, hy, 10, hx, hy, 130);
+    hg.addColorStop(0, 'rgba(56,225,255,0.30)'); hg.addColorStop(1, 'rgba(56,225,255,0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.arc(hx, hy, 130, 0, Math.PI * 2); ctx.fill();
+    // engine flame
+    const flame = 16 + Math.sin(performance.now() * 0.02) * 5 + Math.random() * 3;
+    const flameY = hy + heroHalfH - 2;
+    ctx.shadowColor = '#42ff9e'; ctx.shadowBlur = 14;
+    const fg = ctx.createLinearGradient(0, flameY, 0, flameY + flame + 14);
+    fg.addColorStop(0, 'rgba(255,255,255,0.9)'); fg.addColorStop(0.3, 'rgba(82,255,217,0.85)'); fg.addColorStop(1, 'rgba(66,255,158,0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.moveTo(hx - 11, flameY);
+    ctx.lineTo(hx + 11, flameY);
+    ctx.lineTo(hx, flameY + flame + 14);
+    ctx.closePath(); ctx.fill();
+    ctx.shadowBlur = 0;
+    spriteCenterDraw(heroSprite, hx, hy, heroScale);
+    // glow ring platform under the ship
+    ctx.strokeStyle = 'rgba(56,225,255,0.65)'; ctx.lineWidth = 2.5;
+    ctx.shadowColor = '#38e1ff'; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.ellipse(hx, hy + heroHalfH + 34, 96, 15, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(167,139,250,0.4)'; ctx.lineWidth = 1.5; ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.ellipse(hx, hy + heroHalfH + 34, 118, 20, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
     ctx.fillStyle = '#fff07a'; ctx.textAlign = 'center'; ctx.font = 'bold 38px "Courier New", monospace';
     ctx.fillText('NEO PIXEL ASSAULT', canvas.width / 2, canvas.height / 2 - 20);
     ctx.font = '18px "Courier New", monospace'; ctx.fillStyle = '#9effe7';
@@ -1704,11 +2019,13 @@ function frame() {
   }
 
   drawBackground();
+  drawDebris();
   if (state.started && state.running && !state.paused && !state.cutscene) {
     updateEntities();
     resolveCollisions();
   }
   drawEntities();
+  drawDust();
   drawScreenTexts();
   updateHud();
   updateDebugPanel();
@@ -1757,6 +2074,54 @@ function renderShipPreviews() {
         pctx.fillRect(ox + col * scale, oy + row * scale, scale, scale);
       }
     }
+  });
+}
+
+// ---------- Title screen cast & ship stat bars ----------
+const TITLE_GREETINGS = [
+  { who: 'mira', text: 'ミラ「今日も宙域をキレイにしよっ！」' },
+  { who: 'mira', text: 'ミラ「汚染率はまだ高いまま。……出撃準備はOK？」' },
+  { who: 'aoi', text: 'アオイ「……解像度、取り戻す。行くよ、ミラ」' },
+  { who: 'mira', text: 'ミラ「黄金のキャッシュを見つけたら絶対に拾ってね！」' },
+];
+let titleGreetingIdx = 0;
+
+function rotateTitleGreeting() {
+  if (!castGreeting) return;
+  const g = TITLE_GREETINGS[titleGreetingIdx % TITLE_GREETINGS.length];
+  titleGreetingIdx += 1;
+  castGreeting.textContent = g.text;
+  castGreeting.className = `cast-greeting ${g.who}`;
+}
+
+function initTitleCast() {
+  if (castAoi) {
+    const src = portraitFor('aoi');
+    if (src) castAoi.src = src;
+  }
+  if (castMira) {
+    const src = portraitFor('mira');
+    if (src) castMira.src = src;
+  }
+  rotateTitleGreeting();
+  setInterval(rotateTitleGreeting, 4200);
+}
+
+// Mini stat bars on the ship cards, derived from SHIPS so the bars
+// can never drift away from the real stats. POW counts NOVA's twin
+// cannons; ROF is normalised so RAPTOR (fastest) reads full.
+function renderShipBars() {
+  shipCards.forEach((card) => {
+    const host = card.querySelector('.ship-bars');
+    if (!host) return;
+    const ship = SHIPS[card.dataset.ship];
+    if (!ship) return;
+    const rows = [
+      ['SPD', Math.round((ship.speed / 7.5) * 100)],
+      ['POW', Math.round(((ship.bulletPower * (ship.twin ? 2 : 1)) / 2) * 100)],
+      ['ROF', Math.round((5 / ship.cooldown) * 100)],
+    ];
+    host.innerHTML = rows.map(([label, v]) => `<span class="stat-row"><i>${label}</i><span class="bar"><span class="fill" style="width:${v}%"></span></span></span>`).join('');
   });
 }
 
@@ -1846,6 +2211,8 @@ function backToTitle() {
   state.warningTimer = 0;
   state.flashTimer = 0;
   state.shake = 0;
+  state.overdrive = 0;
+  state.bombFx = null;
   state.keys.clear();
   resetStick();
   menuPanel.classList.remove('hidden');
@@ -1951,6 +2318,8 @@ updateContinueButton();
 updateControlModeUI();
 applyShipStats();
 renderShipPreviews();
+renderShipBars();
 updateShipCards();
+initTitleCast();
 ctx.font = '14px "Courier New", monospace';
 frame();
