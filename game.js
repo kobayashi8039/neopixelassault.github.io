@@ -9,6 +9,7 @@ const waveEl = document.getElementById('wave');
 const weaponEl = document.getElementById('weapon');
 const comboEl = document.getElementById('combo');
 const bossBar = document.getElementById('bossBar');
+const bossLabel = document.getElementById('bossLabel');
 const bombMeter = document.getElementById('bombMeter');
 const lifeMeter = document.getElementById('lifeMeter');
 
@@ -301,6 +302,164 @@ const sprites = {
     '00affa00',
     '000aa000',
   ],
+  // ---- Round 6 roster additions ----
+  // weaver: teal hover-dart drone (stage 2+), sine-weaves across the field.
+  weaver: [
+    '0000000990000000',
+    '0000000ii0000000',
+    '0000iiiiiiii0000',
+    '00ttihhhhhhiitt0',
+    '0tttihkffkhittt0',
+    '0tttihhhhhhittt0',
+    '00ttiiiiiiiitt00',
+    '0000ii7777ii0000',
+    '00000i7777i00000',
+    '0000000ii0000000',
+  ],
+  // diver: orange dart drone (stage 2+); telegraphs, then dives at the player.
+  diver: [
+    '0000000770000000',
+    '0000007777000000',
+    '0000077ii7770000',
+    '000077iiii777000',
+    '00077iillii77700',
+    '0077iiiiiiii7770',
+    '077iiiiiiiiii770',
+    '77iiiiiiiiiiii77',
+    '00iiiiiiiiiiii00',
+    '000iii7777iii000',
+    '0000ii7777ii0000',
+    '00000i7777i00000',
+    '0000007777000000',
+    '0000000770000000',
+  ],
+  // splitter: green bulky pod (stage 3+); splits into two minis when killed.
+  splitter: [
+    '000000iiiiii000000',
+    '0000ii666666ii0000',
+    '000i6666666666i000',
+    '00i666iiiiii666i00',
+    '0i66ii666666ii66i0',
+    '0i6ii66llll66ii6i0',
+    'i66ii66666666ii66i',
+    'i66iiiiiiiiiiii66i',
+    '0i6666666666666i00',
+    '00ii6666666666ii00',
+    '0000iiiiiiiiii0000',
+    '00000jjjjjjjj00000',
+    '000000jjjjjj000000',
+  ],
+  // mini: small fast drone spawned by a dying splitter.
+  mini: [
+    '0000ii0000',
+    '00iiiiii00',
+    '0ihllllhi0',
+    'ihhlfflhhi',
+    '0ihhhhhhi0',
+    '00ii77ii00',
+    '000i77i000',
+  ],
+  // mortar: tank variant with three mortar tubes (stage 3+), 3-way spread.
+  mortar: [
+    '00000660066006600000',
+    '00000jj00jj00jj00000',
+    '00000jjiiiiiijj00000',
+    '0000iihhhhhhhhii0000',
+    '000ihhhhi6666ihhhi00',
+    '00ihhhhhhhhhhhhhhi00',
+    '0ihh66hhhhhhhh66hhi0',
+    '0ihh66hiiiiiih66hhi0',
+    '0ihhhhhiiiiiihhhhhi0',
+    '00ihhhhiiiiiihhhhi00',
+    '00ijjjjjjjjjjjjjji00',
+    '0ijjj6jjjjjjjj6jjji0',
+    '0iddddiiddddiiddddi0',
+    '00dddddddddddddddd00',
+  ],
+  // boss form 2: twin cruiser — wide hull, two side pods (stage 2, 6, ...).
+  bossCruiser: [
+    '0000000000000000000990000000000000000000',
+    '000000000000000000iiii000000000000000000',
+    '000000000000000iihhhhhhii000000000000000',
+    '000000000000iihhhhhhhhhhhhii000000000000',
+    '0000000ooiihhhhhhhhhhhhhhhhhhiioo0000000',
+    '0000ooooiihhhhhhhhhhhhhhhhhhhhiioooo0000',
+    '00oohhiieeeeeeeeeeeeeeeeeeeeeeeeiihhoo00',
+    '00oohhiieeeeee999999999999eeeeeeiihhoo00',
+    '00oohhiieeeeeeeeeeddddeeeeeeeeeeiihhoo00',
+    '0000ooooiihhhhhhhhhhhhhhhhhhhhiioooo0000',
+    '0000000ooiihhhhhhhhhhhhhhhhhhiioo0000000',
+    '000000000000iijjjjjjjjjjjjii000000000000',
+    '0000000000000000i777777i0000000000000000',
+    '0000000000000000007777000000000000000000',
+  ],
+  // boss form 3: NOISE avatar — glitch face (stage 3, 7, ...).
+  bossAvatar: [
+    '0000nn000000000000000000nn0000',
+    '000nnn000000000000000000nnn000',
+    '00000nnnnnnnnnnnnnnnnnnnn00000',
+    '0000nnnnnnnnnnnnnnnnnnnnnn0000',
+    '000nniiiiiiiiiiiiiiiiiiiinn000',
+    '000nniiiikkiiiiiiiikkiiiinn000',
+    '00nniiilllliiiiiiiilllliiinn00',
+    '00nniiilffliiiiiiiilffliiinn00',
+    '00nniiilllliiiiiiiilllliiinn00',
+    '000nniiiiiiiiiiiiiiiiiiiinn000',
+    '000nniiiiiieeeeeeeeiiiiiinn000',
+    '000nniiiiiiefefefefiiiiiinn000',
+    '000nniiiiiieeeeeeeeiiiiiinn000',
+    '0000nniiiiiiiiiiiiiiiiiinn0000',
+    '00000nnnnnnnnnnnnnnnnnnnn00000',
+    '0000000nnnnnnnnnnnnnnnn0000000',
+    '000000000eennnnnnnnee000000000',
+    '000000000000ennnne000000000000',
+    '00000000000000ee00000000000000',
+  ],
+  // secret boss: mother core hull (46x16, drawn at scale 7 ≈ 322px wide).
+  motherHull: [
+    '00000000000000000000nnnnnn00000000000000000000',
+    '0000000000000000iinnnnnnnnnnii0000000000000000',
+    '000000000000iinnnnnnnnnnnnnnnnnnii000000000000',
+    '00000000ooiinnnnnnnnnnnnnnnnnnnnnniioo00000000',
+    '00000oooiieeeeeeeeeeeeeeeeeeeeeeeeeeiiooo00000',
+    '000ooohhiieeeeeeeeeeeeeeeeeeeeeeeeeeiihhooo000',
+    '0oohhiieeeeeeeeoooo99999999ooooeeeeeeeeiihhoo0',
+    '0oohhiieeeeeeoooooo99999999ooooooeeeeeeiihhoo0',
+    '0oohhiieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeiihhoo0',
+    '000ooohhiieeeeeeeeeeeeeeeeeeeeeeeeeeiihhooo000',
+    '00000oooiieeeeeeeeeeeeeeeeeeeeeeeeeeiiooo00000',
+    '00000000ooiijjjjjjjjjjjjjjjjjjjjjjiioo00000000',
+    '000000000000iijjjjjjjjjjjjjjjjjjii000000000000',
+    '0000000000000000007777777777000000000000000000',
+    '0000000000000000000077777700000000000000000000',
+    '0000000000000000000000770000000000000000000000',
+  ],
+  // mother core part: side cannon (aimed shots).
+  motherCannon: [
+    '0000jjjjjj0000',
+    '000jddddddj000',
+    '00jddllllddj00',
+    '00jddddddddj00',
+    '0jjjdd77ddjjj0',
+    '0jddddddddddj0',
+    '00dddddddddd00',
+    '000dddddddd000',
+  ],
+  // mother core part: sub-core (radial mini-bursts).
+  motherCorePart: [
+    '0000iiii0000',
+    '00iieeeeii00',
+    '00ieeeeeei00',
+    '0iee9999eei0',
+    '0ie999999ei0',
+    'ieee9999eeei',
+    'ieee9999eeei',
+    '0ie999999ei0',
+    '0iee9999eei0',
+    '00ieeeeeei00',
+    '00iieeeeii00',
+    '0000iiii0000',
+  ],
 };
 
 const palette = {
@@ -324,6 +483,7 @@ const palette = {
   l: '#ff2e4d',
   n: '#8f1023',
   o: '#e02340',
+  t: '#2dd4bf',
 };
 const playerSpriteMap = { falcon: sprites.playerFalcon, raptor: sprites.playerRaptor, nova: sprites.playerNova };
 const difficultyTable = {
@@ -377,6 +537,22 @@ const state = {
   })),
   dust: Array.from({ length: 14 }, () => ({ x: Math.random() * 640, y: Math.random() * 800, speed: 5.5 + Math.random() * 3.5, size: 1 + Math.random() * 1.4 })),
   nebulaCache: null,
+  // Round 6 background depth: a far nebula layer scrolling slower
+  // than the near one, distant fleet silhouettes at mid-far depth,
+  // and two bigger near-camera rocks hugging the screen edges.
+  nebulaCacheFar: null,
+  fleet: [
+    { x: 96, y: 150, s: 1.0, speed: 0.16 },
+    { x: 420, y: 340, s: 1.35, speed: 0.12 },
+    { x: 230, y: 570, s: 0.8, speed: 0.2 },
+    { x: 520, y: 690, s: 1.15, speed: 0.14 },
+  ],
+  fleetCache: null,
+  debrisNear: [
+    { x: 42, y: 210, size: 30, speed: 1.7, drift: 0.05, pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((91 + k * 41) % 40) / 100) },
+    { x: 592, y: 620, size: 26, speed: 1.9, drift: -0.04, pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((57 + k * 61) % 40) / 100) },
+  ],
+  bossName: null,
   overdrive: 0,
   bombFx: null,
   powerSpawnTimer: 0,
@@ -608,8 +784,18 @@ function updateHud() {
   weaponEl.textContent = `WEAPON: ${state.player.weapon}${weaponTimerSec}  BG: ${currentTheme().toUpperCase()}`;
   if (comboEl) comboEl.textContent = state.combo > 1 && state.comboTimer > 0 ? `COMBO: x${state.combo}` : 'COMBO: —';
   if (comboEl) comboEl.style.color = state.combo >= 5 ? '#ffe96d' : '#dbf7ff';
-  if (state.boss) { bossBar.value = Math.max(0, state.boss.hp); bossBar.max = state.boss.maxHp; }
-  else { bossBar.value = 0; bossBar.max = 100; }
+  if (bossLabel) bossLabel.textContent = state.boss ? state.boss.name : 'BOSS';
+  if (state.boss) {
+    if (state.boss.form === 'mother') {
+      // The bar tracks the whole fortress: center core + live parts.
+      const partsHp = state.boss.parts.reduce((sum, p) => sum + (p.alive ? Math.max(0, p.hp) : 0), 0);
+      bossBar.max = state.boss.totalMaxHp || state.boss.maxHp;
+      bossBar.value = Math.max(0, state.boss.hp) + partsHp;
+    } else {
+      bossBar.value = Math.max(0, state.boss.hp);
+      bossBar.max = state.boss.maxHp;
+    }
+  } else { bossBar.value = 0; bossBar.max = 100; }
 }
 
 // ---------- Cutscenes (紙芝居) ----------
@@ -637,6 +823,16 @@ const SCENES = {
     { who: 'mira', text: 'アオイ、帰還信号送ったよ。……また行こう、今度は最後まで' },
   ],
 };
+// Boss scene: Mira's first line names the actual form that is about
+// to appear (ガーディアン / ツインクルーザー / NOISEアバター /
+// マザーコア); the NOISE and Aoi lines stay as written.
+function bossSceneLines(name) {
+  return [
+    { who: 'mira', text: `大型反応接近…${name}、来るよ！` },
+    SCENES.boss[1],
+    SCENES.boss[2],
+  ];
+}
 const STAGE_BRIEFINGS = {
   1: [
     { who: 'mira', text: 'STAGE 1、ネビュラ宙域。乗っ取られた偵察ドローンが多いよ' },
@@ -823,6 +1019,8 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.particles = []; state.popups = []; state.flashTimer = 0; state.warningTimer = 0; state.muzzle = 0;
   state.overdrive = 0;
   state.bombFx = null;
+  state.bossName = null;
+  pendingEnemySpawns.length = 0;
   state.powerSpawnTimer = 260;
   state.gameOverSceneShown = false;
   state.rareToastStage = 0;
@@ -831,14 +1029,29 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   updateHud();
 }
 
+// Enemy roster (round 6): waves draw from a stage-gated pool, so the
+// cast keeps changing as the player descends. `noFire` types never use
+// the generic aimed-shot block (diver dives instead; mini just darts).
+const ENEMY_DEFS = {
+  scout: { hp: 1, speedX: 1.6, speedY: 1.05, fire: 130, score: 130, sprite: 'scout' },
+  tank: { hp: 4, speedX: 0.8, speedY: 0.7, fire: 180, score: 250, sprite: 'tank' },
+  zig: { hp: 2, speedX: 2.2, speedY: 0.95, fire: 120, score: 180, sprite: 'zig' },
+  gold: { hp: 3, speedX: 2.4, speedY: 1.6, fire: 200, score: 5000, sprite: 'gold' },
+  weaver: { hp: 2, speedX: 1.4, speedY: 0.8, fire: 150, score: 200, sprite: 'weaver' },
+  diver: { hp: 2, speedX: 0.6, speedY: 0.55, fire: 9999, score: 220, sprite: 'diver', noFire: true },
+  splitter: { hp: 5, speedX: 0.9, speedY: 0.6, fire: 170, score: 300, sprite: 'splitter' },
+  mini: { hp: 1, speedX: 2.6, speedY: 2.3, fire: 9999, score: 60, sprite: 'mini', noFire: true },
+  mortar: { hp: 5, speedX: 0.7, speedY: 0.65, fire: 210, score: 320, sprite: 'mortar' },
+};
+
+// Enemies spawned as a side effect of a kill (splitter -> minis) are
+// queued here and drained at the top of updateEntities, so a kill
+// handler never mutates the enemies array mid-iteration.
+const pendingEnemySpawns = [];
+
 function spawnEnemy(type, x, y) {
   const diff = difficultyTable[state.settings.difficulty];
-  const base = {
-    scout: { hp: 1, speedX: 1.6, speedY: 1.05, fire: 130, score: 130, sprite: 'scout' },
-    tank: { hp: 4, speedX: 0.8, speedY: 0.7, fire: 180, score: 250, sprite: 'tank' },
-    zig: { hp: 2, speedX: 2.2, speedY: 0.95, fire: 120, score: 180, sprite: 'zig' },
-    gold: { hp: 3, speedX: 2.4, speedY: 1.6, fire: 200, score: 5000, sprite: 'gold' },
-  }[type];
+  const base = ENEMY_DEFS[type] || ENEMY_DEFS.scout;
 
   const stageMul = 1 + (state.stage - 1) * 0.14;
   state.enemies.push({
@@ -848,6 +1061,10 @@ function spawnEnemy(type, x, y) {
     speedX: base.speedX * diff.enemySpeedMul * (Math.random() > 0.5 ? 1 : -1),
     speedY: base.speedY * diff.enemySpeedMul,
     fireCooldown: base.fire * diff.enemyFireMul * (0.65 + Math.random() * 0.7),
+    noFire: !!base.noFire,
+    vx: 0, vy: 0,
+    mode: type === 'diver' ? 'descend' : null,
+    modeTimer: type === 'diver' ? 90 + Math.floor(Math.random() * 70) : 0,
     score: Math.floor(base.score * stageMul),
     sprite: sprites[base.sprite],
     flash: 0, hitShake: 0,
@@ -858,27 +1075,78 @@ function spawnEnemy(type, x, y) {
 function setBanner(text, sub = '', life = 110, color = '#ffe760') {
   state.banner = { text, sub, life, max: life, color };
 }
+// Stage-gated wave roster: new cast members join as stages progress
+// so the same enemies never run for the whole game.
+function wavePool(stage) {
+  const pool = [
+    { type: 'scout', w: 45 },
+    { type: 'zig', w: 33 },
+    { type: 'tank', w: 22 },
+  ];
+  if (stage >= 2) pool.push({ type: 'weaver', w: 16 }, { type: 'diver', w: 12 });
+  if (stage >= 3) pool.push({ type: 'splitter', w: 12 }, { type: 'mortar', w: 10 });
+  return pool;
+}
+
+function pickWaveType(stage) {
+  const pool = wavePool(stage);
+  const total = pool.reduce((sum, e) => sum + e.w, 0);
+  let roll = Math.random() * total;
+  for (const entry of pool) {
+    roll -= entry.w;
+    if (roll <= 0) return entry.type;
+  }
+  return 'scout';
+}
+
 function spawnWave() {
   if (state.waveInStage === WAVES_PER_STAGE) {
+    const form = bossFormForStage(state.stage);
+    const formDef = BOSS_FORMS[form];
     state.warningTimer = 150;
-    setBanner('WARNING', 'LARGE ENEMY APPROACHING', 150, '#ff4f6d');
+    state.bossName = formDef.name;
+    setBanner('WARNING', formDef.name, 150, '#ff4f6d');
     const diff = difficultyTable[state.settings.difficulty];
-    const maxHp = Math.max(40, Math.floor((350 + state.stage * 120) * diff.bossHpMul * 0.1));
+    const baseHp = Math.max(40, Math.floor((350 + state.stage * 120) * diff.bossHpMul * 0.1));
+    const maxHp = Math.round(baseHp * (formDef.hpMul || 1));
     state.boss = {
+      form,
+      name: formDef.name,
       x: canvas.width / 2,
-      y: 130,
+      y: -70,
       hp: maxHp,
       maxHp,
       direction: 1,
-      fireCooldown: 24,
+      fireCooldown: 30,
       summonCooldown: 140,
       attackPhase: 0,
       burstCounter: 0,
       flash: 0, entering: 150, corePulse: 0,
       armPose: 'down', strafePhase: Math.random() * Math.PI * 2, bobPhase: 0,
+      homeY: formDef.homeY || 130,
+      spiralAngle: 0, blinkTimer: 140, pendingBurst: 0, driftPhase: 0,
     };
-    state.boss.y = -70;
-    playScene(SCENES.boss, null);
+    if (form === 'mother') {
+      // Secret boss: total effective HP is ~7x a normal boss of this
+      // stage. Each of the 4 parts holds 15% of the total; the center
+      // core holds the remaining 40% and is shielded until every part
+      // is destroyed.
+      const total = Math.round(baseHp * 7);
+      const partHp = Math.round(total * 0.15);
+      const centerHp = total - partHp * 4;
+      state.boss.hp = centerHp;
+      state.boss.maxHp = centerHp;
+      state.boss.totalMaxHp = total;
+      state.boss.centerOpen = false;
+      state.boss.scoreBonus = 50000 * (state.stage / 4);
+      state.boss.parts = [
+        { kind: 'cannon', dx: -118, dy: 30, hp: partHp, maxHp: partHp, alive: true, flash: 0, fireCooldown: 80, phase: 0 },
+        { kind: 'cannon', dx: 118, dy: 30, hp: partHp, maxHp: partHp, alive: true, flash: 0, fireCooldown: 120, phase: 0 },
+        { kind: 'core', dx: -58, dy: 38, hp: partHp, maxHp: partHp, alive: true, flash: 0, fireCooldown: 150, phase: 0 },
+        { kind: 'core', dx: 58, dy: 38, hp: partHp, maxHp: partHp, alive: true, flash: 0, fireCooldown: 190, phase: 0 },
+      ];
+    }
+    playScene(bossSceneLines(formDef.name), null);
     return;
   }
   setBanner(state.waveInStage === 1 ? `STAGE ${state.stage}` : `WAVE ${state.waveInStage}`, state.waveInStage === 1 ? 'AREA START' : '', 90);
@@ -887,8 +1155,7 @@ function spawnWave() {
   for (let i = 0; i < count; i += 1) {
     const x = 48 + ((i * 56) % (canvas.width - 96));
     const y = 36 + Math.floor(i / 9) * 52;
-    const roll = Math.random();
-    let type = roll < 0.45 ? 'scout' : roll < 0.78 ? 'zig' : 'tank';
+    let type = pickWaveType(state.stage);
     // Rare golden enemy: ~4% of scouts in normal waves become 'gold'.
     if (type === 'scout' && Math.random() < 0.04) type = 'gold';
     if (type === 'gold') showRareToast();
@@ -956,10 +1223,19 @@ function firePlayerBullets() {
   playSfx('shot');
 }
 
+// A dying splitter breaks into two mini drones that dart away
+// down-left / down-right. Queued, not spawned inline (see
+// pendingEnemySpawns).
+function queueSplitterMinis(enemy) {
+  pendingEnemySpawns.push({ type: 'mini', x: enemy.x - 14, y: enemy.y, vx: -1.7 });
+  pendingEnemySpawns.push({ type: 'mini', x: enemy.x + 14, y: enemy.y, vx: 1.7 });
+}
+
 // Bomb kills finish here once their staggered delay runs out: the
 // explosion, score and drops land as the shockwave reaches the enemy.
 function finalizeBombKill(enemy) {
   state.score += enemy.score;
+  if (enemy.type === 'splitter') queueSplitterMinis(enemy);
   if (enemy.type === 'gold') {
     addPopup(enemy.x, enemy.y - 24, 'RARE!', '#ffd700');
     state.powerups.push({ x: enemy.x, y: enemy.y, vy: 1.7, kind: 'core' });
@@ -988,7 +1264,7 @@ function detonateBomb() {
   state.popups.push({ x: canvas.width / 2, y: canvas.height / 2 - 70, text: 'BOMB!', color: '#ffe96d', life: 52, maxLife: 52, big: true });
   for (const enemy of state.enemies) {
     if (enemy.dying !== undefined) continue;
-    enemy.hp -= enemy.type === 'tank' ? BOMB_TANK_DAMAGE : BOMB_ENEMY_DAMAGE;
+    enemy.hp -= (enemy.type === 'tank' || enemy.type === 'mortar') ? BOMB_TANK_DAMAGE : BOMB_ENEMY_DAMAGE;
     enemy.flash = 6;
     if (enemy.hp <= 0) {
       const dist = Math.hypot(enemy.x - state.player.x, enemy.y - state.player.y);
@@ -996,12 +1272,31 @@ function detonateBomb() {
     }
   }
   if (state.boss) {
-    const dmg = Math.max(4, Math.round(state.boss.maxHp * 0.1));
-    state.boss.hp -= dmg;
-    state.boss.flash = 6;
-    addPopup(state.boss.x, state.boss.y + 64, `-${dmg}`, '#ff9f80');
-    addEffect(state.boss.x, state.boss.y, '#ff4f8a');
-    playSfx('bossHit');
+    const boss = state.boss;
+    if (boss.form === 'mother' && !boss.centerOpen) {
+      // Mother core, center locked: the bomb cannot reach the core,
+      // so the blast chews on the remaining parts instead
+      // (BOMB_ENEMY_DAMAGE x2 each). See the note at BOSS_FORMS.
+      let hitAny = false;
+      for (const part of boss.parts) {
+        if (!part.alive) continue;
+        hitAny = true;
+        part.hp -= BOMB_ENEMY_DAMAGE * 2;
+        part.flash = 6;
+        if (part.hp <= 0) destroyMotherPart(boss, part);
+      }
+      if (hitAny) {
+        addPopup(boss.x, boss.y + 84, 'PART DAMAGE', '#ff9f80');
+        playSfx('bossHit');
+      }
+    } else {
+      const dmg = Math.max(4, Math.round(boss.maxHp * 0.1));
+      boss.hp -= dmg;
+      boss.flash = 6;
+      addPopup(boss.x, boss.y + 64, `-${dmg}`, '#ff9f80');
+      addEffect(boss.x, boss.y, '#ff4f8a');
+      playSfx('bossHit');
+    }
   }
   playSfx('explosion');
 }
@@ -1048,6 +1343,7 @@ function onEnemyKilled(enemy) {
   if (state.combo >= 3) addPopup(enemy.x, enemy.y + 12, `${state.combo} COMBO`, '#ff9f80');
   state.combo = Math.min(9, state.combo + 1);
   state.comboTimer = 200;
+  if (enemy.type === 'splitter') queueSplitterMinis(enemy);
   spawnExplosion(enemy.x, enemy.y, enemy.type === 'tank');
   // Gold enemies always drop the golden core (OVERDRIVE); normal
   // enemies keep the usual random-drop chance.
@@ -1116,6 +1412,134 @@ function handleInputMovement() {
   state.player.y += y * spd;
 }
 
+// ---------- Boss forms (round 6) ----------
+// Bosses rotate by stage: ガーディアン (armed guardian) →
+// ツインクルーザー (twin-pod cruiser) → NOISEアバター (glitch face),
+// and every 4th stage the cycle is replaced by the secret boss
+// マザーコア, a screen-filling fortress with destructible parts.
+const BOSS_FORMS = {
+  guardian: { name: 'ガーディアン', sprite: 'boss', scale: 3, hpMul: 1, homeY: 130 },
+  cruiser: { name: 'ツインクルーザー', sprite: 'bossCruiser', scale: 3, hpMul: 1.15, homeY: 120, podDx: 40, podDy: 10 },
+  avatar: { name: 'NOISEアバター', sprite: 'bossAvatar', scale: 3, hpMul: 0.9, homeY: 120 },
+  mother: { name: 'マザーコア', sprite: 'motherHull', scale: 7, hpMul: 1, homeY: 86 },
+};
+
+function bossFormForStage(stage) {
+  if (stage % 4 === 0) return 'mother';
+  const idx = (stage - Math.floor(stage / 4) - 1) % 3;
+  return ['guardian', 'cruiser', 'avatar'][idx];
+}
+
+function bossBodyBox(boss) {
+  const def = BOSS_FORMS[boss.form] || BOSS_FORMS.guardian;
+  const spr = sprites[def.sprite];
+  return { x: boss.x, y: boss.y, w: spr[0].length * def.scale, h: spr.length * def.scale };
+}
+
+function bossPatternInterval(boss) {
+  if (boss.form === 'cruiser') return 12;
+  if (boss.form === 'avatar') return Math.max(14, 24 - state.stage);
+  if (boss.form === 'mother') return boss.centerOpen ? 80 : 130;
+  return Math.max(12, 26 - state.stage);
+}
+
+// ---------- Mother core (secret boss) ----------
+// Four parts (2 cannons, 2 sub-cores) shield the center core: while
+// any part lives, the center takes NO damage (bullets spark off the
+// shield). Bomb choice (documented): while the center is locked, a
+// bomb damages every remaining part by BOMB_ENEMY_DAMAGE x2 instead
+// of touching the center; once open, the center takes the usual
+// ~10%-of-max bomb damage like any other boss.
+function motherPartPos(boss, part) {
+  return { x: boss.x + part.dx, y: boss.y + part.dy };
+}
+
+function motherPartBox(boss, part) {
+  const spr = part.kind === 'cannon' ? sprites.motherCannon : sprites.motherCorePart;
+  const p = motherPartPos(boss, part);
+  return { x: p.x, y: p.y, w: spr[0].length * 3, h: spr.length * 3 };
+}
+
+function destroyMotherPart(boss, part) {
+  part.alive = false;
+  part.hp = 0;
+  const p = motherPartPos(boss, part);
+  spawnExplosion(p.x, p.y, true);
+  state.score += 3000;
+  addPopup(p.x, p.y - 20, 'PART DOWN', '#ffd700');
+  playSfx('explosion');
+  if (boss.parts.every((pt) => !pt.alive) && !boss.centerOpen) {
+    boss.centerOpen = true;
+    state.shake = Math.max(state.shake, 12);
+    state.popups.push({ x: boss.x, y: boss.y + 96, text: 'CORE EXPOSED!', color: '#ff5b74', life: 60, maxLife: 60, big: true });
+    playSfx('bossExplosion');
+  }
+}
+
+function hitMotherWithBullet(boss, bullet, bulletBox) {
+  for (const part of boss.parts) {
+    if (!part.alive) continue;
+    if (!collide(bulletBox, motherPartBox(boss, part))) continue;
+    bullet.y = -100;
+    part.hp -= bullet.power;
+    part.flash = 4;
+    const p = motherPartPos(boss, part);
+    spawnParticles(bullet.x, p.y, { count: 3, colors: ['#ffffff', '#ffe96d'], speed: 1.8, size: 1.4, gravity: 0.02 });
+    if (part.hp <= 0) destroyMotherPart(boss, part);
+    return;
+  }
+  // Center core: shielded while parts remain — bullets spark off.
+  const centerBox = { x: boss.x, y: boss.y + 4, w: 52, h: 52 };
+  if (collide(bulletBox, centerBox)) {
+    bullet.y = -100;
+    if (!boss.centerOpen) {
+      spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#6ee7ff', '#ffffff'], speed: 2, size: 1.4, gravity: 0 });
+    } else {
+      boss.hp -= bullet.power;
+      boss.flash = 4;
+      spawnParticles(bullet.x, boss.y + 20, { count: 4, colors: ['#ff6ea9', '#ffffff', '#ffe96d'], speed: 2.2, size: 1.6, gravity: 0.03 });
+      playSfx('bossHit');
+    }
+    return;
+  }
+  // The rest of the hull absorbs shots harmlessly.
+  if (collide(bulletBox, bossBodyBox(boss))) {
+    bullet.y = -100;
+    spawnParticles(bullet.x, bullet.y, { count: 2, colors: ['#cfd8ff', '#ffffff'], speed: 1.4, size: 1.2, gravity: 0.02 });
+  }
+}
+
+function updateMotherBoss(boss) {
+  boss.driftPhase = (boss.driftPhase || 0) + 0.006;
+  boss.x = canvas.width / 2 + Math.sin(boss.driftPhase) * 36;
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  for (const part of boss.parts) {
+    if (part.flash > 0) part.flash -= 1;
+    if (!part.alive) continue;
+    part.fireCooldown -= 1;
+    if (part.fireCooldown > 0) continue;
+    const p = motherPartPos(boss, part);
+    if (part.kind === 'cannon') {
+      const a = Math.atan2(state.player.y - p.y, state.player.x - p.x);
+      state.enemyBullets.push({ x: p.x, y: p.y, vx: Math.cos(a) * 3.0 * speedMul, vy: Math.sin(a) * 3.0 * speedMul });
+      part.fireCooldown = Math.max(62, 108 - state.stage * 3) + Math.random() * 30;
+    } else {
+      for (let i = 0; i < 8; i += 1) {
+        const a = (Math.PI * 2 * i) / 8 + (part.phase || 0);
+        state.enemyBullets.push({ x: p.x, y: p.y, vx: Math.cos(a) * 2.1 * speedMul, vy: Math.sin(a) * 2.1 * speedMul });
+      }
+      part.phase = (part.phase || 0) + 0.4;
+      part.fireCooldown = 165 + Math.random() * 45;
+    }
+    playSfx('enemyShot');
+  }
+  boss.fireCooldown -= 1;
+  if (boss.fireCooldown <= 0) {
+    spawnBossPattern();
+    boss.fireCooldown = bossPatternInterval(boss);
+  }
+}
+
 // ---------- Boss arms ----------
 // The boss has two clawed arms, authored as pixel sprites (right side
 // only; the left arm is drawn mirrored). Arms are visual + bullet
@@ -1181,6 +1605,10 @@ function drawBossArms() {
 function spawnBossPattern() {
   if (!state.boss) return;
   const boss = state.boss;
+  if (boss.form === 'cruiser') { spawnCruiserPattern(boss); return; }
+  if (boss.form === 'avatar') { spawnAvatarPattern(boss); return; }
+  if (boss.form === 'mother') { spawnMotherPattern(boss); return; }
+  // Guardian (form 1): fan / aimed / radial with claw shots.
   const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
   const hands = bossHandPositions();
 
@@ -1216,8 +1644,148 @@ function spawnBossPattern() {
   playSfx('enemyShot');
 }
 
+function bossPodPositions(boss) {
+  const def = BOSS_FORMS[boss.form] || {};
+  const dx = def.podDx || 40;
+  const dy = def.podDy || 8;
+  return [
+    { x: boss.x - dx, y: boss.y + dy },
+    { x: boss.x + dx, y: boss.y + dy },
+  ];
+}
+
+// Twin cruiser (form 2): spiral streams alternating from the pods,
+// aimed pod volleys, and periodic scout launches from the pods.
+// Phase cycle is 6 long so launches stay occasional.
+function spawnCruiserPattern(boss) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  const pods = bossPodPositions(boss);
+  const phase = boss.attackPhase % 6;
+  if (phase === 5) {
+    if (state.enemies.length < 6) {
+      for (const pod of pods) spawnEnemy('scout', pod.x, pod.y + 18);
+    }
+  } else if (phase === 2 || phase === 4) {
+    for (const pod of pods) {
+      const ang = Math.atan2(state.player.y - pod.y, state.player.x - pod.x);
+      for (let i = -1; i <= 1; i += 1) {
+        state.enemyBullets.push({ x: pod.x, y: pod.y, vx: Math.cos(ang + i * 0.16) * 3.1 * speedMul, vy: Math.sin(ang + i * 0.16) * 3.1 * speedMul });
+      }
+    }
+  } else {
+    boss.spiralAngle = (boss.spiralAngle || 0) + 0.42;
+    pods.forEach((pod, pi) => {
+      for (let k = 0; k < 2; k += 1) {
+        const a = boss.spiralAngle + pi * 0.5 + k * Math.PI;
+        state.enemyBullets.push({ x: pod.x, y: pod.y, vx: Math.cos(a) * 2.1 * speedMul, vy: (Math.sin(a) * 2.1 + 1.1) * speedMul });
+      }
+    });
+  }
+  boss.attackPhase = (boss.attackPhase + 1) % 6;
+  playSfx('enemyShot');
+}
+
+function fireAvatarRadial(boss) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  boss.burstCounter = (boss.burstCounter || 0) + 0.7;
+  for (let i = 0; i < 12; i += 1) {
+    const a = boss.burstCounter + (Math.PI * 2 * i) / 12;
+    state.enemyBullets.push({ x: boss.x, y: boss.y + 26, vx: Math.cos(a) * 2.6 * speedMul, vy: (Math.sin(a) * 2.6 + 0.7) * speedMul });
+  }
+}
+
+// NOISE avatar (form 3): radial bursts, a fast fan, and a fake-out
+// double burst (the second radial lands ~12 frames later via
+// boss.pendingBurst, ticked in the boss update).
+function spawnAvatarPattern(boss) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  if (boss.attackPhase === 0) {
+    fireAvatarRadial(boss);
+  } else if (boss.attackPhase === 1) {
+    for (let i = -4; i <= 4; i += 1) {
+      state.enemyBullets.push({ x: boss.x, y: boss.y + 30, vx: i * 0.62 * speedMul, vy: (3.3 + Math.abs(i) * 0.1) * speedMul });
+    }
+  } else {
+    fireAvatarRadial(boss);
+    boss.pendingBurst = 12;
+  }
+  boss.attackPhase = (boss.attackPhase + 1) % 3;
+  playSfx('enemyShot');
+}
+
+// Mother core (secret boss): while parts remain, the body only
+// occasionally fans; once the center is exposed it alternates dense
+// fans and radials. Part weapons live in updateMotherBoss.
+function spawnMotherPattern(boss) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  const cy = boss.y + 10;
+  if (!boss.centerOpen) {
+    for (let i = -3; i <= 3; i += 1) {
+      state.enemyBullets.push({ x: boss.x, y: cy, vx: i * 0.55 * speedMul, vy: (2.4 + Math.abs(i) * 0.15) * speedMul });
+    }
+  } else if (boss.attackPhase === 0) {
+    for (let i = -5; i <= 5; i += 1) {
+      state.enemyBullets.push({ x: boss.x, y: cy, vx: i * 0.6 * speedMul, vy: (2.9 + Math.abs(i) * 0.14) * speedMul });
+    }
+    boss.attackPhase = 1;
+  } else {
+    boss.burstCounter = (boss.burstCounter || 0) + 0.5;
+    for (let i = 0; i < 14; i += 1) {
+      const a = boss.burstCounter + (Math.PI * 2 * i) / 14;
+      state.enemyBullets.push({ x: boss.x, y: cy, vx: Math.cos(a) * 2.5 * speedMul, vy: (Math.sin(a) * 2.5 + 0.7) * speedMul });
+    }
+    boss.attackPhase = 0;
+  }
+  playSfx('enemyShot');
+}
+
+// Diver drone behaviour: drifts down slowly, pauses and blinks a
+// telegraph, then dives fast at the player's position at that
+// moment. After the dive (or after looping off the bottom) it goes
+// back to descending.
+function updateDiver(enemy) {
+  enemy.modeTimer -= 1;
+  if (enemy.mode === 'telegraph') {
+    enemy.x += (Math.random() - 0.5) * 1.6;
+    if (enemy.modeTimer <= 0) {
+      const a = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
+      const sp = 6.2;
+      enemy.vx = Math.cos(a) * sp;
+      enemy.vy = Math.sin(a) * sp;
+      enemy.mode = 'dive';
+      enemy.modeTimer = 110;
+    }
+    return;
+  }
+  if (enemy.mode === 'dive') {
+    enemy.x += enemy.vx;
+    enemy.y += enemy.vy;
+    if (enemy.modeTimer <= 0) {
+      enemy.mode = 'descend';
+      enemy.modeTimer = 130;
+    }
+    return;
+  }
+  // descend
+  enemy.x += enemy.speedX * 0.4;
+  enemy.y += enemy.speedY;
+  if (enemy.x < 18 || enemy.x > canvas.width - 18) enemy.speedX *= -1;
+  if (enemy.modeTimer <= 0 && enemy.y > 90) {
+    enemy.mode = 'telegraph';
+    enemy.modeTimer = 30;
+  }
+}
+
 function updateEntities() {
   state.time += 1;
+  // Drain queued side-effect spawns (splitter minis) before anything
+  // iterates the enemies array.
+  while (pendingEnemySpawns.length > 0) {
+    const s = pendingEnemySpawns.shift();
+    spawnEnemy(s.type, s.x, s.y);
+    const spawned = state.enemies[state.enemies.length - 1];
+    if (spawned && s.vx !== undefined) spawned.vx = s.vx;
+  }
   if (state.banner) { state.banner.life -= 1; if (state.banner.life <= 0) state.banner = null; }
   if (state.warningTimer > 0) state.warningTimer -= 1;
   if (state.flashTimer > 0) state.flashTimer -= 1;
@@ -1298,18 +1866,40 @@ function updateEntities() {
       state.particles.push({ x: enemy.x + (Math.random() - 0.5) * 34, y: enemy.y + (Math.random() - 0.5) * 22, vx: (Math.random() - 0.5) * 0.4, vy: 0.7, life: 0, maxLife: 16 + Math.random() * 8, size: 1.4 + Math.random() * 1.4, color: ['#ffd700', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
     }
     enemy.phase += 0.03;
-    enemy.x += enemy.type === 'zig' ? Math.sin(enemy.phase * 2) * 2 + enemy.speedX * 0.25 : enemy.speedX;
-    enemy.y += enemy.speedY;
-    if (enemy.x < 18 || enemy.x > canvas.width - 18) enemy.speedX *= -1;
+    if (enemy.type === 'diver') {
+      updateDiver(enemy);
+    } else if (enemy.type === 'mini') {
+      // Minis keep the velocity they were born with and dart downward.
+      enemy.x += enemy.vx || 0;
+      enemy.y += enemy.speedY;
+    } else if (enemy.type === 'weaver') {
+      enemy.x += Math.sin(enemy.phase * 2.4) * 2.6 + enemy.speedX * 0.3;
+      enemy.y += enemy.speedY;
+      if (enemy.x < 18 || enemy.x > canvas.width - 18) enemy.speedX *= -1;
+    } else {
+      enemy.x += enemy.type === 'zig' ? Math.sin(enemy.phase * 2) * 2 + enemy.speedX * 0.25 : enemy.speedX;
+      enemy.y += enemy.speedY;
+      if (enemy.x < 18 || enemy.x > canvas.width - 18) enemy.speedX *= -1;
+    }
 
-    enemy.fireCooldown -= 1;
-    if (enemy.fireCooldown <= 0) {
-      const angle = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
-      const speed = enemy.type === 'tank' ? 2.6 : 3.2;
-      state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
-      if (enemy.type === 'zig') state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle + 0.3) * speed, vy: Math.sin(angle + 0.3) * speed });
-      enemy.fireCooldown = (enemy.type === 'tank' ? 165 : 125) * difficultyTable[state.settings.difficulty].enemyFireMul * (0.7 + Math.random() * 0.9);
-      playSfx('enemyShot');
+    if (!enemy.noFire) {
+      enemy.fireCooldown -= 1;
+      if (enemy.fireCooldown <= 0) {
+        const angle = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
+        const speed = enemy.type === 'tank' || enemy.type === 'mortar' ? 2.6 : 3.2;
+        if (enemy.type === 'mortar') {
+          // Mortar tank: lobbed 3-way spread instead of a single shot.
+          for (const off of [-0.28, 0, 0.28]) {
+            state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle + off) * speed, vy: Math.sin(angle + off) * speed });
+          }
+        } else {
+          state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
+          if (enemy.type === 'zig') state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle + 0.3) * speed, vy: Math.sin(angle + 0.3) * speed });
+        }
+        const resetBase = enemy.type === 'tank' ? 165 : enemy.type === 'mortar' ? 240 : 125;
+        enemy.fireCooldown = resetBase * difficultyTable[state.settings.difficulty].enemyFireMul * (0.7 + Math.random() * 0.9);
+        playSfx('enemyShot');
+      }
     }
 
     // Only living enemies loop back to the top; a dead one parked
@@ -1318,33 +1908,57 @@ function updateEntities() {
   }
 
   if (state.boss) {
-    if (state.boss.flash > 0) state.boss.flash -= 1;
-    state.boss.corePulse = (state.boss.corePulse || 0) + 0.12;
-    if (state.boss.entering > 0) {
-      state.boss.entering -= 1;
-      state.boss.y += (130 - state.boss.y) * 0.045 + 0.6;
-      state.boss.armPose = 'down';
-      if (state.boss.entering % 18 === 0) spawnParticles(state.boss.x, state.boss.y + 50, { count: 4, colors: ['#ff4f6d', '#ffe96d'], speed: 2, size: 2, gravity: 0.03 });
+    const boss = state.boss;
+    if (boss.flash > 0) boss.flash -= 1;
+    boss.corePulse = (boss.corePulse || 0) + 0.12;
+    if (boss.entering > 0) {
+      boss.entering -= 1;
+      boss.y += ((boss.homeY || 130) - boss.y) * 0.045 + 0.6;
+      if (boss.form === 'guardian') boss.armPose = 'down';
+      if (boss.entering % 18 === 0) spawnParticles(boss.x, boss.y + 50, { count: 4, colors: ['#ff4f6d', '#ffe96d'], speed: 2, size: 2, gravity: 0.03 });
+    } else if (boss.form === 'mother') {
+      updateMotherBoss(boss);
     } else {
-    // After entry the boss hovers: a gentle vertical bob plus a slow
-    // sine strafe that always stays inside the canvas margins.
-    state.boss.strafePhase = (state.boss.strafePhase || 0) + 0.011;
-    state.boss.x = canvas.width / 2 + Math.sin(state.boss.strafePhase) * (canvas.width / 2 - 170);
-    state.boss.bobPhase = (state.boss.bobPhase || 0) + 0.03;
-    state.boss.y = 130 + Math.sin(state.boss.bobPhase) * 10;
-    state.boss.armPose = bossArmPose(state.boss);
+      // Movement per form. Guardian / cruiser: hover bob + slow sine
+      // strafe inside the canvas margins. Avatar: hovers in place and
+      // blink-hops sideways with glitch particles.
+      if (boss.form === 'avatar') {
+        boss.bobPhase = (boss.bobPhase || 0) + 0.05;
+        boss.y = (boss.homeY || 120) + Math.sin(boss.bobPhase) * 6;
+        boss.blinkTimer -= 1;
+        if (boss.blinkTimer <= 0) {
+          spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#37e0ff', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          boss.x = clamp(boss.x + dir * (60 + Math.random() * 40), 100, canvas.width - 100);
+          spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#37e0ff', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
+          boss.blinkTimer = 130 + Math.floor(Math.random() * 60);
+        }
+        if (boss.pendingBurst > 0) {
+          boss.pendingBurst -= 1;
+          if (boss.pendingBurst === 0) fireAvatarRadial(boss);
+        }
+      } else {
+        boss.strafePhase = (boss.strafePhase || 0) + (boss.form === 'cruiser' ? 0.008 : 0.011);
+        const amp = boss.form === 'cruiser' ? canvas.width / 2 - 190 : canvas.width / 2 - 170;
+        boss.x = canvas.width / 2 + Math.sin(boss.strafePhase) * amp;
+        boss.bobPhase = (boss.bobPhase || 0) + 0.03;
+        boss.y = (boss.homeY || 130) + Math.sin(boss.bobPhase) * 10;
+      }
+      if (boss.form === 'guardian') boss.armPose = bossArmPose(boss);
 
-    state.boss.fireCooldown -= 1;
-    if (state.boss.fireCooldown <= 0) {
-      spawnBossPattern();
-      state.boss.fireCooldown = Math.max(12, 26 - state.stage);
-    }
+      boss.fireCooldown -= 1;
+      if (boss.fireCooldown <= 0) {
+        spawnBossPattern();
+        boss.fireCooldown = bossPatternInterval(boss);
+      }
 
-    state.boss.summonCooldown -= 1;
-    if (state.boss.summonCooldown <= 0) {
-      spawnEnemy(Math.random() > 0.5 ? 'zig' : 'scout', state.boss.x + (Math.random() - 0.5) * 130, state.boss.y + 40);
-      state.boss.summonCooldown = 120;
-    }
+      if (boss.form === 'guardian') {
+        boss.summonCooldown -= 1;
+        if (boss.summonCooldown <= 0) {
+          spawnEnemy(Math.random() > 0.5 ? 'zig' : 'scout', boss.x + (Math.random() - 0.5) * 130, boss.y + 40);
+          boss.summonCooldown = 120;
+        }
+      }
     }
   }
 
@@ -1399,13 +2013,17 @@ function resolveCollisions() {
     }
 
     if (state.boss) {
-      const bossBox = { x: state.boss.x, y: state.boss.y, w: sprites.boss[0].length * BOSS_SCALE, h: sprites.boss.length * BOSS_SCALE };
-      if (collide(bulletBox, bossBox)) {
-        bullet.y = -100;
-        state.boss.hp -= bullet.power;
-        state.boss.flash = 4;
-        spawnParticles(bullet.x, state.boss.y + 30, { count: 4, colors: ['#ff6ea9', '#ffffff', '#ffe96d'], speed: 2.2, size: 1.6, gravity: 0.03 });
-        playSfx('bossHit');
+      if (state.boss.form === 'mother') {
+        hitMotherWithBullet(state.boss, bullet, bulletBox);
+      } else {
+        const bossBox = bossBodyBox(state.boss);
+        if (collide(bulletBox, bossBox)) {
+          bullet.y = -100;
+          state.boss.hp -= bullet.power;
+          state.boss.flash = 4;
+          spawnParticles(bullet.x, state.boss.y + 30, { count: 4, colors: ['#ff6ea9', '#ffffff', '#ffe96d'], speed: 2.2, size: 1.6, gravity: 0.03 });
+          playSfx('bossHit');
+        }
       }
     }
   }
@@ -1427,10 +2045,20 @@ function resolveCollisions() {
   }
 
   if (state.boss) {
-    const bossBox = { x: state.boss.x, y: state.boss.y, w: sprites.boss[0].length * BOSS_SCALE, h: sprites.boss.length * BOSS_SCALE };
+    const bossBox = bossBodyBox(state.boss);
     if (collide(playerBox, bossBox)) playerHit();
 
     if (state.boss.hp <= 0) {
+      if (state.boss.form === 'mother') {
+        // Secret boss down: explosions walk the whole hull and a
+        // large score bonus lands before the stage-clear flow.
+        for (const [dx, dy] of [[-130, 10], [-64, -14], [0, 16], [64, -14], [130, 10], [0, -30]]) {
+          spawnExplosion(state.boss.x + dx, state.boss.y + dy, true);
+        }
+        const bonus = state.boss.scoreBonus || 0;
+        state.score += bonus;
+        addPopup(state.boss.x, state.boss.y - 44, `+${bonus}`, '#ffd700');
+      }
       spawnExplosion(state.boss.x, state.boss.y, true);
       spawnExplosion(state.boss.x - 40, state.boss.y + 10, true);
       spawnExplosion(state.boss.x + 40, state.boss.y - 6, true);
@@ -1507,11 +2135,54 @@ function drawNebulaPlanet() {
   ctx.restore();
 }
 
+// Far nebula layer: bigger, dimmer blobs on a second pre-rendered
+// canvas, scrolling at a different speed than the near layer so the
+// nebula itself has internal parallax.
+function getNebulaLayerFar() {
+  const key = `${currentTheme()}:${state.stage}:${state.settings.stageTheme}`;
+  if (state.nebulaCacheFar && state.nebulaCacheFar.key === key) return state.nebulaCacheFar.canvas;
+  const off = document.createElement('canvas');
+  off.width = canvas.width;
+  off.height = canvas.height;
+  const octx = off.getContext('2d');
+  state.nebulaBlobs.forEach((blob, i) => {
+    const bx = (blob.x + 190 + i * 67) % canvas.width;
+    const by = (blob.y + 260 + i * 41) % canvas.height;
+    const br = blob.r * 1.55;
+    const rg = octx.createRadialGradient(bx, by, 0, bx, by, br);
+    rg.addColorStop(0, `${blob.hue}30`); rg.addColorStop(1, `${blob.hue}00`);
+    octx.fillStyle = rg;
+    octx.beginPath(); octx.arc(bx, by, br, 0, Math.PI * 2); octx.fill();
+  });
+  state.nebulaCacheFar = { key, canvas: off };
+  return off;
+}
+
+// A second, farther celestial silhouette: a small dim moon/planet
+// drifting much slower than each theme's main body.
+function drawFarMoon(x, y, r, tint) {
+  const now = performance.now();
+  const mx = x + Math.sin(now * 0.00005) * 4;
+  const my = y + Math.cos(now * 0.00004) * 3;
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  const mg = ctx.createRadialGradient(mx - r * 0.3, my - r * 0.3, r * 0.2, mx, my, r);
+  mg.addColorStop(0, tint); mg.addColorStop(1, 'rgba(10,12,26,0.9)');
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
 function drawNebulaBackground() {
   const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
   g.addColorStop(0, '#1a2a70'); g.addColorStop(1, '#080b1f');
   ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
   drawNebulaPlanet();
+  drawFarMoon(96, 92, 15, '#cfd8ff');
+  const far = getNebulaLayerFar();
+  const oyFar = (state.time * 0.05) % canvas.height;
+  ctx.drawImage(far, 0, -oyFar);
+  ctx.drawImage(far, 0, canvas.height - oyFar);
   const layer = getNebulaLayer();
   const oy = (state.time * 0.12) % canvas.height;
   ctx.drawImage(layer, 0, -oy);
@@ -1545,6 +2216,7 @@ function drawGridBackground() {
   g.addColorStop(0, '#02101c'); g.addColorStop(0.45, '#032230'); g.addColorStop(1, '#050a18');
   ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
   drawGridMoon();
+  drawFarMoon(540, 128, 12, '#9adcff');
   drawStarLayers(0.35);
   const horizon = 150; const cx = canvas.width / 2; const t = (performance.now() * 0.05) % 1;
   ctx.strokeStyle = 'rgba(83, 220, 255, 0.28)'; ctx.lineWidth = 1;
@@ -1590,6 +2262,7 @@ function drawSunsetBackground() {
     gap += 1.7;
   }
   ctx.restore();
+  drawFarMoon(92, 118, 14, '#ffe9c9');
   drawStarLayers(0.55);
 }
 
@@ -1622,6 +2295,79 @@ function drawDebris() {
     ctx.fillStyle = 'rgba(13,17,30,0.88)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(150,180,230,0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Distant fleet silhouettes: large dark capital-ship shapes at
+// mid-far depth, pre-rendered once and drifting very slowly.
+function getFleetLayer() {
+  if (state.fleetCache) return state.fleetCache;
+  const off = document.createElement('canvas');
+  off.width = 220;
+  off.height = 70;
+  const octx = off.getContext('2d');
+  octx.beginPath();
+  octx.moveTo(8, 35);
+  octx.lineTo(58, 17);
+  octx.lineTo(168, 12);
+  octx.lineTo(212, 35);
+  octx.lineTo(168, 58);
+  octx.lineTo(58, 53);
+  octx.closePath();
+  octx.fillStyle = 'rgba(8,12,24,1)';
+  octx.fill();
+  octx.strokeStyle = 'rgba(150,180,230,0.35)';
+  octx.lineWidth = 1.5;
+  octx.stroke();
+  octx.fillStyle = 'rgba(8,12,24,1)';
+  octx.fillRect(96, 4, 26, 12);
+  octx.fillStyle = 'rgba(140,220,255,0.85)';
+  for (let i = 0; i < 6; i += 1) octx.fillRect(66 + i * 16, 32, 3, 2);
+  octx.fillStyle = 'rgba(255,120,140,0.9)';
+  octx.fillRect(108, 6, 3, 3);
+  state.fleetCache = off;
+  return off;
+}
+
+function drawFleet() {
+  const img = getFleetLayer();
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  for (const ship of state.fleet) {
+    ship.y += ship.speed;
+    if (ship.y - 40 > canvas.height) { ship.y = -90; ship.x = 40 + Math.random() * (canvas.width - 260); }
+    ctx.drawImage(img, ship.x, ship.y, 220 * ship.s, 70 * ship.s);
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+// Near-camera rocks: two bigger, slightly faster silhouettes that
+// stay near the screen edges so the centre of the fight stays clear.
+function drawNearDebris() {
+  ctx.save();
+  for (const rock of state.debrisNear) {
+    rock.y += rock.speed;
+    rock.x += rock.drift;
+    if (rock.y - rock.size > canvas.height) {
+      rock.y = -rock.size;
+      rock.x = Math.random() < 0.5 ? 16 + Math.random() * 64 : canvas.width - 80 + Math.random() * 64;
+    }
+    ctx.beginPath();
+    for (let k = 0; k < rock.pts.length; k += 1) {
+      const a = (k / rock.pts.length) * Math.PI * 2;
+      const rr = rock.size * rock.pts[k];
+      const px = rock.x + Math.cos(a) * rr;
+      const py = rock.y + Math.sin(a) * rr;
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(10,13,24,0.5)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,180,230,0.12)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
   }
@@ -1697,6 +2443,96 @@ function drawPowerup(power) {
   ctx.fillText(st.name, power.x, power.y + r + 10);
   ctx.restore(); ctx.textBaseline = 'alphabetic';
 }
+function drawBossNameLabel(boss, yOff) {
+  ctx.save();
+  ctx.fillStyle = '#ffe96d';
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(boss.name, boss.x, boss.y + yOff);
+  ctx.restore();
+  ctx.textAlign = 'left';
+}
+
+function drawCruiserBoss(boss) {
+  spriteCenterDraw(sprites.bossCruiser, boss.x, boss.y, BOSS_SCALE);
+  if (boss.flash > 0) drawFlashSprite(sprites.bossCruiser, boss.x, boss.y, BOSS_SCALE);
+  // Pod glow: the twin pods throb orange as they charge their streams.
+  for (const pod of bossPodPositions(boss)) {
+    const pr = 5 + Math.sin(state.time * 0.2) * 1.6;
+    ctx.save(); ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 12;
+    ctx.fillStyle = '#ffb35c';
+    ctx.beginPath(); ctx.arc(pod.x, pod.y, pr, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // Central core pulse, warmer than the guardian's.
+  const coreR = 9 + Math.sin(boss.corePulse || 0) * 2.6;
+  ctx.save(); ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 16;
+  const cg = ctx.createRadialGradient(boss.x, boss.y, 0, boss.x, boss.y, coreR * 1.9);
+  cg.addColorStop(0, 'rgba(255,255,255,0.95)'); cg.addColorStop(0.35, 'rgba(255,159,67,0.85)'); cg.addColorStop(1, 'rgba(255,159,67,0)');
+  ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(boss.x, boss.y, coreR * 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  drawBossNameLabel(boss, -34);
+}
+
+function drawAvatarBoss(boss) {
+  // Glitch ghosts: for a few frames every ~0.9s the face smears into
+  // offset white silhouettes before snapping back.
+  if (state.time % 53 < 4) {
+    drawFlashSprite(sprites.bossAvatar, boss.x - 5, boss.y, BOSS_SCALE);
+    drawFlashSprite(sprites.bossAvatar, boss.x + 5, boss.y, BOSS_SCALE);
+  }
+  spriteCenterDraw(sprites.bossAvatar, boss.x, boss.y, BOSS_SCALE);
+  if (boss.flash > 0) drawFlashSprite(sprites.bossAvatar, boss.x, boss.y, BOSS_SCALE);
+  const coreR = 7 + Math.sin((boss.corePulse || 0) * 1.4) * 2.2;
+  ctx.save(); ctx.shadowColor = '#cf68ff'; ctx.shadowBlur = 14;
+  const cg = ctx.createRadialGradient(boss.x, boss.y + 8, 0, boss.x, boss.y + 8, coreR * 1.8);
+  cg.addColorStop(0, 'rgba(255,255,255,0.9)'); cg.addColorStop(0.35, 'rgba(207,104,255,0.8)'); cg.addColorStop(1, 'rgba(207,104,255,0)');
+  ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(boss.x, boss.y + 8, coreR * 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  drawBossNameLabel(boss, -42);
+}
+
+function drawMotherBoss(boss) {
+  spriteCenterDraw(sprites.motherHull, boss.x, boss.y, BOSS_FORMS.mother.scale);
+  if (boss.flash > 0) drawFlashSprite(sprites.motherHull, boss.x, boss.y, BOSS_FORMS.mother.scale);
+  for (const part of boss.parts) {
+    if (!part.alive) continue;
+    const p = motherPartPos(boss, part);
+    const spr = part.kind === 'cannon' ? sprites.motherCannon : sprites.motherCorePart;
+    spriteCenterDraw(spr, p.x, p.y, 3);
+    if (part.flash > 0) drawFlashSprite(spr, p.x, p.y, 3);
+    if (part.hp < part.maxHp) {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(p.x - 16, p.y + 20, 32, 5);
+      ctx.fillStyle = '#3a0d18'; ctx.fillRect(p.x - 15, p.y + 21, 30, 3);
+      ctx.fillStyle = part.hp / part.maxHp > 0.4 ? '#62ffb0' : '#ff7b7b';
+      ctx.fillRect(p.x - 15, p.y + 21, (30 * part.hp) / part.maxHp, 3);
+    }
+  }
+  // Center core: a shimmering shield dome while parts protect it,
+  // an exposed pulsing core once they are gone.
+  const cxp = boss.x;
+  const cyp = boss.y + 4;
+  if (!boss.centerOpen) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(110,231,255,0.10)';
+    ctx.beginPath(); ctx.arc(cxp, cyp, 27, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(110,231,255,0.75)'; ctx.lineWidth = 2;
+    ctx.shadowColor = '#6ee7ff'; ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.arc(cxp, cyp, 26 + Math.sin(state.time * 0.15) * 1.6, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(cxp, cyp, 21, state.time * 0.06, state.time * 0.06 + Math.PI * 1.2); ctx.stroke();
+    ctx.restore();
+  } else {
+    const coreR = 14 + Math.sin(boss.corePulse || 0) * 3.5;
+    ctx.save(); ctx.shadowColor = '#ff4f6d'; ctx.shadowBlur = 20;
+    const cg = ctx.createRadialGradient(cxp, cyp, 0, cxp, cyp, coreR * 1.9);
+    cg.addColorStop(0, 'rgba(255,255,255,0.95)'); cg.addColorStop(0.35, 'rgba(255,79,109,0.9)'); cg.addColorStop(1, 'rgba(255,79,109,0)');
+    ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(cxp, cyp, coreR * 1.9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  drawBossNameLabel(boss, -70);
+}
+
 function drawEntities() {
   // player bullets: glowing tracers
   for (const bullet of state.bullets) {
@@ -1729,6 +2565,17 @@ function drawEntities() {
     }
     const drawSpr = enemyDrawSprite(enemy);
     spriteCenterDraw(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
+    if (enemy.type === 'diver' && enemy.mode === 'telegraph' && Math.floor(state.time / 4) % 2 === 0) {
+      // Dive telegraph: a blinking warning mark above the drone.
+      ctx.save();
+      ctx.fillStyle = '#ff8460';
+      ctx.font = 'bold 17px "Courier New", monospace';
+      ctx.textAlign = 'center';
+      ctx.shadowColor = '#ff8460'; ctx.shadowBlur = 8;
+      ctx.fillText('!', enemy.x + shakeX, enemy.y - (drawSpr.length * ENEMY_SCALE) / 2 - 8);
+      ctx.restore();
+      ctx.textAlign = 'left';
+    }
     if (enemy.type === 'gold') {
       // blinking beacon on top of the transport frame
       const blinkOn = Math.floor(state.time / 16) % 2 === 0;
@@ -1748,19 +2595,25 @@ function drawEntities() {
   }
 
   if (state.boss) {
-    drawBossArms();
-    spriteCenterDraw(sprites.boss, state.boss.x, state.boss.y, BOSS_SCALE);
-    if (state.boss.flash > 0) drawFlashSprite(sprites.boss, state.boss.x, state.boss.y, BOSS_SCALE);
-    // pulsing core
-    const coreR = 11 + Math.sin(state.boss.corePulse || 0) * 3.5;
-    ctx.save(); ctx.shadowColor = '#ff4f6d'; ctx.shadowBlur = 18;
-    const cg = ctx.createRadialGradient(state.boss.x, state.boss.y, 0, state.boss.x, state.boss.y, coreR * 1.9);
-    cg.addColorStop(0, 'rgba(255,255,255,0.95)'); cg.addColorStop(0.35, 'rgba(255,79,109,0.85)'); cg.addColorStop(1, 'rgba(255,79,109,0)');
-    ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(state.boss.x, state.boss.y, coreR * 1.9, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = '#ffe96d'; ctx.font = 'bold 11px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText('BOSS CORE', state.boss.x, state.boss.y - 78);
-    ctx.textAlign = 'left';
+    const boss = state.boss;
+    if (boss.form === 'mother') drawMotherBoss(boss);
+    else if (boss.form === 'cruiser') drawCruiserBoss(boss);
+    else if (boss.form === 'avatar') drawAvatarBoss(boss);
+    else {
+      drawBossArms();
+      spriteCenterDraw(sprites.boss, boss.x, boss.y, BOSS_SCALE);
+      if (boss.flash > 0) drawFlashSprite(sprites.boss, boss.x, boss.y, BOSS_SCALE);
+      // pulsing core
+      const coreR = 11 + Math.sin(boss.corePulse || 0) * 3.5;
+      ctx.save(); ctx.shadowColor = '#ff4f6d'; ctx.shadowBlur = 18;
+      const cg = ctx.createRadialGradient(boss.x, boss.y, 0, boss.x, boss.y, coreR * 1.9);
+      cg.addColorStop(0, 'rgba(255,255,255,0.95)'); cg.addColorStop(0.35, 'rgba(255,79,109,0.85)'); cg.addColorStop(1, 'rgba(255,79,109,0)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(boss.x, boss.y, coreR * 1.9, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#ffe96d'; ctx.font = 'bold 11px "Courier New", monospace'; ctx.textAlign = 'center';
+      ctx.fillText('BOSS CORE', boss.x, boss.y - 78);
+      ctx.textAlign = 'left';
+    }
   }
 
   for (const power of state.powerups) drawPowerup(power);
@@ -1918,7 +2771,7 @@ function drawScreenTexts() {
     ctx.font = 'bold 44px "Courier New", monospace'; ctx.shadowColor = '#ff4f6d'; ctx.shadowBlur = 18;
     ctx.fillStyle = '#ff5b74'; ctx.fillText('⚠ WARNING ⚠', canvas.width / 2, canvas.height / 2 - 18);
     ctx.font = 'bold 13px "Courier New", monospace'; ctx.shadowBlur = 0; ctx.fillStyle = '#ffd7de';
-    ctx.fillText('LARGE ENEMY APPROACHING', canvas.width / 2, canvas.height / 2 + 8);
+    ctx.fillText(state.bossName || 'LARGE ENEMY APPROACHING', canvas.width / 2, canvas.height / 2 + 8);
     ctx.restore();
   } else if (state.banner) {
     // WAVE / STAGE announcement banner
@@ -2019,12 +2872,14 @@ function frame() {
   }
 
   drawBackground();
+  drawFleet();
   drawDebris();
   if (state.started && state.running && !state.paused && !state.cutscene) {
     updateEntities();
     resolveCollisions();
   }
   drawEntities();
+  drawNearDebris();
   drawDust();
   drawScreenTexts();
   updateHud();
@@ -2125,6 +2980,115 @@ function renderShipBars() {
   });
 }
 
+// ---------- Pixel-bitmap title logo ----------
+// The header title is no longer a styled font: it is drawn from a
+// hand-authored 5x7 bitmap font onto #logoCanvas, with a dark outline
+// pass, per-line gradients and a slow shine sweep that redraws at
+// ~11fps (skipped while the logo is hidden in-game or tab is hidden).
+const LOGO_FONT = {
+  N: ['#...#', '##..#', '##..#', '#.#.#', '#..##', '#..##', '#...#'],
+  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+  I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
+  X: ['#...#', '.#.#.', '..#..', '..#..', '..#..', '.#.#.', '#...#'],
+  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+  U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+  ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....'],
+};
+const LOGO_LINES = [
+  { text: 'NEO PIXEL', stops: [[0, '#7dd3fc'], [0.5, '#38e1ff'], [1, '#a78bfa']] },
+  { text: 'ASSAULT', stops: [[0, '#ffe96d'], [0.55, '#ff9f43'], [1, '#f472b6']] },
+];
+const LOGO_CELL = 6; // px per bitmap pixel (canvas is 53x17 cells)
+const LOGO_W_CELLS = 53;
+const LOGO_H_CELLS = 17;
+
+function hexToRgb(hex) {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+}
+
+function logoGradientColor(stops, t) {
+  const clamped = Math.max(0, Math.min(1, t));
+  for (let i = 0; i < stops.length - 1; i += 1) {
+    const [t0, c0] = stops[i];
+    const [t1, c1] = stops[i + 1];
+    if (clamped >= t0 && clamped <= t1) {
+      const f = t1 === t0 ? 0 : (clamped - t0) / (t1 - t0);
+      const a = hexToRgb(c0);
+      const b = hexToRgb(c1);
+      return [0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * f));
+    }
+  }
+  return hexToRgb(stops[stops.length - 1][1]);
+}
+
+function drawLogoFrame(lctx, shinePhase) {
+  const s = LOGO_CELL;
+  lctx.clearRect(0, 0, LOGO_W_CELLS * s, LOGO_H_CELLS * s);
+  // Collect filled cells per line first so the outline pass can run
+  // underneath the colour pass.
+  const cells = [];
+  LOGO_LINES.forEach((line, li) => {
+    const lineWidthCells = line.text.length * 6 - 1;
+    const xOff = Math.floor((LOGO_W_CELLS - lineWidthCells) / 2);
+    const yOff = li * 10;
+    [...line.text].forEach((ch, ci) => {
+      const glyph = LOGO_FONT[ch];
+      if (!glyph) return;
+      for (let r = 0; r < 7; r += 1) {
+        for (let c = 0; c < 5; c += 1) {
+          if (glyph[r][c] === '#') cells.push({ x: xOff + ci * 6 + c, y: yOff + r, li, row: r });
+        }
+      }
+    });
+  });
+  // Outline / shadow pass: dark pixels on every neighbour offset.
+  lctx.fillStyle = '#0a0e24';
+  for (const cell of cells) {
+    for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      lctx.fillRect((cell.x + ox) * s, (cell.y + oy) * s, s, s);
+    }
+  }
+  // Shine sweep: a bright band travelling across the whole logo.
+  const shineX = shinePhase * (LOGO_W_CELLS + 18) - 9;
+  for (const cell of cells) {
+    const line = LOGO_LINES[cell.li];
+    let [r, g, b] = logoGradientColor(line.stops, cell.x / LOGO_W_CELLS);
+    if (cell.row === 6) { r = Math.round(r * 0.82); g = Math.round(g * 0.82); b = Math.round(b * 0.82); }
+    const d = Math.abs(cell.x + 0.5 - shineX);
+    if (d < 7) {
+      const f = (1 - d / 7) * 0.75;
+      r = Math.round(r + (255 - r) * f);
+      g = Math.round(g + (255 - g) * f);
+      b = Math.round(b + (255 - b) * f);
+    }
+    lctx.fillStyle = `rgb(${r},${g},${b})`;
+    lctx.fillRect(cell.x * s, cell.y * s, s, s);
+  }
+}
+
+function initLogo() {
+  const logoCanvas = document.getElementById('logoCanvas');
+  if (!logoCanvas) return;
+  const lctx = logoCanvas.getContext('2d');
+  if (!lctx) return;
+  const startedAt = performance.now();
+  const render = () => {
+    const phase = ((performance.now() - startedAt) % 3600) / 3600;
+    drawLogoFrame(lctx, phase);
+  };
+  render();
+  setInterval(() => {
+    if (document.hidden) return;
+    if (document.body && document.body.classList.contains('in-game')) return;
+    render();
+  }, 90);
+}
+
 function applySettingsFromUI() {
   state.settings.difficulty = difficultySelect.value;
   state.settings.controlMode = controlModeSelect.value;
@@ -2207,6 +3171,8 @@ function backToTitle() {
   state.particles = [];
   state.popups = [];
   state.boss = null;
+  state.bossName = null;
+  pendingEnemySpawns.length = 0;
   state.banner = null;
   state.warningTimer = 0;
   state.flashTimer = 0;
@@ -2321,5 +3287,6 @@ renderShipPreviews();
 renderShipBars();
 updateShipCards();
 initTitleCast();
+initLogo();
 ctx.font = '14px "Courier New", monospace';
 frame();

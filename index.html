@@ -7,10 +7,15 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <div id="opening" role="presentation">
+      <canvas id="openingCanvas" width="320" height="180"></canvas>
+      <div id="openingTitle" class="opening-title">NEO PIXEL<br />ASSAULT</div>
+      <div class="opening-skip">TAP / KEY : SKIP</div>
+    </div>
     <main class="game-shell">
       <header class="hud">
-        <h1>NEO PIXEL ASSAULT</h1>
-        <p class="subtitle">― ピクセル化災厄に抗え ―</p>
+        <h1 class="visually-hidden">NEO PIXEL ASSAULT</h1>
+        <canvas id="logoCanvas" width="318" height="102" aria-hidden="true"></canvas>
         <div class="title-cast">
           <div class="cast-member">
             <img id="castAoi" class="cast-avatar" alt="黒瀬アオイ" />
@@ -32,7 +37,7 @@
           <span id="combo">COMBO: —</span>
         </div>
         <div class="meters">
-          <label for="bossBar">BOSS</label>
+          <label for="bossBar" id="bossLabel">BOSS</label>
           <progress id="bossBar" value="0" max="100"></progress>
           <div id="bombMeter" class="bomb-meter" aria-label="bomb-remaining"></div>
           <div id="lifeMeter" class="life-meter" aria-label="lives-remaining"></div>
@@ -62,15 +67,19 @@
 
       <section id="touchDeck" class="touch-deck" aria-label="タッチ操作">
         <div id="touchHud" class="touch-hud hidden" aria-hidden="true">
-          <div id="stickBase" class="stick-base">
-            <div id="stickKnob" class="stick-knob"></div>
+          <div class="touch-left">
+            <div id="stickBase" class="stick-base">
+              <div id="stickKnob" class="stick-knob"></div>
+            </div>
+            <div class="touch-system">
+              <button id="touchTitle" type="button" class="touch-btn sys">TITLE</button>
+              <button id="touchPause" type="button" class="touch-btn sys">PAUSE</button>
+              <button id="touchRestart" type="button" class="touch-btn sys">RETRY</button>
+            </div>
           </div>
-          <div class="touch-buttons">
-            <button id="touchShoot" type="button" class="touch-btn pos-up">SHOT</button>
-            <button id="touchBomb" type="button" class="touch-btn danger pos-left">BOMB</button>
-            <button id="touchTitle" type="button" class="touch-btn pos-center">TITLE</button>
-            <button id="touchPause" type="button" class="touch-btn pos-right">PAUSE</button>
-            <button id="touchRestart" type="button" class="touch-btn pos-down">RETRY</button>
+          <div class="touch-combat">
+            <button id="touchBomb" type="button" class="touch-btn danger">BOMB</button>
+            <button id="touchShoot" type="button" class="touch-btn">SHOT</button>
           </div>
         </div>
       </section>
@@ -154,11 +163,26 @@
           <button id="startButton" type="button" class="primary-btn">新規ゲーム開始</button>
           <button id="continueButton" type="button" class="ghost-btn">セーブから再開</button>
         </div>
+        <div class="menu-sub-actions">
+          <button id="replayOpening" type="button" class="ghost-btn" hidden>OPを再生</button>
+        </div>
       </section>
 
       <p class="controls">PC: ← ↑ ↓ → / W A S D ・ SPACE ・ SHIFT ・ P ・ M ・ ESC: タイトルへ / MOBILE: 仮想スティック + SHOT/BOMB/PAUSE</p>
     </main>
     <script src="portraits.js"></script>
     <script src="game.js"></script>
+    <script>
+      // Opening failsafe: if opening.js / Three.js never take over,
+      // never leave the overlay covering the title screen.
+      setTimeout(function () {
+        if (!window.__neoOpeningStarted) {
+          var o = document.getElementById('opening');
+          if (o && o.parentNode) o.parentNode.removeChild(o);
+        }
+      }, 3000);
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js" defer></script>
+    <script src="opening.js" defer></script>
   </body>
 </html>
