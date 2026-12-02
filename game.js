@@ -37,6 +37,14 @@ const touchTitle = document.getElementById('touchTitle');
 const debugPanel = document.getElementById('debugPanel');
 const backToTitleButton = document.getElementById('backToTitleButton');
 const shipCards = document.querySelectorAll('.ship-card');
+const cutsceneEl = document.getElementById('cutscene');
+const csPortrait = document.getElementById('csPortrait');
+const csName = document.getElementById('csName');
+const csText = document.getElementById('csText');
+const csSkip = document.getElementById('csSkip');
+const commsToast = document.getElementById('commsToast');
+const commsToastPortrait = document.getElementById('commsToastPortrait');
+const commsToastText = document.getElementById('commsToastText');
 
 const SAVE_KEY = 'neo-pixel-assault-save-v2';
 const WAVES_PER_STAGE = 5;
@@ -251,6 +259,7 @@ const state = {
   player: { x: canvas.width / 2, y: canvas.height - 90, speed: 6, width: sprites.playerFalcon[0].length * PLAYER_SCALE, height: sprites.playerFalcon.length * PLAYER_SCALE, cooldown: 0, invincible: 0, weapon: 'PEASHOOTER', weaponLevel: 1, weaponTimer: 0 },
   bullets: [], enemyBullets: [], enemies: [], powerups: [], effects: [], boss: null,
   particles: [], popups: [], banner: null, warningTimer: 0, flashTimer: 0, time: 0, muzzle: 0,
+  cutscene: false, gameOverSceneShown: false, rareToastStage: 0,
   nebulaBlobs: Array.from({ length: 7 }, (_, i) => ({ x: (i * 97 + 60) % 640, y: (i * 173 + 40) % 800, r: 90 + (i % 3) * 55, hue: ['#7b4dff', '#ff4f8a', '#2a7bff', '#00c2a8'][i % 4], speed: 0.12 + (i % 3) * 0.08 })),
   starLayers: [0.5, 1.2, 2.4].map((sp) => Array.from({ length: 45 }, () => ({ x: Math.random() * 640, y: Math.random() * 800, speed: sp * (0.7 + Math.random() * 0.6), size: sp < 1 ? 1 : sp < 2 ? 2 : 3 }))),
   powerSpawnTimer: 0,
@@ -486,6 +495,185 @@ function updateHud() {
   else { bossBar.value = 0; bossBar.max = 100; }
 }
 
+// ---------- Cutscenes (紙芝居) ----------
+// Dialogue data lives here so lines stay easy to edit later.
+// who: 'aoi' (アオイ) / 'mira' (ミラ) / 'noise' (NOISE). Portraits come from PORTRAITS (portraits.js).
+const SCENE_SPEAKERS = {
+  aoi: { name: 'アオイ' },
+  mira: { name: 'ミラ' },
+  noise: { name: 'NOISE' },
+};
+const SCENES = {
+  intro: [
+    { who: 'mira', text: '汚染率87%。この宙域、もう景色がドット絵みたいになってる' },
+    { who: 'aoi', text: '……私の故郷も、こうやって消えた' },
+    { who: 'mira', text: '取り戻そう、アオイ。セクターを浄化すれば、解像度は戻る' },
+    { who: 'aoi', text: '出る。――全部、落とす' },
+  ],
+  boss: [
+    { who: 'mira', text: '大型反応接近！ セクター・ガーディアンだよ！' },
+    { who: 'noise', text: '……キレイ、スギル。全部、粗ク、シテ、アゲル' },
+    { who: 'aoi', text: 'うるさい。――解像度、戻してあげる' },
+  ],
+  gameover: [
+    { who: 'aoi', text: '……ここまで、か' },
+    { who: 'mira', text: 'アオイ、帰還信号送ったよ。……また行こう、今度は最後まで' },
+  ],
+};
+const STAGE_BRIEFINGS = {
+  1: [
+    { who: 'mira', text: 'STAGE 1、ネビュラ宙域。乗っ取られた偵察ドローンが多いよ' },
+    { who: 'aoi', text: '了解。道を切り開く' },
+  ],
+  2: [
+    { who: 'mira', text: 'ここはAEGIS内部のグリッド層。攪乱ドローンの蛇行に注意' },
+    { who: 'aoi', text: '当たらなければいい' },
+  ],
+  3: [
+    { who: 'mira', text: 'サンセット層。軌道エレベーターが見えてきた。防衛が硬くなるよ' },
+    { who: 'aoi', text: '上等。まとめて落とす' },
+  ],
+  deep: [
+    { who: 'mira', text: 'ノイズが防衛層を再構築したみたい。前より深い層だよ' },
+    { who: 'aoi', text: '何度でも浄化する' },
+  ],
+};
+const STAGE_CLEAR_LINES = [
+  { who: 'mira', text: 'セクター浄化完了！ 景色が綺麗に戻ったね' },
+  { who: 'mira', text: '汚染率低下中。この調子で中核まで行こう' },
+  { who: 'aoi', text: '……まだ粗いところがある。次へ' },
+];
+const RARE_TOAST_TEXT = 'あれ、汚染されてない輸送機！ 黄金のキャッシュを持ってるはず！';
+
+function briefingLines(stage) {
+  return STAGE_BRIEFINGS[stage] || STAGE_BRIEFINGS.deep;
+}
+
+function stageTransitionLines(clearedStage, newStage) {
+  const clear = STAGE_CLEAR_LINES[(clearedStage - 1) % STAGE_CLEAR_LINES.length];
+  return [clear, ...briefingLines(newStage)];
+}
+
+function portraitFor(who) {
+  if (typeof PORTRAITS === 'undefined' || !PORTRAITS) return '';
+  return PORTRAITS[who] || '';
+}
+
+let sceneState = null;
+const sceneQueue = [];
+let rareToastTimer = null;
+
+function playScene(lines, onDone) {
+  if (!lines || lines.length === 0) {
+    if (onDone) onDone();
+    return;
+  }
+  if (sceneState) {
+    sceneQueue.push({ lines, onDone: onDone || null });
+    return;
+  }
+  startScene(lines, onDone);
+}
+
+function startScene(lines, onDone) {
+  sceneState = { lines, idx: 0, onDone: onDone || null, shown: 0, timer: null };
+  state.cutscene = true;
+  state.keys.clear();
+  cutsceneEl.classList.remove('hidden');
+  showSceneLine(0);
+}
+
+function showSceneLine(idx) {
+  const sc = sceneState;
+  if (!sc) return;
+  sc.idx = idx;
+  const line = sc.lines[idx];
+  const speaker = SCENE_SPEAKERS[line.who] || SCENE_SPEAKERS.mira;
+  csName.textContent = speaker.name;
+  csName.className = `cs-name ${line.who}`;
+  const src = portraitFor(line.who);
+  if (src) {
+    csPortrait.src = src;
+    csPortrait.style.visibility = 'visible';
+  } else {
+    csPortrait.style.visibility = 'hidden';
+  }
+  csPortrait.classList.toggle('glitch', line.who === 'noise');
+  if (sc.timer) { clearInterval(sc.timer); sc.timer = null; }
+  sc.shown = 0;
+  csText.textContent = '';
+  // Typewriter: reveal one character at a time; a click completes the line first.
+  sc.timer = setInterval(() => {
+    if (sceneState !== sc) return;
+    sc.shown += 1;
+    csText.textContent = line.text.slice(0, sc.shown);
+    if (sc.shown >= line.text.length) {
+      clearInterval(sc.timer);
+      sc.timer = null;
+    }
+  }, 18);
+}
+
+function sceneTyping() {
+  return !!(sceneState && sceneState.timer);
+}
+
+function completeSceneLine() {
+  const sc = sceneState;
+  if (!sc) return;
+  if (sc.timer) { clearInterval(sc.timer); sc.timer = null; }
+  sc.shown = sc.lines[sc.idx].text.length;
+  csText.textContent = sc.lines[sc.idx].text;
+}
+
+function advanceScene() {
+  if (!sceneState) return;
+  if (sceneTyping()) { completeSceneLine(); return; }
+  if (sceneState.idx < sceneState.lines.length - 1) showSceneLine(sceneState.idx + 1);
+  else endScene();
+}
+
+function endScene() {
+  if (!sceneState) return;
+  if (sceneState.timer) { clearInterval(sceneState.timer); sceneState.timer = null; }
+  const onDone = sceneState.onDone;
+  sceneState = null;
+  state.cutscene = false;
+  state.keys.clear();
+  cutsceneEl.classList.add('hidden');
+  if (sceneQueue.length > 0) {
+    const next = sceneQueue.shift();
+    startScene(next.lines, next.onDone);
+  }
+  if (onDone) onDone();
+}
+
+// Cancel without firing onDone (used by back-to-title so a stale scene
+// callback can never start a run after returning to the menu).
+function cancelScene() {
+  if (sceneState && sceneState.timer) clearInterval(sceneState.timer);
+  sceneState = null;
+  sceneQueue.length = 0;
+  state.cutscene = false;
+  cutsceneEl.classList.add('hidden');
+}
+
+function showRareToast() {
+  if (state.rareToastStage === state.stage) return;
+  state.rareToastStage = state.stage;
+  commsToastText.textContent = RARE_TOAST_TEXT;
+  const src = portraitFor('mira');
+  if (src) commsToastPortrait.src = src;
+  commsToast.classList.remove('hidden');
+  if (rareToastTimer) clearTimeout(rareToastTimer);
+  rareToastTimer = setTimeout(() => { commsToast.classList.add('hidden'); }, 3500);
+}
+
+function hideRareToast() {
+  if (rareToastTimer) { clearTimeout(rareToastTimer); rareToastTimer = null; }
+  commsToast.classList.add('hidden');
+}
+
 function resetPlayerLoadout() {
   state.player.weapon = 'PEASHOOTER';
   state.player.weaponLevel = 1;
@@ -517,6 +705,9 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.boss = null;
   state.particles = []; state.popups = []; state.flashTimer = 0; state.warningTimer = 0; state.muzzle = 0;
   state.powerSpawnTimer = 260;
+  state.gameOverSceneShown = false;
+  state.rareToastStage = 0;
+  hideRareToast();
   spawnWave();
   updateHud();
 }
@@ -567,6 +758,7 @@ function spawnWave() {
       flash: 0, entering: 150, corePulse: 0,
     };
     state.boss.y = -70;
+    playScene(SCENES.boss, null);
     return;
   }
   setBanner(state.waveInStage === 1 ? `STAGE ${state.stage}` : `WAVE ${state.waveInStage}`, state.waveInStage === 1 ? 'AREA START' : '', 90);
@@ -579,6 +771,7 @@ function spawnWave() {
     let type = roll < 0.45 ? 'scout' : roll < 0.78 ? 'zig' : 'tank';
     // Rare golden enemy: ~4% of scouts in normal waves become 'gold'.
     if (type === 'scout' && Math.random() < 0.04) type = 'gold';
+    if (type === 'gold') showRareToast();
     spawnEnemy(type, x, y);
   }
 }
@@ -640,7 +833,7 @@ function firePlayerBullets() {
 }
 
 function useBomb() {
-  if (!state.running || state.bombs <= 0) return;
+  if (!state.running || state.bombs <= 0 || state.cutscene) return;
   state.bombs -= 1;
   state.enemyBullets = [];
   for (const enemy of state.enemies) {
@@ -712,7 +905,13 @@ function playerHit() {
   state.shake = Math.max(state.shake, 10);
   spawnExplosion(state.player.x, state.player.y, false);
   playSfx('hit');
-  if (!state.settings.invincibleMode && state.lives <= 0) { state.running = false; stopBgm(); saveProgress(); }
+  if (!state.settings.invincibleMode && state.lives <= 0) {
+    state.running = false; stopBgm(); saveProgress();
+    if (!state.gameOverSceneShown) {
+      state.gameOverSceneShown = true;
+      playScene(SCENES.gameover, null);
+    }
+  }
 }
 
 function applyPowerup(kind) {
@@ -888,12 +1087,14 @@ function advanceAfterWaveClear() {
     return;
   }
 
+  const clearedStage = state.stage;
   state.stage += 1;
   state.waveInStage = 1;
   state.score += 3000;
   state.bombs = Math.min(5, state.bombs + 1);
   saveProgress();
   spawnWave();
+  playScene(stageTransitionLines(clearedStage, state.stage), null);
 }
 
 function resolveCollisions() {
@@ -1262,7 +1463,7 @@ function drawScreenTexts() {
     ctx.fillText('PAUSED', canvas.width / 2, canvas.height / 2);
   }
 
-  if (!state.running && state.started) {
+  if (!state.running && state.started && !state.cutscene) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#ffee7a'; ctx.textAlign = 'center'; ctx.font = 'bold 32px "Courier New", monospace';
     ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 24);
@@ -1302,7 +1503,7 @@ function frame() {
   }
 
   drawBackground();
-  if (state.started && state.running && !state.paused) {
+  if (state.started && state.running && !state.paused && !state.cutscene) {
     updateEntities();
     resolveCollisions();
   }
@@ -1381,8 +1582,11 @@ function startFromNewGame() {
   state.started = true;
   menuPanel.classList.add('hidden');
   updateControlModeUI();
-  syncBgmPlayback();
-  resetGame(1, 0, 3);
+  // Intro cutscene first; the run (and BGM) starts when it ends or is skipped.
+  playScene(SCENES.intro, () => {
+    resetGame(1, 0, 3);
+    syncBgmPlayback();
+  });
 }
 
 function startFromSave() {
@@ -1396,6 +1600,9 @@ function startFromSave() {
   // Continue restores stage + score; lives and bombs always restart full-ish.
   if (save) resetGame(save.stage, save.score, 3);
   else resetGame(1, 0, 3);
+  // Briefing for the restored stage (no intro on continue). Gameplay stays
+  // frozen while the scene is open.
+  playScene(briefingLines(state.stage), null);
 }
 
 function restartFromGameOver() {
@@ -1407,6 +1614,9 @@ function restartFromGameOver() {
 }
 
 function backToTitle() {
+  // Close any active cutscene first; its onDone must not fire afterwards.
+  cancelScene();
+  hideRareToast();
   // Save the run in progress so Continue can pick it up from the title.
   if (state.started) saveProgress();
   state.started = false;
@@ -1436,12 +1646,21 @@ function backToTitle() {
 startButton.addEventListener('click', startFromNewGame);
 continueButton.addEventListener('click', startFromSave);
 backToTitleButton.addEventListener('click', backToTitle);
+cutsceneEl.addEventListener('click', () => advanceScene());
+csSkip.addEventListener('click', (e) => { e.stopPropagation(); endScene(); });
 shipCards.forEach((card) => {
   card.addEventListener('click', () => selectShip(card.dataset.ship));
 });
 playerSkinSelect.addEventListener('change', () => selectShip(playerSkinSelect.value));
 
 window.addEventListener('keydown', (event) => {
+  if (state.cutscene) {
+    // During a cutscene only advance / skip keys work; everything else is
+    // swallowed so gameplay input and Escape-to-title cannot leak through.
+    if (event.code === 'Escape') { endScene(); return; }
+    if (event.code === 'Space' || event.code === 'Enter') { event.preventDefault(); advanceScene(); return; }
+    return;
+  }
   if (event.code === 'Escape') { backToTitle(); return; }
   if (event.code === 'KeyP') { state.paused = !state.paused; if (!state.paused) startBgm(); return; }
   if (event.code === 'KeyM') { state.settings.soundEnabled = !state.settings.soundEnabled; soundEnabledInput.checked = state.settings.soundEnabled; if (state.settings.soundEnabled) { ensureAudio(); startBgm(); } else { stopBgm(); } return; }
@@ -1488,26 +1707,26 @@ function resetStick() {
 }
 
 stickBase.addEventListener('pointerdown', (e) => {
-  if (!state.touch.enabled) return;
+  if (!state.touch.enabled || state.cutscene) return;
   e.preventDefault();
   state.touch.active = true;
   stickBase.setPointerCapture(e.pointerId);
   handleStickPointer(e.clientX, e.clientY);
 });
 stickBase.addEventListener('pointermove', (e) => {
-  if (!state.touch.enabled || !state.touch.active) return;
+  if (!state.touch.enabled || !state.touch.active || state.cutscene) return;
   e.preventDefault();
   handleStickPointer(e.clientX, e.clientY);
 });
 stickBase.addEventListener('pointerup', resetStick);
 stickBase.addEventListener('pointercancel', resetStick);
 
-const setTouchShoot = (on) => { state.touch.shoot = on; if (on) ensureAudio(); };
+const setTouchShoot = (on) => { if (state.cutscene) on = false; state.touch.shoot = on; if (on) ensureAudio(); };
 touchShoot.addEventListener('pointerdown', (e) => { e.preventDefault(); setTouchShoot(true); });
 touchShoot.addEventListener('pointerup', (e) => { e.preventDefault(); setTouchShoot(false); });
 touchShoot.addEventListener('pointercancel', () => setTouchShoot(false));
 touchBomb.addEventListener('pointerdown', (e) => { e.preventDefault(); ensureAudio(); useBomb(); });
-touchPause.addEventListener('pointerdown', (e) => { e.preventDefault(); state.paused = !state.paused; if (!state.paused) startBgm(); });
+touchPause.addEventListener('pointerdown', (e) => { e.preventDefault(); if (state.cutscene) return; state.paused = !state.paused; if (!state.paused) startBgm(); });
 touchRestart.addEventListener('pointerdown', (e) => { e.preventDefault(); restartFromGameOver(); });
 touchTitle.addEventListener('pointerdown', (e) => { e.preventDefault(); backToTitle(); });
 
