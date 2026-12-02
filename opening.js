@@ -1,4 +1,13 @@
-// Neo Pixel Assault — Three.js opening v2.1 (cinematic rebuild + fix round).
+// Neo Pixel Assault — Three.js opening v2.2 (cinematic rebuild + fix rounds).
+//
+// v2.2 polish (from pixel-measured QA of v2.1): the title block is
+// ~2x larger (styles.css clamp now caps at 6rem/11vw — it measured
+// only ~17% of viewport width); the post-impact brightness tail is
+// attacked on all four contributors (flash envelope, an impact-
+// window bloom dip, a lower/shorter purge wash, faster particle
+// decay) so the frame is back near baseline by ~8.6s; the engine
+// glow is capped at 0.8x its hover size during the dash and the
+// aftermath, where it was upstaging the ship.
 //
 // v2.1 fixes (from real-browser QA of v2): the title/tagline are now
 // driven INLINE from the timeline every frame (titleStateAt /
@@ -152,10 +161,42 @@ function glitchAt(t) {
 // title moment). Nothing before the impact, a punchy first frame or
 // two, then a fast decay: <= 0.2 by 8.1s, so the scene and the
 // slamming title read through a thinning glow.
+// v2.2: pixel-measured QA showed the *frame* still blown until
+// ~9.1-9.4s — the flash uniform was only one contributor (bloom,
+// purge wash and burst particles were the rest; see bloomScaleAt,
+// the purge track and the particle decay rates). The envelope
+// itself is also tightened: lower peak, faster tail, <= 0.15 by 8.3s.
 function flashAt(t) {
   if (t < TL.IMPACT_AT) return 0;
   const age = t - TL.IMPACT_AT;
-  return Math.min(1, 0.95 * Math.exp(-age / 0.07) + 0.13 * Math.exp(-age / 0.38));
+  return Math.min(1, 0.90 * Math.exp(-age / 0.06) + 0.09 * Math.exp(-age / 0.30));
+}
+
+// Bloom strength multiplier (v2.2). At the v2.1 baseline (0.55) the
+// HDR purge wash + burst particles kept blooming long after the
+// flash uniform had decayed, holding the frame blown out. During
+// the impact tail the bloom dips to 0.55x so the glow dies with the
+// flash instead of lingering; it recovers for the afterglow.
+function bloomScaleAt(t) {
+  if (t < 7.9 || t >= 9.6) return 1;
+  if (t < 8.15) return 1 - 0.45 * EASE.easeInOutCubic((t - 7.9) / 0.25);
+  if (t < 9.0) return 0.55;
+  return 0.55 + 0.45 * EASE.easeInOutCubic((t - 9.0) / 0.6);
+}
+
+// Engine-glow scale cap (v2.2). The glow quad's local scale is
+// (1.5 + glow * 1.9); at the hover glow level (track ~1.05) that is
+// ~3.5 units. During the dash the track peaks at 2.8 (~6.8 units)
+// and the disc upstaged the ship; the aftermath had the same
+// problem in reverse (ship shrinks, disc stays). Cap the dash and
+// the aftermath/fade at 0.8x the hover size. The hover itself —
+// already verified good — is never capped.
+const GLOW_HOVER_SCALE = 1.5 + 1.05 * 1.9;
+const GLOW_CAP = GLOW_HOVER_SCALE * 0.8;
+function glowCapAt(t) {
+  if (t >= TL.DASH_AT && t < TL.CHARGE_AT) return GLOW_CAP;
+  if (t >= TL.AFTERGLOW_AT) return GLOW_CAP;
+  return Infinity;
 }
 
 // Title / rule-line / tagline state as a pure function of film time.
@@ -583,7 +624,9 @@ const PLANET_FRAG = /* glsl */`
     corrupt += vec3(1.6, 0.20, 0.34) * frontier * (0.55 + 0.20 * sin(uTime * 3.0));
     vec3 col = mix(base, corrupt, m);
     // The purge wave washes tiles that *were* corrupt in cyan light.
-    col += vec3(0.16, 0.80, 0.95) * uPurge * step(n, 0.58) * (1.0 - m);
+    // v2.2: intensity lowered (with the lower/shorter uPurge track,
+    // this wash was a main contributor to the post-impact blow-out).
+    col += vec3(0.12, 0.60, 0.72) * uPurge * step(n, 0.58) * (1.0 - m);
     vec3 N = normalize(vNormalW + vec3(1e-5));
     vec3 L = normalize(vec3(0.55, 0.45, 0.75));
     float dif = 0.38 + 0.72 * max(dot(N, L), 0.0);
@@ -744,7 +787,9 @@ const BITS_VERT = /* glsl */`
     if (uBurstAge >= 0.0) {
       float age = uBurstAge;
       r += (2.0 + seed * 6.0) * (1.0 - exp(-age * 2.0)) * 1.3;
-      alpha *= clamp(1.0 - age / 2.6, 0.0, 1.0);
+      // v2.2: burst alpha dies in 1.8s (was 2.6s) — the long tail of
+      // HDR bits was still lighting the frame at ~9.5s.
+      alpha *= clamp(1.0 - age / 1.8, 0.0, 1.0);
       col = mix(col, vec3(0.30, 1.25, 1.45), uPurge);
     }
     vec3 pos = uCenter + dir * r;
@@ -769,7 +814,8 @@ const BURST_VERT = /* glsl */`
     float dist = (3.0 + seed * 8.0) * (1.0 - exp(-age * 2.6)) * 1.35;
     vec3 pos = uOrigin + aDir * dist;
     pos.y -= age * age * 0.35;
-    vA = uAge < 0.0 ? 0.0 : clamp(1.0 - age / 1.5, 0.0, 1.0) * 0.9;
+    // v2.2: burst points die in 1.15s (was 1.5s) for the same reason.
+    vA = uAge < 0.0 ? 0.0 : clamp(1.0 - age / 1.15, 0.0, 1.0) * 0.9;
     vC = mix(vec3(2.2, 1.7, 0.7), vec3(0.4, 1.7, 2.1), step(0.6, seed));
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_PointSize = (1.4 + seed * 2.2) * (120.0 / max(0.1, -mv.z));
@@ -1241,7 +1287,9 @@ function playOpening(fromReplay) {
     const peelTrack = makeTrack([[0, 0], [4.6, 0], [7.4, 1], [11, 1]]);
     // v2.1: the purge peak is lower and decays by ~8.9 (was 9.6) —
     // together with the shorter flash this ends the ~1.5s white-out.
-    const purgeTrack = makeTrack([[0, 0], [7.55, 0, 'easeOutCubic'], [7.8, 0.8], [8.9, 0], [11, 0]]);
+    // v2.2: peak 0.8 -> 0.5 and fully decayed by 8.55 — pixel QA
+    // showed the wash + bloom kept the frame blown until ~9.1s+.
+    const purgeTrack = makeTrack([[0, 0], [7.55, 0, 'easeOutCubic'], [7.8, 0.5], [8.55, 0], [11, 0]]);
 
     // Preallocated scratch (zero per-frame allocation in the loop)
     const camTargetPos = new THREE.Vector3();
@@ -1304,7 +1352,10 @@ function playOpening(fromReplay) {
       // and its peak opacity/intensity are down.
       const glow = glowTrack(t);
       const flicker = 0.85 + 0.15 * Math.sin(t * 43.7) * Math.sin(t * 17.3 + 1.3);
-      const gs = (1.5 + glow * 1.9) * flicker;
+      // v2.2: cap the disc at 0.8x its hover size during the dash
+      // and the aftermath/fade (glowCapAt) — uncapped it reached
+      // ~2x hover size mid-dash and upstaged the ship.
+      const gs = Math.min((1.5 + glow * 1.9) * flicker, glowCapAt(t));
       glowSprite.scale.set(gs, gs, 1);
       glowMat.opacity = 0.34 + 0.22 * Math.min(1, glow / 2);
       engineLight.intensity = 1.5 + glow * 6 * flicker;
@@ -1467,7 +1518,10 @@ function playOpening(fromReplay) {
       // Post envelopes
       const flash = flashAt(t);
       const glitch = glitchAt(t);
-      bloom.strength = 0.55 + flash * 0.65;
+      // v2.2: bloom dips during the impact tail (bloomScaleAt) so
+      // the purge/burst glow dies with the flash instead of holding
+      // the frame blown out until ~9.1s as pixel QA measured.
+      bloom.strength = (0.55 + flash * 0.65) * bloomScaleAt(t);
       grade.uniforms.uTime.value = t;
       grade.uniforms.uGlitch.value = glitch;
       grade.uniforms.uFlash.value = flash * 0.8;

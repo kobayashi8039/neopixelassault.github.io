@@ -383,13 +383,21 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
    removed: their visibility must never again depend on a
    stylesheet side effect. opacity: 0 below is only the pre-JS
    base state; JS overrides it inline from the first frame on. */
+/* v2.2: the title measured only ~17% of viewport width (~45px
+   letters at 1080p) — a caption, not a title slam. The clamp now
+   caps at 6rem with an 11vw slope: ~96px letters and a ~660px
+   block (~34% of a 1920px viewport) on desktop, while the vw slope
+   keeps it inside narrow portrait screens (max-width as a belt)
+   and the 16vh term keeps the taller block from overflowing
+   short landscape phones. */
 .opening-title {
   text-align: center;
   font-family: var(--font-num);
   font-weight: 800;
   letter-spacing: 0.18em;
   line-height: 1.25;
-  font-size: clamp(1.6rem, 6vw, 3rem);
+  font-size: clamp(2rem, min(11vw, 16vh), 6rem);
+  max-width: 92vw;
   opacity: 0;
   will-change: transform, opacity;
   pointer-events: none;
@@ -407,14 +415,15 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   color: transparent;
 }
 .opening-line {
-  width: min(420px, 62vw);
+  width: min(620px, 80vw);
   height: 2px;
   background: linear-gradient(90deg, transparent, #38e1ff, #f472b6, transparent);
   transform: scaleX(0);
 }
 #openingTagline {
   font-family: var(--font-num);
-  font-size: clamp(0.8rem, 2.6vw, 1.05rem);
+  /* v2.2: +~30% (was clamp(0.8rem, 2.6vw, 1.05rem), ~17-20px) */
+  font-size: clamp(1.05rem, 3.4vw, 1.4rem);
   letter-spacing: 0.5em;
   color: #cfe9ff;
   text-shadow: 0 0 12px rgba(56, 225, 255, 0.5);
