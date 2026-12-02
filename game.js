@@ -33,7 +33,10 @@ const touchShoot = document.getElementById('touchShoot');
 const touchBomb = document.getElementById('touchBomb');
 const touchPause = document.getElementById('touchPause');
 const touchRestart = document.getElementById('touchRestart');
+const touchTitle = document.getElementById('touchTitle');
 const debugPanel = document.getElementById('debugPanel');
+const backToTitleButton = document.getElementById('backToTitleButton');
+const shipCards = document.querySelectorAll('.ship-card');
 
 const SAVE_KEY = 'neo-pixel-assault-save-v2';
 const WAVES_PER_STAGE = 5;
@@ -44,124 +47,144 @@ const BGM_FILE = 'Untitled.mp3';
 
 const sprites = {
   playerFalcon: [
-    '0000000330000000',
-    '0000003663000000',
-    '0000036ff6300000',
-    '000036ffff630000',
-    '00036fffff630000',
-    '0036ffffff663000',
-    '036ffff99ffff630',
-    '36fffff33fffff63',
-    '36fffff33fffff63',
-    '036ffff99ffff630',
-    '0036ffffff663000',
-    '00036fffff630000',
-    '000036f66f630000',
-    '0000033000330000',
-    '0000003000030000',
-    '0000000000000000',
+    '00000000033000000000',
+    '00000000366300000000',
+    '000000036ff630000000',
+    '00000036ffff63000000',
+    '0000036ffffff6300000',
+    '000036ff9ff9ff630000',
+    '00036ffffffffff63000',
+    '0036ffffffffffff6300',
+    '036ffff333333ffff630',
+    '36fffff366663fffff63',
+    '36ffff36666663ffff63',
+    '036fff36666663fff630',
+    '0036ff366dd663ff6300',
+    '00036f3dddddd3f63000',
+    '0000363d9dd9d3630000',
+    '00000363dddd36300000',
+    '00000003300330000000',
+    '00000000000000000000',
   ],
   playerRaptor: [
-    '0000000880000000',
-    '0000008cc8000000',
-    '000008c99c800000',
-    '00008ccffcc80000',
-    '0008ccffffcc8000',
-    '008ccffffffcc800',
-    '08ccff6666ffcc80',
-    '8ccffffccffffcc8',
-    '8ccffffccffffcc8',
-    '08ccff6666ffcc80',
-    '008ccffffffcc800',
-    '0008ccffffcc8000',
-    '00008c6666c80000',
-    '0000082000280000',
-    '0000008000080000',
-    '0000000000000000',
+    '00000000088000000000',
+    '000000008cc800000000',
+    '00000008cffc80000000',
+    '0000008cffffc8000000',
+    '000008cf9ff9fc800000',
+    '00008cffffffffc80000',
+    '0008cffffffffffc8000',
+    '008cffffffffffffc800',
+    '08cffff888888ffffc80',
+    '8cfffff8cccc8fffffc8',
+    '8cffff8cccccc8ffffc8',
+    '08cfff8ccddcc8fffc80',
+    '008cff8cddddc8ffc800',
+    '0008cf8c9dd9c8fc8000',
+    '00008cc8dddd8cc80000',
+    '00000880888808800000',
+    '00000008000080000000',
+    '00000000000000000000',
   ],
   playerNova: [
-    '0000000aa0000000',
-    '000000affa000000',
-    '00000affffa00000',
-    '0000affffffa0000',
-    '000affffffffa000',
-    '00affff99ffffa00',
-    '0afffff88fffffa0',
-    'affffffaaaffffff',
-    'affffffaaaffffff',
-    '0afffff88fffffa0',
-    '00affff99ffffa00',
-    '000affffffffa000',
-    '0000affaaffa0000',
-    '00000af00fa00000',
-    '000000a000a00000',
-    '0000000000000000',
+    '00000000022000000000',
+    '000000002aa200000000',
+    '00000002aaaa20000000',
+    '0000002aaaaaa2000000',
+    '000002aa9aa9aa200000',
+    '00002aaaaaaaaaa20000',
+    '0002aaffaaaaffaa2000',
+    '002aaafffaafffaaa200',
+    '02aaffffffffffffaa20',
+    '2aaaffffffffffffaaa2',
+    '7aaffffffffffffffaa7',
+    '77aaffffaaaaffffaa77',
+    '07aa2222aaaa2222aa70',
+    '007a2dd2aaaa2dd2a700',
+    '0007adddaaaaddda7000',
+    '0000a9dd9aa9dd9a0000',
+    '00000adddaaddda00000',
+    '00000000000000000000',
   ],
   scout: [
-    '000033000000',
-    '000366300000',
-    '0036ff630000',
-    '036ffff63000',
-    '36fffffff630',
-    '3ffff99ffff3',
-    '03fff33fff30',
-    '003ff33ff300',
-    '000366663000',
-    '000033330000',
-    '000003300000',
-    '000000000000',
+    '8000000000000008',
+    '8800000ee0000088',
+    '88800effffe00888',
+    '0880effffffe0880',
+    '008effffffffe800',
+    '00eeff9ff9ffee00',
+    '00eeffffffffee00',
+    '000effffffffe000',
+    '0000effffffe0000',
+    '00000effffe00000',
+    '000000eeee000000',
+    '0000000000000000',
   ],
   tank: [
-    '000077777000',
-    '0007ffff7000',
-    '007ff66ff700',
-    '07ffffffff70',
-    '7ff6ffff6ff7',
-    '7fffffffffff',
-    '7ff66ff66ff7',
-    '07ffffffff70',
-    '007ff66ff700',
-    '0007ffff7000',
-    '000077777000',
-    '000007700000',
+    '00077777700777777000',
+    '007gggggg77gggggg700',
+    '07gffffff77ffffffg70',
+    '7gff6666f77f6666ffg7',
+    '7ffffffff77ffffffff7',
+    '7fff6666f77f6666fff7',
+    '77ff6996f77f6996ff77',
+    '77fffffff77fffffff77',
+    '077f6666f77f6666f770',
+    '00777777700777777700',
+    '0007dddd7007dddd7000',
+    '00007dd700007dd70000',
+    '00000999000099900000',
+    '00000000000000000000',
   ],
   zig: [
-    '00cc0000cc00',
-    '0cccc00cccc0',
-    'ccffccccffcc',
-    '0ccccffcccc0',
-    '00ccffffcc00',
-    '0ccccffcccc0',
-    'ccffccccffcc',
-    '0cccc00cccc0',
-    '00cc0000cc00',
-    '0c000cc000c0',
-    'cc00000000cc',
-    '000000000000',
+    '0c000000cc000000c0',
+    '0cc0000cccc0000cc0',
+    'ccc0cc0cccc0cc0ccc',
+    '0ccccffccccffcccc0',
+    '00cccfffccfffccc00',
+    '000ccf9fccf9fcc000',
+    '000cffffccffffc000',
+    '0000ccf0000fcc0000',
+    '00000cc0000cc00000',
+    '000000000000000000',
+  ],
+  gold: [
+    '9000000990000009',
+    'g900009gg900009g',
+    'gg9009gggg9009gg',
+    'gggggggggggggggg',
+    'gffffffggffffffg',
+    'gf9999fggf9999fg',
+    'gffffffggffffffg',
+    '0gffffg00gffffg0',
+    '00gffg0000gffg00',
+    '000gg000000gg000',
+    '0009g000000g9000',
+    '0000000000000000',
   ],
   boss: [
-    '000000000007777777777700000000000',
-    '00000000077ffffffffffff7700000000',
-    '000000007fff888888888fff700000000',
-    '0000007fff88fffffffff88fff7000000',
-    '000007ff88fffffffffffff88ff700000',
-    '00007ff8ff66ffffffff66ff8ff700000',
-    '0007ff8fffffffffffffffffff8ff7000',
-    '007ff8ff0ff0ffffffff0ff0ff8ff7000',
-    '07ff8ffffffffffffffffffffffff8ff70',
-    '7ff8ff66ff66ffffffffff66ff66ff8ff',
-    '7fffffffffffffffffffffffffffffffff',
-    '7ff8ff66ff66ffffffffff66ff66ff8ff',
-    '07ff8ffffffffffffffffffffffff8ff70',
-    '007ff8ff0ff0ffffffff0ff0ff8ff7000',
-    '0007ff8fffffffffffffffffff8ff7000',
-    '00007ff8ff66ffffffff66ff8ff700000',
-    '000007ff88fffffffffffff88ff700000',
-    '0000007fff88fffffffff88fff7000000',
-    '000000007fff888888888fff700000000',
-    '00000000077ffffffffffff7700000000',
-    '000000000007770000000777000000000',
-    '000000000000700000000070000000000',
+    '000000000000077777770000000000000',
+    '0000000000077fffffff7700000000000',
+    '00000000077f888888888f77000000000',
+    '000000077f888888f888888f770000000',
+    '00000077f88fffffffffff88f77000000',
+    '0000077f8ff66fffffff66ff8f7700000',
+    '000077f8fffffffffffffffff8f770000',
+    '00077f8ff0ff0fffffff0ff0ff8f77000',
+    '0077f8fffffffffffffffffffff8f7700',
+    '077f8ff66ff66fff9fff66ff66ff8f770',
+    '77f8fffffffff9999999fffffffff8f77',
+    '77f8fffffffff9999999fffffffff8f77',
+    '077f8ff66ff66fff9fff66ff66ff8f770',
+    '0077f8fffffffffffffffffffff8f7700',
+    '00077f8ff0ff0fffffff0ff0ff8f77000',
+    '000077f8fffffffffffffffff8f770000',
+    '0000077f8ff66fffffff66ff8f7700000',
+    '00000077f88fffffffffff88f77000000',
+    '000000077feeeeeeeeeeeeef770000000',
+    '00000000077feeeeeeeeef77000000000',
+    '0000000000077fdddddf7700000000000',
+    '0000000000007d9d9d9d7000000000000',
   ],
   power: [
     '000aa000',
@@ -185,15 +208,28 @@ const palette = {
   9: '#ffe96d',
   a: '#66b5ff',
   c: '#cf68ff',
+  d: '#141c30',
+  e: '#ff3860',
   f: '#ffffff',
+  g: '#ffb400',
 };
-
 const playerSpriteMap = { falcon: sprites.playerFalcon, raptor: sprites.playerRaptor, nova: sprites.playerNova };
 const difficultyTable = {
   easy: { enemyHpMul: 0.8, enemySpeedMul: 0.85, enemyFireMul: 1.15, bossHpMul: 0.8, bossBulletSpeedMul: 0.72 },
   normal: { enemyHpMul: 1, enemySpeedMul: 1, enemyFireMul: 1, bossHpMul: 1, bossBulletSpeedMul: 1 },
   hard: { enemyHpMul: 1.4, enemySpeedMul: 1.25, enemyFireMul: 0.82, bossHpMul: 1.45, bossBulletSpeedMul: 1.2 },
 };
+
+// Playable ships: stats are keyed by the playerSkin setting values.
+const SHIPS = {
+  falcon: { name: 'FALCON', trait: 'バランス型', speed: 6, cooldown: 10, bulletPower: 1, twin: false },
+  raptor: { name: 'RAPTOR', trait: '高速・連射', speed: 7.5, cooldown: 5, bulletPower: 0.8, twin: false },
+  nova: { name: 'NOVA', trait: '重装・高火力', speed: 5, cooldown: 12, bulletPower: 1, twin: true },
+};
+
+function currentShip() {
+  return SHIPS[state.settings.playerSkin] || SHIPS.falcon;
+}
 
 const state = {
   keys: new Set(),
@@ -382,6 +418,7 @@ function playSfx(type) {
 function saveProgress() {
   const data = { stage: state.stage, score: state.score, lives: state.lives, timestamp: Date.now() };
   localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  updateContinueButton();
 }
 
 function loadProgress() {
@@ -397,7 +434,14 @@ function loadProgress() {
 }
 
 function updateContinueButton() {
-  continueButton.disabled = !loadProgress();
+  const save = loadProgress();
+  if (save) {
+    continueButton.disabled = false;
+    continueButton.textContent = `セーブから再開（STAGE ${save.stage} / SCORE ${String(save.score).padStart(6, '0')}）`;
+  } else {
+    continueButton.disabled = true;
+    continueButton.textContent = 'セーブから再開';
+  }
 }
 
 function drawSprite(sprite, x, y, scale = 4) {
@@ -483,6 +527,7 @@ function spawnEnemy(type, x, y) {
     scout: { hp: 1, speedX: 1.6, speedY: 1.05, fire: 130, score: 130, sprite: 'scout' },
     tank: { hp: 4, speedX: 0.8, speedY: 0.7, fire: 180, score: 250, sprite: 'tank' },
     zig: { hp: 2, speedX: 2.2, speedY: 0.95, fire: 120, score: 180, sprite: 'zig' },
+    gold: { hp: 3, speedX: 2.4, speedY: 1.6, fire: 200, score: 5000, sprite: 'gold' },
   }[type];
 
   const stageMul = 1 + (state.stage - 1) * 0.14;
@@ -531,7 +576,9 @@ function spawnWave() {
     const x = 48 + ((i * 56) % (canvas.width - 96));
     const y = 36 + Math.floor(i / 9) * 52;
     const roll = Math.random();
-    const type = roll < 0.45 ? 'scout' : roll < 0.78 ? 'zig' : 'tank';
+    let type = roll < 0.45 ? 'scout' : roll < 0.78 ? 'zig' : 'tank';
+    // Rare golden enemy: ~4% of scouts in normal waves become 'gold'.
+    if (type === 'scout' && Math.random() < 0.04) type = 'gold';
     spawnEnemy(type, x, y);
   }
 }
@@ -569,20 +616,26 @@ function addPopup(x, y, text, color = '#ffe96d') {
 function firePlayerBullets() {
   if (state.player.cooldown > 0 || !state.running) return;
 
+  const ship = currentShip();
+  const noseY = state.player.y - state.player.height / 2;
   const bullets = [];
   if (state.player.weapon === 'TRIPLE') {
-    bullets.push({ x: state.player.x, y: state.player.y - 18, vx: 0, vy: -9.4, power: 1 });
-    bullets.push({ x: state.player.x - 12, y: state.player.y - 15, vx: -0.7, vy: -8.9, power: 1 });
-    bullets.push({ x: state.player.x + 12, y: state.player.y - 15, vx: 0.7, vy: -8.9, power: 1 });
-    state.player.cooldown = 8;
+    bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.4, power: ship.bulletPower });
+    bullets.push({ x: state.player.x - 12, y: noseY - 1, vx: -0.7, vy: -8.9, power: ship.bulletPower });
+    bullets.push({ x: state.player.x + 12, y: noseY - 1, vx: 0.7, vy: -8.9, power: ship.bulletPower });
+    state.player.cooldown = ship.cooldown + 2;
+  } else if (ship.twin) {
+    bullets.push({ x: state.player.x - 10, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
+    bullets.push({ x: state.player.x + 10, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
+    state.player.cooldown = ship.cooldown;
   } else {
-    bullets.push({ x: state.player.x, y: state.player.y - 18, vx: 0, vy: -9.5, power: 1 });
-    state.player.cooldown = 10;
+    bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.5, power: ship.bulletPower });
+    state.player.cooldown = ship.cooldown;
   }
 
   state.bullets.push(...bullets);
   state.muzzle = 4;
-  spawnParticles(state.player.x, state.player.y - 22, { count: 2, color: '#52ffd9', colors: ['#52ffd9', '#ffffff'], speed: 0.8, size: 1.4, gravity: 0, shape: 'spark' });
+  spawnParticles(state.player.x, noseY - 6, { count: 2, color: '#52ffd9', colors: ['#52ffd9', '#ffffff'], speed: 0.8, size: 1.4, gravity: 0, shape: 'spark' });
   playSfx('shot');
 }
 
@@ -594,6 +647,10 @@ function useBomb() {
     enemy.hp -= 4;
     if (enemy.hp <= 0) {
       state.score += enemy.score;
+      if (enemy.type === 'gold') {
+        addPopup(enemy.x, enemy.y - 24, 'RARE!', '#ffd700');
+        dropPowerup(enemy.x, enemy.y, true);
+      }
       spawnExplosion(enemy.x, enemy.y, false);
       enemy.y = canvas.height + 80;
       playSfx('explosion');
@@ -623,14 +680,15 @@ function getPlayerBounds() {
   return { x: state.player.x, y: state.player.y, w: state.player.width, h: state.player.height };
 }
 
-function dropPowerup(x, y) {
-  if (Math.random() > 0.22) return;
+function dropPowerup(x, y, force = false) {
+  if (!force && Math.random() > 0.22) return;
   const roll = Math.random();
   const kind = roll < 0.35 ? 'weapon' : roll < 0.65 ? 'life' : roll < 0.86 ? 'bomb' : 'shield';
   state.powerups.push({ x, y, vy: 1.7, kind });
 }
 
 function onEnemyKilled(enemy) {
+  if (enemy.type === 'gold') addPopup(enemy.x, enemy.y - 30, 'RARE!', '#ffd700');
   const gained = Math.floor(enemy.score * state.combo);
   state.score += gained;
   addPopup(enemy.x, enemy.y - 10, `+${gained}`, state.combo >= 5 ? '#ffe96d' : '#aef3ff');
@@ -638,7 +696,8 @@ function onEnemyKilled(enemy) {
   state.combo = Math.min(9, state.combo + 1);
   state.comboTimer = 200;
   spawnExplosion(enemy.x, enemy.y, enemy.type === 'tank');
-  dropPowerup(enemy.x, enemy.y);
+  // Gold enemies always drop a powerup.
+  dropPowerup(enemy.x, enemy.y, enemy.type === 'gold');
   playSfx('explosion');
 }
 
@@ -653,7 +712,7 @@ function playerHit() {
   state.shake = Math.max(state.shake, 10);
   spawnExplosion(state.player.x, state.player.y, false);
   playSfx('hit');
-  if (!state.settings.invincibleMode && state.lives <= 0) { state.running = false; stopBgm(); }
+  if (!state.settings.invincibleMode && state.lives <= 0) { state.running = false; stopBgm(); saveProgress(); }
 }
 
 function applyPowerup(kind) {
@@ -721,7 +780,7 @@ function updateEntities() {
   if (state.muzzle > 0) state.muzzle -= 1;
   // engine exhaust: animated particles under the ship
   if (state.time % 2 === 0) {
-    state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 6, y: state.player.y + 26, vx: (Math.random() - 0.5) * 0.5, vy: 2.2 + Math.random() * 1.4, life: 0, maxLife: 16 + Math.random() * 8, size: 1.6 + Math.random() * 1.8, color: ['#42ff9e', '#52ffd9', '#ffe96d'][state.time % 3], gravity: -0.01, drag: 0.98, shape: 'flame' });
+    state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 6, y: state.player.y + state.player.height / 2 + 2, vx: (Math.random() - 0.5) * 0.5, vy: 2.2 + Math.random() * 1.4, life: 0, maxLife: 16 + Math.random() * 8, size: 1.6 + Math.random() * 1.8, color: ['#42ff9e', '#52ffd9', '#ffe96d'][state.time % 3], gravity: -0.01, drag: 0.98, shape: 'flame' });
     if (state.particles.length > MAX_PARTICLES) state.particles.splice(0, state.particles.length - MAX_PARTICLES);
   }
   for (const pt of state.particles) { pt.life += 1; pt.x += pt.vx; pt.y += pt.vy; pt.vy += pt.gravity; pt.vx *= pt.drag; pt.vy *= pt.drag; }
@@ -730,8 +789,8 @@ function updateEntities() {
   state.popups = state.popups.filter((pop) => pop.life > 0);
   handleInputMovement();
 
-  state.player.x = clamp(state.player.x, 24, canvas.width - 24);
-  state.player.y = clamp(state.player.y, 80, canvas.height - 30);
+  state.player.x = clamp(state.player.x, state.player.width / 2, canvas.width - state.player.width / 2);
+  state.player.y = clamp(state.player.y, 80, canvas.height - state.player.height / 2);
 
   const shootPressed = isMobileControl() ? state.touch.shoot : state.keys.has('Space');
   if (shootPressed || state.settings.autoFire) firePlayerBullets();
@@ -760,6 +819,10 @@ function updateEntities() {
   for (const enemy of state.enemies) {
     if (enemy.flash > 0) enemy.flash -= 1;
     if (enemy.hitShake > 0) enemy.hitShake -= 1;
+    // Golden rare enemy leaves a sparkle trail.
+    if (enemy.type === 'gold' && state.time % 3 === 0 && state.particles.length < MAX_PARTICLES) {
+      state.particles.push({ x: enemy.x + (Math.random() - 0.5) * 34, y: enemy.y + (Math.random() - 0.5) * 22, vx: (Math.random() - 0.5) * 0.4, vy: 0.7, life: 0, maxLife: 16 + Math.random() * 8, size: 1.4 + Math.random() * 1.4, color: ['#ffd700', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
+    }
     enemy.phase += 0.03;
     enemy.x += enemy.type === 'zig' ? Math.sin(enemy.phase * 2) * 2 + enemy.speedX * 0.25 : enemy.speedX;
     enemy.y += enemy.speedY;
@@ -843,8 +906,10 @@ function resolveCollisions() {
       enemy.flash = 5; enemy.hitShake = 4;
       spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#ffffff', '#ffe96d'], speed: 1.8, size: 1.4, gravity: 0.02 });
       if (enemy.hp <= 0) {
-        enemy.y = canvas.height + 120;
+        // Kill handling (popups / explosion / drops) must run at the enemy's
+        // real position before it is moved off-screen.
         onEnemyKilled(enemy);
+        enemy.y = canvas.height + 120;
       }
     }
 
@@ -1028,6 +1093,16 @@ function drawEntities() {
   }
   for (const enemy of state.enemies) {
     const shakeX = enemy.hitShake > 0 ? (Math.random() - 0.5) * 3 : 0;
+    if (enemy.type === 'gold') {
+      const glowR = 30 + Math.sin(state.time * 0.16 + enemy.phase) * 4;
+      ctx.save();
+      const gg = ctx.createRadialGradient(enemy.x, enemy.y, 0, enemy.x, enemy.y, glowR);
+      gg.addColorStop(0, 'rgba(255,215,0,0.4)');
+      gg.addColorStop(1, 'rgba(255,215,0,0)');
+      ctx.fillStyle = gg;
+      ctx.beginPath(); ctx.arc(enemy.x, enemy.y, glowR, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
     spriteCenterDraw(enemy.sprite, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
     if (enemy.flash > 0) drawFlashSprite(enemy.sprite, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
     if (enemy.maxHp > 1) {
@@ -1058,15 +1133,16 @@ function drawEntities() {
   // engine flame behind the ship
   const blinkOff = state.player.invincible > 0 && Math.floor(state.player.invincible / 6) % 2 === 0;
   if (!blinkOff && state.started) {
+    const flameBaseY = state.player.y + state.player.height / 2 - 2;
     const flame = 12 + Math.sin(state.time * 0.9) * 4 + Math.random() * 3;
     ctx.save(); ctx.shadowColor = '#42ff9e'; ctx.shadowBlur = 12;
-    const fg = ctx.createLinearGradient(0, state.player.y + 22, 0, state.player.y + 22 + flame + 12);
+    const fg = ctx.createLinearGradient(0, flameBaseY, 0, flameBaseY + flame + 12);
     fg.addColorStop(0, 'rgba(255,255,255,0.9)'); fg.addColorStop(0.3, 'rgba(82,255,217,0.85)'); fg.addColorStop(1, 'rgba(66,255,158,0)');
     ctx.fillStyle = fg;
     ctx.beginPath();
-    ctx.moveTo(state.player.x - 6, state.player.y + 22);
-    ctx.lineTo(state.player.x + 6, state.player.y + 22);
-    ctx.lineTo(state.player.x, state.player.y + 24 + flame + 10);
+    ctx.moveTo(state.player.x - 6, flameBaseY);
+    ctx.lineTo(state.player.x + 6, flameBaseY);
+    ctx.lineTo(state.player.x, flameBaseY + flame + 12);
     ctx.closePath(); ctx.fill(); ctx.restore();
   }
   if (!blinkOff) {
@@ -1074,11 +1150,11 @@ function drawEntities() {
     spriteCenterDraw(sprite, state.player.x, state.player.y, PLAYER_SCALE);
     if (state.muzzle > 0) {
       ctx.save(); ctx.shadowColor = '#52ffd9'; ctx.shadowBlur = 10; ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(state.player.x, state.player.y - 24, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.beginPath(); ctx.arc(state.player.x, state.player.y - state.player.height / 2 - 4, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }
     // shield / invincibility ring
     if (state.player.invincible > 0) {
-      const sr = 34 + Math.sin(state.time * 0.18) * 3;
+      const sr = state.player.width / 2 + 12 + Math.sin(state.time * 0.18) * 3;
       ctx.save(); ctx.strokeStyle = 'rgba(110,231,255,0.85)'; ctx.lineWidth = 2; ctx.shadowColor = '#6ee7ff'; ctx.shadowBlur = 10;
       ctx.beginPath(); ctx.arc(state.player.x, state.player.y, sr, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
@@ -1237,6 +1313,51 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
+function applyShipStats() {
+  const ship = currentShip();
+  const sprite = playerSpriteMap[state.settings.playerSkin] || sprites.playerFalcon;
+  state.player.speed = ship.speed;
+  state.player.width = sprite[0].length * PLAYER_SCALE;
+  state.player.height = sprite.length * PLAYER_SCALE;
+}
+
+function updateShipCards() {
+  shipCards.forEach((card) => {
+    card.classList.toggle('selected', card.dataset.ship === state.settings.playerSkin);
+  });
+}
+
+function selectShip(skin) {
+  if (!SHIPS[skin]) return;
+  state.settings.playerSkin = skin;
+  if (playerSkinSelect.value !== skin) playerSkinSelect.value = skin;
+  applyShipStats();
+  updateShipCards();
+}
+
+function renderShipPreviews() {
+  shipCards.forEach((card) => {
+    const preview = card.querySelector('canvas');
+    if (!preview) return;
+    const pctx = preview.getContext('2d');
+    if (!pctx) return;
+    const sprite = playerSpriteMap[card.dataset.ship];
+    if (!sprite) return;
+    const scale = Math.max(1, Math.floor(Math.min(preview.width / sprite[0].length, preview.height / sprite.length)));
+    const ox = Math.floor((preview.width - sprite[0].length * scale) / 2);
+    const oy = Math.floor((preview.height - sprite.length * scale) / 2);
+    pctx.clearRect(0, 0, preview.width, preview.height);
+    for (let row = 0; row < sprite.length; row += 1) {
+      for (let col = 0; col < sprite[0].length; col += 1) {
+        const color = palette[sprite[row][col]];
+        if (!color) continue;
+        pctx.fillStyle = color;
+        pctx.fillRect(ox + col * scale, oy + row * scale, scale, scale);
+      }
+    }
+  });
+}
+
 function applySettingsFromUI() {
   state.settings.difficulty = difficultySelect.value;
   state.settings.controlMode = controlModeSelect.value;
@@ -1248,6 +1369,8 @@ function applySettingsFromUI() {
   state.settings.debugMode = debugModeInput.checked;
   state.settings.invincibleMode = invincibleModeInput.checked;
   state.debug.enabled = state.settings.debugMode;
+  applyShipStats();
+  updateShipCards();
   updateControlModeUI();
   syncBgmPlayback();
 }
@@ -1270,22 +1393,56 @@ function startFromSave() {
   menuPanel.classList.add('hidden');
   updateControlModeUI();
   syncBgmPlayback();
-  if (save) resetGame(save.stage, save.score, save.lives);
+  // Continue restores stage + score; lives and bombs always restart full-ish.
+  if (save) resetGame(save.stage, save.score, 3);
   else resetGame(1, 0, 3);
 }
 
 function restartFromGameOver() {
   if (!state.started || state.running) return;
   const save = loadProgress();
-  if (save) resetGame(save.stage, save.score, save.lives);
+  if (save) resetGame(save.stage, save.score, 3);
   else resetGame(1, 0, 3);
   startBgm();
 }
 
+function backToTitle() {
+  // Save the run in progress so Continue can pick it up from the title.
+  if (state.started) saveProgress();
+  state.started = false;
+  state.running = false;
+  state.paused = false;
+  stopBgm();
+  state.enemies = [];
+  state.bullets = [];
+  state.enemyBullets = [];
+  state.powerups = [];
+  state.effects = [];
+  state.particles = [];
+  state.popups = [];
+  state.boss = null;
+  state.banner = null;
+  state.warningTimer = 0;
+  state.flashTimer = 0;
+  state.shake = 0;
+  state.keys.clear();
+  resetStick();
+  menuPanel.classList.remove('hidden');
+  updateContinueButton();
+  updateControlModeUI();
+  updateHud();
+}
+
 startButton.addEventListener('click', startFromNewGame);
 continueButton.addEventListener('click', startFromSave);
+backToTitleButton.addEventListener('click', backToTitle);
+shipCards.forEach((card) => {
+  card.addEventListener('click', () => selectShip(card.dataset.ship));
+});
+playerSkinSelect.addEventListener('change', () => selectShip(playerSkinSelect.value));
 
 window.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape') { backToTitle(); return; }
   if (event.code === 'KeyP') { state.paused = !state.paused; if (!state.paused) startBgm(); return; }
   if (event.code === 'KeyM') { state.settings.soundEnabled = !state.settings.soundEnabled; soundEnabledInput.checked = state.settings.soundEnabled; if (state.settings.soundEnabled) { ensureAudio(); startBgm(); } else { stopBgm(); } return; }
   if (event.code === 'F3') { state.debug.enabled = !state.debug.enabled; state.settings.debugMode = state.debug.enabled; debugModeInput.checked = state.debug.enabled; updateControlModeUI(); return; }
@@ -1352,6 +1509,7 @@ touchShoot.addEventListener('pointercancel', () => setTouchShoot(false));
 touchBomb.addEventListener('pointerdown', (e) => { e.preventDefault(); ensureAudio(); useBomb(); });
 touchPause.addEventListener('pointerdown', (e) => { e.preventDefault(); state.paused = !state.paused; if (!state.paused) startBgm(); });
 touchRestart.addEventListener('pointerdown', (e) => { e.preventDefault(); restartFromGameOver(); });
+touchTitle.addEventListener('pointerdown', (e) => { e.preventDefault(); backToTitle(); });
 
 const save = loadProgress();
 if (save) {
@@ -1361,5 +1519,8 @@ if (save) {
 
 updateContinueButton();
 updateControlModeUI();
+applyShipStats();
+renderShipPreviews();
+updateShipCards();
 ctx.font = '14px "Courier New", monospace';
 frame();

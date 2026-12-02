@@ -25,6 +25,9 @@
           <div id="bombMeter" class="bomb-meter" aria-label="bomb-remaining"></div>
           <div id="lifeMeter" class="life-meter" aria-label="lives-remaining"></div>
         </div>
+        <div class="hud-actions">
+          <button id="backToTitleButton" type="button" class="ghost-btn">タイトルに戻る</button>
+        </div>
       </header>
 
       <div class="game-area">
@@ -37,6 +40,7 @@
           <div class="touch-buttons">
             <button id="touchShoot" type="button" class="touch-btn pos-up">SHOT</button>
             <button id="touchBomb" type="button" class="touch-btn danger pos-left">BOMB</button>
+            <button id="touchTitle" type="button" class="touch-btn pos-center">TITLE</button>
             <button id="touchPause" type="button" class="touch-btn pos-right">PAUSE</button>
             <button id="touchRestart" type="button" class="touch-btn pos-down">RETRY</button>
           </div>
@@ -45,6 +49,29 @@
 
       <section class="menu" id="menuPanel">
         <h2>SETTINGS</h2>
+        <div class="ship-select">
+          <p class="ship-select-title">機体選択</p>
+          <div class="ship-cards">
+            <button type="button" class="ship-card" data-ship="falcon">
+              <canvas class="ship-preview" width="60" height="54" aria-hidden="true"></canvas>
+              <span class="ship-name">FALCON</span>
+              <span class="ship-trait">バランス型</span>
+              <span class="ship-stats">速度・火力ともに標準</span>
+            </button>
+            <button type="button" class="ship-card" data-ship="raptor">
+              <canvas class="ship-preview" width="60" height="54" aria-hidden="true"></canvas>
+              <span class="ship-name">RAPTOR</span>
+              <span class="ship-trait">高速・連射</span>
+              <span class="ship-stats">素早く動けて手数が多い</span>
+            </button>
+            <button type="button" class="ship-card" data-ship="nova">
+              <canvas class="ship-preview" width="60" height="54" aria-hidden="true"></canvas>
+              <span class="ship-name">NOVA</span>
+              <span class="ship-trait">重装・高火力</span>
+              <span class="ship-stats">ツインショット / 速度は遅め</span>
+            </button>
+          </div>
+        </div>
         <div class="menu-grid">
           <label>難易度
             <select id="difficulty">
@@ -92,12 +119,12 @@
           </label>
         </div>
         <div class="menu-actions">
-          <button id="startButton" type="button">新規ゲーム開始</button>
-          <button id="continueButton" type="button">セーブから再開</button>
+          <button id="startButton" type="button" class="primary-btn">新規ゲーム開始</button>
+          <button id="continueButton" type="button" class="ghost-btn">セーブから再開</button>
         </div>
       </section>
 
-      <p class="controls">PC: ← ↑ ↓ → / W A S D ・ SPACE ・ SHIFT ・ P ・ M / MOBILE: 仮想スティック + SHOT/BOMB/PAUSE</p>
+      <p class="controls">PC: ← ↑ ↓ → / W A S D ・ SPACE ・ SHIFT ・ P ・ M ・ ESC: タイトルへ / MOBILE: 仮想スティック + SHOT/BOMB/PAUSE</p>
     </main>
     <script src="game.js"></script>
   </body>
