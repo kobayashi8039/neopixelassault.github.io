@@ -1,4 +1,15 @@
-// Neo Pixel Assault — Three.js opening v2 (cinematic rebuild).
+// Neo Pixel Assault — Three.js opening v2.1 (cinematic rebuild + fix round).
+//
+// v2.1 fixes (from real-browser QA of v2): the title/tagline are now
+// driven INLINE from the timeline every frame (titleStateAt /
+// applyTitleState) instead of CSS classes/keyframes/transitions —
+// in v2 their visibility was a stylesheet side effect and they
+// never appeared; the impact flash decays to <=0.2 by ~8.1s (was a
+// ~1.5s white-out); the planet corruption mask is a fixed function
+// of position (no uTime) so erosion creeps instead of flickering;
+// the ship is bigger, closer and better lit (hover ~18-20% of
+// screen height) with a smaller engine glow; resting grain/CA are
+// near zero; the dash travels further with a 74deg FOV kick.
 //
 // An ~11s pixel-styled cinematic: a silent starfield and a pristine
 // ringed planet; the FALCON dashes in; NOISE corruption creeps over
@@ -136,12 +147,85 @@ function glitchAt(t) {
   return Math.min(1, Math.max(0, g));
 }
 
-// White-flash envelope: nothing before the impact, then a hot spike
-// with a fast ~90ms core and a softer half-second tail.
+// White-flash envelope (v2.1: shortened/softened — the v2 tail plus
+// the purge/bloom kept the screen whited out for ~1.5s and hid the
+// title moment). Nothing before the impact, a punchy first frame or
+// two, then a fast decay: <= 0.2 by 8.1s, so the scene and the
+// slamming title read through a thinning glow.
 function flashAt(t) {
   if (t < TL.IMPACT_AT) return 0;
   const age = t - TL.IMPACT_AT;
-  return Math.min(1, 0.9 * Math.exp(-age / 0.09) + 0.18 * Math.exp(-age / 0.6));
+  return Math.min(1, 0.95 * Math.exp(-age / 0.07) + 0.13 * Math.exp(-age / 0.38));
+}
+
+// Title / rule-line / tagline state as a pure function of film time.
+// v2.1: these elements are DRIVEN INLINE from this function every
+// frame (see applyTitleState). In v2 their visibility was only a CSS
+// side effect — base opacity 0, lifted solely by a `.slam` keyframe
+// animation / `.show` transitions — so if the class hooks or the CSS
+// animation/transition machinery did not take effect, the title sat
+// at opacity 0 for the whole film while the WebGL scene played
+// perfectly. Inline styles computed from the same rAF clock as the
+// render cannot desync that way.
+const TITLE_SLAM_AT = 7.70; // flash peaks at 7.55; the slam follows it
+function titleStateAt(t) {
+  const st = {
+    titleOpacity: 0, titleScale: 1.45, titleSpacing: 0.42, titleGlow: 0,
+    lineScale: 0, tagOpacity: 0, tagY: 8, clip: 0,
+  };
+  if (t < TITLE_SLAM_AT) return st;
+  const slamLocal = clamp01((t - TITLE_SLAM_AT) / 0.55);
+  const e = EASE.easeOutBack(slamLocal);
+  st.titleScale = 1.45 + (1 - 1.45) * e;
+  st.titleSpacing = 0.18 + 0.24 * (1 - e);
+  st.titleOpacity = clamp01((t - TITLE_SLAM_AT) / 0.16);
+  st.titleGlow = slamLocal >= 1
+    ? 0.5 + 0.5 * Math.sin((t - (TITLE_SLAM_AT + 0.55)) * 2.1)
+    : slamLocal;
+  // Glitch slices only while the impact glitch is hot and the slam
+  // is still settling; deterministic in t, gone once settled.
+  st.clip = (t < TITLE_SLAM_AT + 0.60 && glitchAt(t) > 0.5)
+    ? 1 + (Math.floor(t * 18) % 3)
+    : 0;
+  st.lineScale = EASE.easeOutExpo(clamp01((t - 7.85) / 0.9));
+  const tagLocal = clamp01((t - 8.60) / 0.6);
+  const te = EASE.easeOutCubic(tagLocal);
+  st.tagOpacity = 0.92 * te;
+  st.tagY = 8 * (1 - te);
+  return st;
+}
+
+const TITLE_CLIPS = [
+  'inset(0 0 0 0)',
+  'inset(12% 0 62% 0)',
+  'inset(58% 0 8% 0)',
+  'inset(28% 0 40% 0)',
+];
+
+// Writes titleStateAt(t) onto element styles. Elements are plain
+// objects with a `style` property — real DOM nodes in the film,
+// stubs in the unit tests.
+function applyTitleState(els, t) {
+  const st = titleStateAt(t);
+  if (els.title) {
+    els.title.style.opacity = String(st.titleOpacity);
+    els.title.style.transform = 'scale(' + st.titleScale.toFixed(4) + ')';
+    els.title.style.letterSpacing = st.titleSpacing.toFixed(3) + 'em';
+    els.title.style.clipPath = TITLE_CLIPS[st.clip] || TITLE_CLIPS[0];
+    els.title.style.filter = st.titleOpacity > 0
+      ? 'drop-shadow(0 0 ' + (10 + 10 * st.titleGlow).toFixed(1)
+        + 'px rgba(56,225,255,' + (0.30 + 0.25 * st.titleGlow).toFixed(3) + '))'
+      : '';
+  }
+  if (els.line) {
+    els.line.style.opacity = '1';
+    els.line.style.transform = 'scaleX(' + st.lineScale.toFixed(4) + ')';
+  }
+  if (els.tagline) {
+    els.tagline.style.opacity = String(st.tagOpacity);
+    els.tagline.style.transform = 'translateY(' + st.tagY.toFixed(2) + 'px)';
+  }
+  return st;
 }
 // ==== END TESTABLE CORE ====
 
@@ -355,11 +439,14 @@ function buildShip(disposables) {
     disposables.push(m);
     return m;
   };
-  const hull = std(0x5b6b82);
-  const light = std(0xaebfd4);
-  const dark = std(0x141c30, { metalness: 0.3, roughness: 0.65 });
-  const wing = std(0x4f6cff, { emissive: 0x101f66, emissiveIntensity: 0.6 });
-  const canopy = std(0x37e0ff, { emissive: 0x37e0ff, emissiveIntensity: 0.85, metalness: 0.1, roughness: 0.15 });
+  // v2.1: slight emissive on hull/panels so the silhouette and
+  // detail read against space even in shadow (kept far below the
+  // bloom threshold — the hull must not bloom).
+  const hull = std(0x5b6b82, { emissive: 0x141e30, emissiveIntensity: 1 });
+  const light = std(0xaebfd4, { emissive: 0x1c2838, emissiveIntensity: 1 });
+  const dark = std(0x141c30, { metalness: 0.3, roughness: 0.65, emissive: 0x0a101e, emissiveIntensity: 1 });
+  const wing = std(0x4f6cff, { emissive: 0x101f66, emissiveIntensity: 0.85 });
+  const canopy = std(0x37e0ff, { emissive: 0x37e0ff, emissiveIntensity: 1.05, metalness: 0.1, roughness: 0.15 });
   const accent = std(0xff8460, { emissive: 0x903c14, emissiveIntensity: 0.5 });
   const engineGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   engineGlowMat.color.setRGB(0.30, 2.6, 1.25); // HDR: the only ship part that blooms hard
@@ -434,19 +521,26 @@ const PLANET_VERT = /* glsl */`
   varying vec3 vNormalW;
   varying vec3 vPosW;
   uniform float uCorrupt;
-  uniform float uTime;
   float hash21(vec2 p) {
     p = fract(p * vec2(234.34, 435.345));
     p += dot(p, p + 34.23);
     return fract(p.x * p.y);
   }
+  // Corruption mask: a FIXED function of position only (v2.1). The
+  // v2 vertex shader modulated each corrupt tile's displacement with
+  // sin(uTime + tile phase), so tiles pulsed in and out radially and
+  // the erosion read as random flicker. Now a tile's offset is set
+  // once by its hash: once corrupt, a tile stays corrupt and still.
+  float corruptStep(vec2 uv, float threshold) {
+    vec2 block = floor(uv * vec2(72.0, 36.0));
+    return step(hash21(block), threshold);
+  }
   void main() {
     vUv = uv;
     vec2 block = floor(uv * vec2(72.0, 36.0));
     float n = hash21(block);
-    float m = step(n, uCorrupt);
-    vec3 transformed = position + normal * (m * (0.10 + 0.16 * n)
-      * (0.75 + 0.25 * sin(uTime * 2.2 + n * 43.7)));
+    float m = corruptStep(uv, uCorrupt);
+    vec3 transformed = position + normal * (m * (0.10 + 0.16 * n));
     vec4 wp = modelMatrix * vec4(transformed, 1.0);
     vPosW = wp.xyz;
     vNormalW = normalize(mat3(modelMatrix) * normal);
@@ -467,17 +561,29 @@ const PLANET_FRAG = /* glsl */`
     p += dot(p, p + 34.23);
     return fract(p.x * p.y);
   }
+  // Corruption mask: fixed function of position only — never of
+  // uTime (v2.1). uCorrupt is a growing threshold: coverage grows
+  // monotonically and a corrupt tile stays corrupt.
+  float corruptStep(vec2 uv, float threshold) {
+    vec2 block = floor(uv * vec2(72.0, 36.0));
+    return step(hash21(block), threshold);
+  }
   void main() {
     vec3 base = texture2D(uMap, vUv).rgb;
     vec2 block = floor(vUv * vec2(72.0, 36.0));
     float n = hash21(block);
-    float m = step(n, uCorrupt);
-    float pulse = 0.5 + 0.5 * sin(uTime * 2.6 + n * 37.0);
+    float m = corruptStep(vUv, uCorrupt);
+    // Newly-corrupted frontier: tiles whose hash sits just under the
+    // threshold get a gently breathing emissive edge; the interior
+    // is static (the v2 whole-area sin(uTime) pulse made every tile
+    // blink asynchronously and pop in/out of bloom = flicker).
+    float frontier = m * step(uCorrupt - 0.07, n);
     vec3 corrupt = mix(vec3(0.16, 0.01, 0.03), vec3(0.55, 0.03, 0.10), n);
-    corrupt += vec3(1.5, 0.12, 0.28) * (0.22 + 0.45 * pulse);
+    corrupt += vec3(1.5, 0.12, 0.28) * 0.30;
+    corrupt += vec3(1.6, 0.20, 0.34) * frontier * (0.55 + 0.20 * sin(uTime * 3.0));
     vec3 col = mix(base, corrupt, m);
     // The purge wave washes tiles that *were* corrupt in cyan light.
-    col += vec3(0.20, 1.05, 1.25) * uPurge * step(n, 0.58) * (1.0 - m);
+    col += vec3(0.16, 0.80, 0.95) * uPurge * step(n, 0.58) * (1.0 - m);
     vec3 N = normalize(vNormalW + vec3(1e-5));
     vec3 L = normalize(vec3(0.55, 0.45, 0.75));
     float dif = 0.38 + 0.72 * max(dot(N, L), 0.0);
@@ -500,8 +606,8 @@ const GRADE_SHADER = {
     uGlitch: { value: 0 },
     uFlash: { value: 0 },
     uDim: { value: 1 },
-    uGrain: { value: 0.045 },
-    uCA: { value: 0.0012 },
+    uGrain: { value: 0.024 },
+    uCA: { value: 0.0004 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -532,11 +638,15 @@ const GRADE_SHADER = {
       if (g > 0.001) {
         float band = floor(uv.y * 24.0);
         float n = hash12(vec2(band, floor(uTime * 24.0)));
-        uv.x += (n - 0.5) * 0.24 * g * step(0.72, n);
+        uv.x += (n - 0.5) * 0.18 * g * step(0.72, n);
         float n2 = hash12(vec2(floor(uTime * 18.0), 3.7));
         if (n2 > 0.93) uv.y += (hash12(vec2(band, 9.1)) - 0.5) * 0.03 * g;
       }
-      float ca = uCA * (0.35 + r2 * 1.6) * (1.0 + g * 6.0);
+      // v2.1: resting chromatic aberration is ~0 (a barely-there
+      // lens term, <= ~0.0003 at the corners). CA is a NOISE weapon:
+      // it scales with the glitch envelope, plus a small allowance
+      // during the corruption micro-pulses (which live in g too).
+      float ca = uCA * (0.2 + r2 * 1.2) + g * 0.0038 * (0.35 + r2 * 1.3);
       vec2 dir = centered * ca;
       vec3 col;
       col.r = texture2D(tDiffuse, uv + dir).r;
@@ -624,20 +734,24 @@ const BITS_VERT = /* glsl */`
     float ca = cos(ang);
     float sa = sin(ang);
     dir = vec3(dir.x * ca - dir.z * sa, dir.y, dir.x * sa + dir.z * ca);
-    float r = uRadius * 1.01 + uPeel * (0.10 + seed * 0.30) * uRadius;
-    float alpha = uPeel * (0.35 + 0.65 * seed);
+    // v2.1: bits hug the surface while peeling (max ~1.17R instead
+    // of ~1.41R) and are smaller/dimmer, so they read as debris off
+    // the planet rather than random red blobs floating outside the
+    // silhouette.
+    float r = uRadius * 1.01 + uPeel * (0.04 + seed * 0.12) * uRadius;
+    float alpha = uPeel * (0.35 + 0.65 * seed) * 0.8;
     vec3 col = mix(vec3(1.7, 0.20, 0.32), vec3(0.55, 0.03, 0.10), seed);
     if (uBurstAge >= 0.0) {
       float age = uBurstAge;
-      r += (2.0 + seed * 6.0) * (1.0 - exp(-age * 2.0)) * 1.6;
+      r += (2.0 + seed * 6.0) * (1.0 - exp(-age * 2.0)) * 1.3;
       alpha *= clamp(1.0 - age / 2.6, 0.0, 1.0);
-      col = mix(col, vec3(0.35, 1.6, 1.9), uPurge);
+      col = mix(col, vec3(0.30, 1.25, 1.45), uPurge);
     }
     vec3 pos = uCenter + dir * r;
     vA = alpha;
     vC = col;
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
-    gl_PointSize = (1.6 + seed * 2.6) * (120.0 / max(0.1, -mv.z));
+    gl_PointSize = (1.2 + seed * 1.8) * (120.0 / max(0.1, -mv.z));
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -747,6 +861,7 @@ function playOpening(fromReplay) {
   const titleEl = overlay.querySelector('#openingTitle');
   const lineEl = overlay.querySelector('#openingLine');
   const taglineEl = overlay.querySelector('#openingTagline');
+  const titleEls = { title: titleEl, line: lineEl, tagline: taglineEl };
   if (!canvas) { removeEl(overlay); return; }
 
   playing = true;
@@ -828,11 +943,11 @@ function playOpening(fromReplay) {
 
     // --- Lighting rig: hemisphere fill, warm-cool key, violet rim,
     // plus one pooled dynamic light for the engines (mobile budget).
-    scene.add(new THREE.HemisphereLight(0x8ecbff, 0x1a1033, 0.55));
-    const key = new THREE.DirectionalLight(0xcfe8ff, 1.6);
+    scene.add(new THREE.HemisphereLight(0x8ecbff, 0x1a1033, 0.72));
+    const key = new THREE.DirectionalLight(0xcfe8ff, 2.2);
     key.position.set(6, 8, 9);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x7b4dff, 2.2);
+    const rim = new THREE.DirectionalLight(0x7b4dff, 2.7);
     rim.position.set(-7, 3, -8);
     scene.add(rim);
     const engineLight = new THREE.PointLight(0x42ff9e, 2, 11, 2);
@@ -1032,8 +1147,13 @@ function playOpening(fromReplay) {
     }
 
     // --- Hero: the ship ---
+    // v2.1: the v2 ship spanned only ~9% of screen height and read
+    // as a small dark shadow next to its own engine glow. Scaled up
+    // (with a closer camera below) it spans ~18-20% in the hover.
+    const SHIP_SCALE = 1.9;
     const shipParts = buildShip(disposables);
     const ship = shipParts.group;
+    ship.scale.setScalar(SHIP_SCALE);
     scene.add(ship);
     ship.add(engineLight);
     engineLight.position.set(0, 0, 3.2);
@@ -1103,20 +1223,25 @@ function playOpening(fromReplay) {
     window.addEventListener('resize', onResize);
 
     // --- Choreography tracks (x authored in landscape units, scaled by S) ---
-    const shipX = makeTrack([[0, -26], [2.2, -24.6, 'easeInBack'], [2.55, -25.4, 'easeInQuart'], [3.4, -12.5, 'easeInQuart'], [4.1, -3.0, 'easeOutExpo'], [4.6, 1.6, 'easeOutExpo'], [5.6, -3.4], [7.4, -3.5], [7.62, -3.9, 'easeOutCubic'], [8.6, -2.8], [9.8, 2.4], [11, 4.2]]);
-    const shipY = makeTrack([[0, 2.2], [2.2, 1.9], [2.55, 1.55], [3.4, 0.4], [4.1, -0.7], [4.6, -0.2], [5.6, -0.7], [8.6, -0.8], [11, -1.5]]);
-    const shipZ = makeTrack([[0, -30], [2.55, -29], [3.4, -16], [4.1, -5], [4.6, -3.2], [5.6, -6.5], [8.6, -6.8], [9.8, -8.5], [11, -10]]);
+    // v2.1 dash: longer travel and a much stronger z-approach, so
+    // the easeInQuart reads as a rush (high mid-dash velocity, big
+    // scale-up) instead of a slow creep; the 4.6 settle is unchanged.
+    const shipX = makeTrack([[0, -26], [2.2, -24.6, 'easeInBack'], [2.55, -27.5, 'easeInQuart'], [3.3, -14.0, 'easeInQuart'], [4.0, -3.4, 'easeOutExpo'], [4.6, 1.6, 'easeOutExpo'], [5.6, -3.4], [7.4, -3.5], [7.62, -3.9, 'easeOutCubic'], [8.6, -2.8], [9.8, 2.4], [11, 4.2]]);
+    const shipY = makeTrack([[0, 2.2], [2.2, 1.9], [2.55, 1.55], [3.3, 0.4], [4.0, -0.7], [4.6, -0.2], [5.6, -0.7], [8.6, -0.8], [11, -1.5]]);
+    const shipZ = makeTrack([[0, -30], [2.55, -29], [3.3, -12.5], [4.0, -4.2], [4.6, -3.2], [5.6, -6.5], [8.6, -6.8], [9.8, -8.5], [11, -10]]);
     const shipYaw = makeTrack([[0, -1.45], [2.55, -1.45], [4.1, -1.15], [5.6, -0.62], [7.4, -0.62], [8.6, -0.72], [11, -0.3]]);
     const glowTrack = makeTrack([[0, 0.35], [2.2, 0.5], [2.55, 1.6], [3.4, 2.4], [4.6, 2.8], [5.6, 1.15], [7.4, 1.05], [8.6, 0.85], [11, 0.5]]);
     const camX = makeTrack([[0, 0], [2.2, 0], [4.6, 1.3], [7.4, 0.55], [11, 0.25]]);
     const camY = makeTrack([[0, 0.75], [4.6, 0.25], [7.4, 0.5], [11, 0.55]]);
-    const camZ = makeTrack([[0, 15, 'easeInOutQuad'], [2.2, 13.9], [4.6, 12.4, 'easeOutExpo'], [7.4, 11.7], [11, 10.8]]);
+    const camZ = makeTrack([[0, 15, 'easeInOutQuad'], [2.2, 13.9], [4.6, 11.6, 'easeOutExpo'], [7.4, 10.9], [11, 10.1]]);
     const lookX = makeTrack([[0, 0.6], [4.6, 0.9], [7.4, -0.7], [11, -0.2]]);
     const lookY = makeTrack([[0, 0.7], [11, 0.55]]);
-    const fovTrack = makeTrack([[0, 55], [2.55, 55], [3.4, 68], [4.6, 57], [5.4, 55], [11, 55]]);
+    const fovTrack = makeTrack([[0, 55], [2.55, 55], [3.4, 74], [4.6, 57], [5.4, 55], [11, 55]]);
     const corruptTrack = makeTrack([[0, 0], [4.6, 0, 'easeInOutCubic'], [7.4, 0.55, 'easeInQuart'], [7.55, 0.58, 'easeOutExpo'], [8.6, 0.10], [11, 0.08]]);
     const peelTrack = makeTrack([[0, 0], [4.6, 0], [7.4, 1], [11, 1]]);
-    const purgeTrack = makeTrack([[0, 0], [7.55, 0, 'easeOutCubic'], [7.85, 1], [9.6, 0], [11, 0]]);
+    // v2.1: the purge peak is lower and decays by ~8.9 (was 9.6) —
+    // together with the shorter flash this ends the ~1.5s white-out.
+    const purgeTrack = makeTrack([[0, 0], [7.55, 0, 'easeOutCubic'], [7.8, 0.8], [8.9, 0], [11, 0]]);
 
     // Preallocated scratch (zero per-frame allocation in the loop)
     const camTargetPos = new THREE.Vector3();
@@ -1132,7 +1257,6 @@ function playOpening(fromReplay) {
     let trauma = 0;
     let dashSmooth = 0;
     let slamDone = false;
-    let tagDone = false;
     let fadeDone = false;
     let lastNow = startPerf;
 
@@ -1175,12 +1299,15 @@ function playOpening(fromReplay) {
       shipParts.navR.visible = ((t + 0.7) % 1.4) < 0.95;
 
       // Engine glow + light + trail emission
+      // v2.1: glow quad peaks at ~1.05x ship width (local units,
+      // before SHIP_SCALE) instead of visually swamping the hull,
+      // and its peak opacity/intensity are down.
       const glow = glowTrack(t);
       const flicker = 0.85 + 0.15 * Math.sin(t * 43.7) * Math.sin(t * 17.3 + 1.3);
-      const gs = (1.4 + glow * 1.6) * flicker;
+      const gs = (1.5 + glow * 1.9) * flicker;
       glowSprite.scale.set(gs, gs, 1);
-      glowMat.opacity = 0.45 + 0.30 * Math.min(1, glow / 2);
-      engineLight.intensity = 2 + glow * 13 * flicker;
+      glowMat.opacity = 0.34 + 0.22 * Math.min(1, glow / 2);
+      engineLight.intensity = 1.5 + glow * 6 * flicker;
       ship.updateMatrixWorld();
       trailAcc += Math.min(90, speed * 9 + glow * 7) * dt;
       while (trailAcc >= 1) {
@@ -1329,7 +1456,8 @@ function playOpening(fromReplay) {
       );
       lookTarget.set(lookX(t) * S, lookY(t), -6);
       camera.lookAt(lookTarget);
-      camera.rotation.z += Math.sin(t * 9.3) * shakeAmp * 0.03 + trauma * trauma * Math.sin(t * 61.0) * 0.05;
+      // v2.1: the camera also rolls a touch into the ship's bank.
+      camera.rotation.z += Math.sin(t * 9.3) * shakeAmp * 0.03 + trauma * trauma * Math.sin(t * 61.0) * 0.05 + roll * 0.08;
       const fov = fovTrack(t);
       if (Math.abs(fov - camera.fov) > 0.01) {
         camera.fov = fov;
@@ -1339,33 +1467,31 @@ function playOpening(fromReplay) {
       // Post envelopes
       const flash = flashAt(t);
       const glitch = glitchAt(t);
-      bloom.strength = 0.55 + flash * 1.2;
+      bloom.strength = 0.55 + flash * 0.65;
       grade.uniforms.uTime.value = t;
       grade.uniforms.uGlitch.value = glitch;
-      grade.uniforms.uFlash.value = flash * 0.9;
-      grade.uniforms.uGrain.value = 0.045 + flash * 0.04 + glitch * 0.02;
+      grade.uniforms.uFlash.value = flash * 0.8;
+      grade.uniforms.uGrain.value = 0.024 + flash * 0.03 + glitch * 0.015;
       grade.uniforms.uDim.value = (t >= 7.38 && t <= 7.60)
         ? 1 - 0.16 * Math.sin(Math.PI * clamp01((t - 7.38) / 0.17))
         : 1;
 
-      // DOM beats
+      // DOM beats (v2.1): title / rule line / tagline are driven
+      // INLINE from the timeline every frame via applyTitleState —
+      // no CSS classes, keyframes or transitions are involved in
+      // their visibility, so nothing in the stylesheet can leave
+      // them stuck at opacity 0 (the v2 defect).
+      applyTitleState(titleEls, t);
       if (!slamDone && t >= TL.IMPACT_AT) {
         slamDone = true;
         trauma = 0.65;
-        if (titleEl) {
-          titleEl.classList.add('slam');
-          titleEl.classList.add('glitching');
-          setTimeout(() => { titleEl.classList.remove('glitching'); }, 650);
-        }
-        if (lineEl) lineEl.classList.add('show');
-      }
-      if (!tagDone && t >= 8.7) {
-        tagDone = true;
-        if (taglineEl) taglineEl.classList.add('show');
       }
       if (!fadeDone && t >= TL.FADE_AT) {
         fadeDone = true;
         overlay.classList.add('opening-done');
+      }
+      if (t >= TL.FADE_AT) {
+        overlay.style.opacity = String(1 - clamp01((t - TL.FADE_AT) / 0.6));
       }
     }
 
