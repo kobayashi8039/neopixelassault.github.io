@@ -8,8 +8,12 @@
   </head>
   <body>
     <div id="opening" role="presentation">
-      <canvas id="openingCanvas" width="320" height="180"></canvas>
-      <div id="openingTitle" class="opening-title">NEO PIXEL<br />ASSAULT</div>
+      <canvas id="openingCanvas" width="480" height="270"></canvas>
+      <div class="opening-center">
+        <div id="openingTitle" class="opening-title"><span class="ot-line1">NEO PIXEL</span><br /><span class="ot-line2">ASSAULT</span></div>
+        <div id="openingLine" class="opening-line"></div>
+        <div id="openingTagline">ピクセル化災厄に、抗え。</div>
+      </div>
       <div class="opening-skip">TAP / KEY : SKIP</div>
     </div>
     <main class="game-shell">
@@ -173,16 +177,37 @@
     <script src="portraits.js"></script>
     <script src="game.js"></script>
     <script>
-      // Opening failsafe: if opening.js / Three.js never take over,
-      // never leave the overlay covering the title screen.
-      setTimeout(function () {
-        if (!window.__neoOpeningStarted) {
-          var o = document.getElementById('opening');
-          if (o && o.parentNode) o.parentNode.removeChild(o);
+      // Opening failsafe (non-module, runs immediately): the opening
+      // is decoration only. If the ES module / CDN imports never
+      // signal readiness, clear the overlay so the title screen is
+      // never trapped. A tap before the module loads also dismisses
+      // it, and the module honours that via __neoOpeningDismissed.
+      (function () {
+        var overlay = document.getElementById('opening');
+        if (!overlay) return;
+        function dismiss() {
+          // Once the module is alive it owns skipping (with a fade);
+          // this early path is only for "module never arrived".
+          if (window.__neoOpeningReady) return;
+          window.__neoOpeningDismissed = true;
+          window.__neoOpeningReady = true;
+          if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          overlay = null;
         }
-      }, 3000);
+        overlay.addEventListener('pointerdown', dismiss);
+        setTimeout(function () {
+          if (!window.__neoOpeningReady) dismiss();
+        }, 6000);
+      })();
     </script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js" defer></script>
-    <script src="opening.js" defer></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
+    <script type="module" src="opening.js"></script>
   </body>
 </html>

@@ -1,247 +1,1409 @@
-// Neo Pixel Assault — Three.js opening (round 6).
+// Neo Pixel Assault — Three.js opening v2 (cinematic rebuild).
 //
-// A light, low-resolution voxel flyby that plays once per page load:
-// starfield, a blocky FALCON-style fighter banking past the camera, a
-// pixel-textured planet and a few voxel asteroids, then a title
-// reveal. The renderer runs at 320x180 and is CSS-scaled with
-// image-rendering: pixelated for the dot-art look.
+// An ~11s pixel-styled cinematic: a silent starfield and a pristine
+// ringed planet; the FALCON dashes in; NOISE corruption creeps over
+// the planet in pixels (the story's ピクセル化災厄 made visible); a
+// held breath; then a glitch-burst purge, the title SLAMS in, and a
+// quiet afterglow hands over to the title screen.
 //
-// ROBUSTNESS CONTRACT: this file is decoration only. If Three.js is
-// unavailable (CDN blocked / offline), WebGL context creation fails,
-// the user prefers reduced motion, or anything throws, the overlay is
-// removed immediately and the normal title screen shows. The game
-// (game.js) never depends on this file; it also runs fine if this
-// file is deleted (index.html carries a small failsafe timer too).
-(function () {
-  'use strict';
+// MOTION LANGUAGE (one vocabulary for the whole piece):
+//   signature settle  easeOutExpo   (0.16, 1, 0.3, 1)
+//   travel            easeInOutCubic(0.65, 0, 0.35, 1)
+//   anticipation      easeInBack    (0.36, 0, 0.66, -0.56)
+//   acceleration      easeInQuart   (0.5, 0, 0.75, 0)
+//   overshoot         easeOutBack   (0.34, 1.56, 0.64, 1) — title slam ONLY
+// No linear hero motion anywhere; linear appears only in endless
+// loops (star drift, grain).
+//
+// ROBUSTNESS CONTRACT (unchanged from v1, absolute):
+// this file is decoration only. If the ES module or its CDN imports
+// fail, WebGL is unavailable, the user prefers reduced motion, or
+// anything throws, the overlay is removed and the normal title
+// screen shows. index.html carries a non-module failsafe that clears
+// the overlay if this module never signals readiness. The game
+// (game.js) never depends on this file and runs fine without it.
 
-  var TITLE_AT = 4500; // ms: title reveal
-  var END_AT = 7000;   // ms: fade out
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-  function removeEl(el) {
-    if (el && el.parentNode) el.parentNode.removeChild(el);
-  }
+// ==== TESTABLE CORE (pure, no DOM/THREE) ====
+function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+function lerp(a, b, t) { return a + (b - a) * t; }
 
-  function playOpening() {
-    window.__neoOpeningStarted = true;
-
-    var overlay = document.getElementById('opening');
-    if (!overlay) {
-      overlay = document.createElement('div');
-      overlay.id = 'opening';
-      overlay.innerHTML = '<canvas id="openingCanvas" width="320" height="180"></canvas>'
-        + '<div id="openingTitle" class="opening-title">NEO PIXEL<br>ASSAULT</div>'
-        + '<div class="opening-skip">TAP / KEY : SKIP</div>';
-      document.body.appendChild(overlay);
+function cubicBezier(x1, y1, x2, y2) {
+  function sampleX(u) { const v = 1 - u; return 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u; }
+  function sampleY(u) { const v = 1 - u; return 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u; }
+  function sampleDX(u) { const v = 1 - u; return 3 * v * v * x1 + 6 * v * u * (x2 - x1) + 3 * u * u * (1 - x2); }
+  return function bezier(x) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let u = x;
+    for (let i = 0; i < 5; i += 1) {
+      const err = sampleX(u) - x;
+      if (Math.abs(err) < 0.0001) return sampleY(u);
+      const d = sampleDX(u);
+      if (Math.abs(d) < 0.0001) break;
+      u -= err / d;
     }
-    var canvas = overlay.querySelector('#openingCanvas');
-    var titleEl = overlay.querySelector('#openingTitle');
-
-    var done = false;
-    var raf = 0;
-    var renderer = null;
-    var disposables = [];
-
-    function cleanup() {
-      if (raf) cancelAnimationFrame(raf);
-      window.removeEventListener('pointerdown', skip, true);
-      window.removeEventListener('keydown', skip, true);
-      for (var i = 0; i < disposables.length; i += 1) {
-        try { if (disposables[i].dispose) disposables[i].dispose(); } catch (e) { /* ignore */ }
-      }
-      if (renderer) { try { renderer.dispose(); } catch (e) { /* ignore */ } }
-      removeEl(overlay);
+    let lo = 0; let hi = 1; u = x;
+    while (hi - lo > 0.0001) {
+      if (sampleX(u) < x) lo = u; else hi = u;
+      u = (lo + hi) / 2;
     }
+    return sampleY(u);
+  };
+}
 
-    function finish(fade) {
-      if (done) return;
-      done = true;
-      if (fade) {
-        overlay.classList.add('opening-done');
-        window.removeEventListener('pointerdown', skip, true);
-        window.removeEventListener('keydown', skip, true);
-        setTimeout(cleanup, 700);
-      } else {
-        cleanup();
+const EASE = {
+  linear: (t) => t,
+  easeOutExpo: cubicBezier(0.16, 1, 0.3, 1),
+  easeInOutCubic: cubicBezier(0.65, 0, 0.35, 1),
+  easeInOutQuad: cubicBezier(0.45, 0, 0.55, 1),
+  easeInQuart: cubicBezier(0.5, 0, 0.75, 0),
+  easeInBack: cubicBezier(0.36, 0, 0.66, -0.56),
+  easeOutBack: cubicBezier(0.34, 1.56, 0.64, 1),
+  easeOutCubic: cubicBezier(0.33, 1, 0.68, 1),
+};
+
+// Keyframe track: keys are [time, value, easeNameToNextKey].
+function makeTrack(keys) {
+  return function sample(t) {
+    if (t <= keys[0][0]) return keys[0][1];
+    for (let i = 0; i < keys.length - 1; i += 1) {
+      const a = keys[i];
+      const b = keys[i + 1];
+      if (t < b[0]) {
+        const span = b[0] - a[0];
+        const local = span > 0 ? (t - a[0]) / span : 1;
+        const ease = EASE[a[2]] || EASE.easeInOutCubic;
+        return a[1] + (b[1] - a[1]) * ease(clamp01(local));
       }
     }
+    return keys[keys.length - 1][1];
+  };
+}
 
-    function skip() { finish(true); }
+const TL = {
+  TOTAL: 11.0,
+  ANTICIP_AT: 2.2,
+  DASH_AT: 2.55,
+  CHARGE_AT: 4.6,
+  HOLD_AT: 7.4,
+  IMPACT_AT: 7.55,
+  AFTERGLOW_AT: 8.6,
+  FADE_AT: 10.3,
+};
 
-    // --- Guards first: any failure means "no opening", never a
-    // black screen trapping the player.
-    var reduced = false;
-    try {
-      reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    } catch (e) { reduced = false; }
-    if (reduced) { finish(false); return; }
-    if (typeof window.THREE === 'undefined') { finish(false); return; }
+function phaseAt(t) {
+  if (t < TL.ANTICIP_AT) return 'silence';
+  if (t < TL.DASH_AT) return 'anticipation';
+  if (t < TL.CHARGE_AT) return 'dash';
+  if (t < TL.HOLD_AT) return 'charge';
+  if (t < TL.IMPACT_AT) return 'hold';
+  if (t < TL.AFTERGLOW_AT) return 'impact';
+  if (t < TL.FADE_AT) return 'afterglow';
+  return 'fade';
+}
 
-    window.addEventListener('pointerdown', skip, true);
-    window.addEventListener('keydown', skip, true);
+function bump(t, c, w) { const d = (t - c) / w; return Math.exp(-d * d); }
 
-    try {
-      var THREE = window.THREE;
-      renderer = new THREE.WebGLRenderer({
-        canvas: canvas,
-        antialias: false,
-        alpha: false,
-        powerPreference: 'low-power',
-      });
-      renderer.setPixelRatio(1);
-      renderer.setSize(320, 180, false);
-
-      var scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x05070f);
-      var camera = new THREE.PerspectiveCamera(58, 320 / 180, 0.1, 120);
-      camera.position.set(0, 0.6, 15);
-
-      // --- Starfield (~600 points streaming toward the camera) ---
-      var starCount = 600;
-      var positions = new Float32Array(starCount * 3);
-      for (var i = 0; i < starCount; i += 1) {
-        positions[i * 3] = (Math.random() - 0.5) * 90;
-        positions[i * 3 + 1] = (Math.random() - 0.5) * 55;
-        positions[i * 3 + 2] = -Math.random() * 70 + 10;
-      }
-      var starGeo = new THREE.BufferGeometry();
-      starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      var starMat = new THREE.PointsMaterial({ color: 0xaad4ff, size: 0.32 });
-      var stars = new THREE.Points(starGeo, starMat);
-      scene.add(stars);
-      disposables.push(starGeo, starMat);
-
-      // --- Pixel planet (canvas-generated texture, nearest filter) ---
-      var pc = document.createElement('canvas');
-      pc.width = 128; pc.height = 128;
-      var pctx = pc.getContext('2d');
-      var pg = pctx.createRadialGradient(48, 44, 8, 64, 64, 58);
-      pg.addColorStop(0, '#4a3a8f'); pg.addColorStop(0.6, '#2c1e5e'); pg.addColorStop(1, '#150d33');
-      pctx.fillStyle = pg;
-      pctx.beginPath(); pctx.arc(64, 64, 56, 0, Math.PI * 2); pctx.fill();
-      pctx.fillStyle = 'rgba(123,77,255,0.5)';
-      var blotches = [[30, 50, 16], [80, 40, 12], [52, 84, 18], [92, 78, 10], [40, 30, 8]];
-      for (var b = 0; b < blotches.length; b += 1) {
-        pctx.fillRect(blotches[b][0], blotches[b][1], blotches[b][2], blotches[b][2] * 0.6);
-      }
-      pctx.fillStyle = 'rgba(56,225,255,0.35)';
-      pctx.fillRect(26, 66, 30, 5);
-      pctx.fillRect(70, 52, 26, 4);
-      pctx.strokeStyle = 'rgba(190,150,255,0.55)';
-      pctx.lineWidth = 5;
-      pctx.beginPath(); pctx.ellipse(64, 70, 62, 14, -0.3, 0, Math.PI * 2); pctx.stroke();
-      var planetTex = new THREE.CanvasTexture(pc);
-      if (typeof THREE.NearestFilter !== 'undefined') planetTex.magFilter = THREE.NearestFilter;
-      var planetGeo = new THREE.CircleGeometry(7, 28);
-      var planetMat = new THREE.MeshBasicMaterial({ map: planetTex, transparent: true });
-      var planet = new THREE.Mesh(planetGeo, planetMat);
-      planet.position.set(-8.5, 3.2, -16);
-      scene.add(planet);
-      disposables.push(planetGeo, planetMat, planetTex);
-
-      // --- Voxel fighter (FALCON colours: slate/blue + cyan canopy) ---
-      var ship = new THREE.Group();
-      function box(w, h, d, color, x, y, z) {
-        var g = new THREE.BoxGeometry(w, h, d);
-        var m = new THREE.MeshBasicMaterial({ color: color });
-        var mesh = new THREE.Mesh(g, m);
-        mesh.position.set(x, y, z);
-        ship.add(mesh);
-        disposables.push(g, m);
-        return mesh;
-      }
-      box(0.9, 0.9, 3.4, 0x5b6b82, 0, 0, 0);           // fuselage
-      box(0.62, 0.62, 1.3, 0xaebfd4, 0, 0.02, -2.2);   // nose
-      box(0.55, 0.42, 1.1, 0x37e0ff, 0, 0.42, -0.5);   // canopy
-      box(4.4, 0.14, 1.1, 0x4f6cff, 0, -0.05, 0.5);    // main wing
-      box(2.0, 0.12, 0.7, 0x4f6cff, 0, 0.1, 1.6);      // tail wing
-      box(0.14, 0.9, 0.7, 0x5b6b82, 0, 0.45, 1.6);     // tail fin
-      box(0.5, 0.5, 0.7, 0x141c30, -0.45, -0.1, 1.8);  // engine L
-      box(0.5, 0.5, 0.7, 0x141c30, 0.45, -0.1, 1.8);   // engine R
-      box(0.34, 0.34, 0.25, 0x42ff9e, -0.45, -0.1, 2.2); // engine glow L
-      box(0.34, 0.34, 0.25, 0x42ff9e, 0.45, -0.1, 2.2);  // engine glow R
-      ship.position.set(-7, -1.5, -4);
-      scene.add(ship);
-
-      // --- Voxel asteroids ---
-      var rocks = [];
-      for (var r = 0; r < 5; r += 1) {
-        var rg = new THREE.BoxGeometry(0.7 + Math.random() * 1.1, 0.7 + Math.random() * 0.9, 0.7 + Math.random() * 1.1);
-        var rm = new THREE.MeshBasicMaterial({ color: 0x2e3d55 });
-        var rock = new THREE.Mesh(rg, rm);
-        rock.position.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 8, -2 - Math.random() * 8);
-        rock.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-        scene.add(rock);
-        rocks.push(rock);
-        disposables.push(rg, rm);
-      }
-
-      var start = performance.now();
-      var titleShown = false;
-
-      function animate() {
-        if (done) return;
-        raf = requestAnimationFrame(animate);
-        var elapsed = performance.now() - start;
-        var t = elapsed / 1000;
-
-        var arr = starGeo.attributes.position.array;
-        for (var i = 0; i < starCount; i += 1) {
-          arr[i * 3 + 2] += 0.14;
-          if (arr[i * 3 + 2] > 12) arr[i * 3 + 2] = -58;
-        }
-        starGeo.attributes.position.needsUpdate = true;
-
-        // Fighter sweeps in from the left, banking, and passes by.
-        var k = Math.min(1, t / 5.2);
-        var ease = 1 - Math.pow(1 - k, 2);
-        ship.position.x = -7 + ease * 8.5;
-        ship.position.y = -1.5 + Math.sin(t * 1.3) * 0.35 + ease * 1.6;
-        ship.position.z = -4 + ease * 7.5;
-        ship.rotation.z = Math.sin(t * 0.9) * 0.28 - (1 - ease) * 0.5;
-        ship.rotation.y = -0.35 + ease * 0.3;
-
-        for (var j = 0; j < rocks.length; j += 1) {
-          rocks[j].rotation.x += 0.003 + j * 0.0007;
-          rocks[j].rotation.y += 0.004;
-        }
-        planet.rotation.z = t * 0.01;
-
-        camera.position.z = 15 - Math.min(1, t / 7) * 3.2;
-        camera.lookAt(0, 0.4, 0);
-
-        if (!titleShown && elapsed >= TITLE_AT) {
-          titleShown = true;
-          if (titleEl) titleEl.classList.add('show');
-        }
-        if (elapsed >= END_AT) { finish(true); return; }
-        renderer.render(scene, camera);
-      }
-      animate();
-    } catch (err) {
-      finish(false);
-    }
-  }
-
-  // Replay hook (also used by the failsafe in index.html to know the
-  // opening took over).
-  window.__neoOpeningPlay = playOpening;
-
-  function armReplayButton() {
-    var btn = document.getElementById('replayOpening');
-    if (!btn) return;
-    if (typeof window.THREE === 'undefined') return; // stays hidden without Three.js
-    btn.hidden = false;
-    btn.addEventListener('click', function () { playOpening(); });
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      playOpening();
-      armReplayButton();
-    });
+// Glitch envelope: 0 in the calm, micro-pulses while the corruption
+// grows, a held rise, a peak at the impact that decays asymmetrically
+// (fast snap, long tail — never a symmetric sine fade), then near-zero
+// with one faint scar pulse in the afterglow.
+function glitchAt(t) {
+  let g = 0;
+  if (t < TL.CHARGE_AT) {
+    g = 0;
+  } else if (t < TL.HOLD_AT) {
+    g = 0.05
+      + 0.10 * Math.pow(Math.max(0, Math.sin(t * 2.1)), 8)
+      + 0.30 * bump(t, 5.3, 0.07)
+      + 0.38 * bump(t, 6.4, 0.07)
+      + 0.30 * bump(t, 7.05, 0.06);
+  } else if (t < TL.IMPACT_AT) {
+    g = 0.25 + ((t - TL.HOLD_AT) / (TL.IMPACT_AT - TL.HOLD_AT)) * 0.35;
+  } else if (t < TL.AFTERGLOW_AT) {
+    const age = t - TL.IMPACT_AT;
+    g = Math.exp(-age * 3.0) + 0.35 * bump(t, 7.95, 0.09);
   } else {
-    playOpening();
-    armReplayButton();
+    g = 0.02 + 0.08 * bump(t, 9.8, 0.25);
   }
-})();
+  return Math.min(1, Math.max(0, g));
+}
+
+// White-flash envelope: nothing before the impact, then a hot spike
+// with a fast ~90ms core and a softer half-second tail.
+function flashAt(t) {
+  if (t < TL.IMPACT_AT) return 0;
+  const age = t - TL.IMPACT_AT;
+  return Math.min(1, 0.9 * Math.exp(-age / 0.09) + 0.18 * Math.exp(-age / 0.6));
+}
+// ==== END TESTABLE CORE ====
+
+// Deterministic seeded RNG (VFX law: no Math.random in trajectories,
+// so the piece is reproducible frame-for-frame).
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function rng() {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function removeEl(el) {
+  if (el && el.parentNode) el.parentNode.removeChild(el);
+}
+
+function prefersReducedMotion() {
+  try {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch (e) {
+    return false;
+  }
+}
+
+// ------------------------------------------------------------------
+// Optional WebAudio synth. Browsers gate audio behind a gesture, so:
+// - first load: only used if an AudioContext can start *running*
+//   immediately (the user has interacted with the page before);
+// - replay via the OP button: the click is a gesture, so we resume.
+// Every failure path returns null and the film plays silently.
+// ------------------------------------------------------------------
+function createAudio(allowResume) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    const ctx = new Ctx();
+    if (ctx.state !== 'running') {
+      if (allowResume && typeof ctx.resume === 'function') {
+        ctx.resume().catch(() => {});
+      } else {
+        if (typeof ctx.close === 'function') ctx.close().catch(() => {});
+        return null;
+      }
+    }
+    const master = ctx.createGain();
+    master.gain.value = 0.15;
+    master.connect(ctx.destination);
+    const t0 = ctx.currentTime + 0.06;
+
+    function noiseBuffer(seconds) {
+      const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      const rand = mulberry32(1337);
+      for (let i = 0; i < data.length; i += 1) data[i] = rand() * 2 - 1;
+      return buf;
+    }
+
+    // Riser + dash sweep (2.20–4.60): filtered noise climbing.
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer(2.6);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 1.1;
+      bp.frequency.setValueAtTime(280, t0 + TL.ANTICIP_AT);
+      bp.frequency.exponentialRampToValueAtTime(2600, t0 + TL.CHARGE_AT);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0 + TL.ANTICIP_AT);
+      g.gain.exponentialRampToValueAtTime(0.5, t0 + TL.DASH_AT + 0.4);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + TL.CHARGE_AT + 0.15);
+      src.connect(bp); bp.connect(g); g.connect(master);
+      src.start(t0 + TL.ANTICIP_AT);
+      src.stop(t0 + TL.CHARGE_AT + 0.3);
+    } catch (e) { /* silent */ }
+
+    // Corruption pulse (4.60–7.40): two detuned low squares, uneasy.
+    try {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0 + TL.CHARGE_AT);
+      g.gain.exponentialRampToValueAtTime(0.10, t0 + TL.CHARGE_AT + 0.5);
+      g.gain.setValueAtTime(0.10, t0 + TL.HOLD_AT - 0.1);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + TL.HOLD_AT + 0.05);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 220;
+      [55, 55.7].forEach((f) => {
+        const o = ctx.createOscillator();
+        o.type = 'square'; o.frequency.value = f;
+        o.connect(lp); o.start(t0 + TL.CHARGE_AT); o.stop(t0 + TL.HOLD_AT + 0.1);
+      });
+      lp.connect(g); g.connect(master);
+    } catch (e) { /* silent */ }
+
+    // The held breath (7.40): pull the whole mix down, then release.
+    try {
+      master.gain.setValueAtTime(0.15, t0 + TL.HOLD_AT - 0.02);
+      master.gain.exponentialRampToValueAtTime(0.045, t0 + TL.IMPACT_AT - 0.01);
+      master.gain.setValueAtTime(0.15, t0 + TL.IMPACT_AT + 0.02);
+    } catch (e) { /* silent */ }
+
+    // Impact (7.55): sine drop + noise burst.
+    try {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(160, t0 + TL.IMPACT_AT);
+      o.frequency.exponentialRampToValueAtTime(38, t0 + TL.IMPACT_AT + 0.5);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.9, t0 + TL.IMPACT_AT);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + TL.IMPACT_AT + 0.7);
+      o.connect(g); g.connect(master);
+      o.start(t0 + TL.IMPACT_AT); o.stop(t0 + TL.IMPACT_AT + 0.75);
+      const n = ctx.createBufferSource();
+      n.buffer = noiseBuffer(0.3);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 900;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.5, t0 + TL.IMPACT_AT);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t0 + TL.IMPACT_AT + 0.28);
+      n.connect(hp); hp.connect(ng); ng.connect(master);
+      n.start(t0 + TL.IMPACT_AT); n.stop(t0 + TL.IMPACT_AT + 0.3);
+    } catch (e) { /* silent */ }
+
+    // Afterglow shimmer (8.60): two soft detuned triangles.
+    try {
+      [880, 1318.5].forEach((f, i) => {
+        const o = ctx.createOscillator();
+        o.type = 'triangle'; o.frequency.value = f;
+        const g = ctx.createGain();
+        const start = t0 + TL.AFTERGLOW_AT + i * 0.16;
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(0.12, start + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + 1.3);
+        o.connect(g); g.connect(master);
+        o.start(start); o.stop(start + 1.4);
+      });
+    } catch (e) { /* silent */ }
+
+    return {
+      stop() {
+        try {
+          master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05);
+          setTimeout(() => { try { ctx.close(); } catch (e) { /* ignore */ } }, 250);
+        } catch (e) { /* ignore */ }
+      },
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+// ------------------------------------------------------------------
+// Texture builders (all procedural, canvas-based, pixel-filtered)
+// ------------------------------------------------------------------
+function makeRadialTexture(size, inner, outer) {
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, inner);
+  grad.addColorStop(1, outer);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makePlanetTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#2c1e5e';
+  g.fillRect(0, 0, 256, 128);
+  // Continent-like blotches (flat colours; the shader does the lighting)
+  const rand = mulberry32(42);
+  const tones = ['#4a3a8f', '#3a2a78', '#5a48a8', '#241850'];
+  for (let i = 0; i < 46; i += 1) {
+    g.fillStyle = tones[Math.floor(rand() * tones.length)];
+    const w = 6 + Math.floor(rand() * 22);
+    const h = 3 + Math.floor(rand() * 9);
+    g.fillRect(Math.floor(rand() * 250), Math.floor(rand() * 122), w, h);
+  }
+  // Latitude shimmer bands (the AEGIS orbital lanes)
+  g.fillStyle = 'rgba(56,225,255,0.30)';
+  g.fillRect(0, 74, 256, 3);
+  g.fillRect(0, 88, 256, 2);
+  g.fillStyle = 'rgba(167,139,250,0.35)';
+  g.fillRect(0, 40, 256, 3);
+  // Polar cap
+  g.fillStyle = 'rgba(207,232,255,0.5)';
+  g.fillRect(0, 0, 256, 5);
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// ------------------------------------------------------------------
+// The voxel FALCON, rebuilt with panel detail. Nose points -Z,
+// engines at +Z (same convention as the game sprites / v1 opening).
+// Group hierarchy: group (position+yaw) -> bank (roll/pitch) -> parts,
+// with wing sub-groups so the wings can lag the body (follow-through).
+// ------------------------------------------------------------------
+function buildShip(disposables) {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  disposables.push(box);
+  const std = (color, opts) => {
+    const m = new THREE.MeshStandardMaterial(Object.assign(
+      { color, metalness: 0.55, roughness: 0.42, flatShading: true }, opts || {}));
+    disposables.push(m);
+    return m;
+  };
+  const hull = std(0x5b6b82);
+  const light = std(0xaebfd4);
+  const dark = std(0x141c30, { metalness: 0.3, roughness: 0.65 });
+  const wing = std(0x4f6cff, { emissive: 0x101f66, emissiveIntensity: 0.6 });
+  const canopy = std(0x37e0ff, { emissive: 0x37e0ff, emissiveIntensity: 0.85, metalness: 0.1, roughness: 0.15 });
+  const accent = std(0xff8460, { emissive: 0x903c14, emissiveIntensity: 0.5 });
+  const engineGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  engineGlowMat.color.setRGB(0.30, 2.6, 1.25); // HDR: the only ship part that blooms hard
+  disposables.push(engineGlowMat);
+  const navRed = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  navRed.color.setRGB(2.2, 0.25, 0.35);
+  const navGrn = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  navGrn.color.setRGB(0.35, 2.2, 0.8);
+  disposables.push(navRed, navGrn);
+
+  const group = new THREE.Group();
+  const bank = new THREE.Group();
+  group.add(bank);
+
+  function part(mat, sx, sy, sz, x, y, z, parent) {
+    const mesh = new THREE.Mesh(box, mat);
+    mesh.scale.set(sx, sy, sz);
+    mesh.position.set(x, y, z);
+    (parent || bank).add(mesh);
+    return mesh;
+  }
+
+  part(hull, 0.95, 0.95, 3.6, 0, 0, 0);                    // fuselage
+  part(light, 0.66, 0.66, 1.5, 0, 0, -2.4);                // nose taper
+  part(light, 0.30, 0.30, 0.7, 0, 0, -3.4);                // nose tip
+  part(light, 0.50, 0.28, 2.2, 0, 0.56, -0.4);             // spine
+  part(canopy, 0.56, 0.40, 1.15, 0, 0.52, -0.9);           // canopy
+  part(dark, 0.34, 0.50, 1.6, -0.62, -0.10, 0.3);          // intake L
+  part(dark, 0.34, 0.50, 1.6, 0.62, -0.10, 0.3);           // intake R
+  part(dark, 0.40, 0.30, 1.8, 0, -0.56, 0.2);              // keel
+  part(light, 0.98, 0.20, 1.1, 0, -0.42, -0.9);            // chin plate
+  part(dark, 0.06, 0.30, 1.4, -0.50, 0.05, -0.6);          // panel seam L
+  part(dark, 0.06, 0.30, 1.4, 0.50, 0.05, -0.6);           // panel seam R
+  part(accent, 0.50, 0.10, 0.9, 0, 0.70, 0.9);             // spine stripe
+
+  const wingL = new THREE.Group();
+  wingL.position.set(-0.40, -0.05, 0.55);
+  bank.add(wingL);
+  part(wing, 2.3, 0.13, 1.15, -1.15, 0, 0, wingL);
+  part(accent, 0.55, 0.16, 1.15, -2.45, 0, 0, wingL);
+  const navL = part(navRed, 0.14, 0.14, 0.34, -2.72, 0, 0, wingL);
+
+  const wingR = new THREE.Group();
+  wingR.position.set(0.40, -0.05, 0.55);
+  bank.add(wingR);
+  part(wing, 2.3, 0.13, 1.15, 1.15, 0, 0, wingR);
+  part(accent, 0.55, 0.16, 1.15, 2.45, 0, 0, wingR);
+  const navR = part(navGrn, 0.14, 0.14, 0.34, 2.72, 0, 0, wingR);
+
+  part(wing, 1.9, 0.11, 0.65, 0, 0.10, 1.75);              // tail wing
+  part(hull, 0.13, 0.85, 0.70, 0, 0.50, 1.70);             // tail fin
+  part(accent, 0.15, 0.22, 0.70, 0, 0.86, 1.70);           // fin tip
+  part(dark, 0.46, 0.46, 0.8, -0.42, -0.10, 1.95);         // engine L
+  part(dark, 0.46, 0.46, 0.8, 0.42, -0.10, 1.95);          // engine R
+  part(dark, 0.40, 0.40, 0.7, 0, -0.16, 1.90);             // engine C
+  part(engineGlowMat, 0.30, 0.30, 0.14, -0.42, -0.10, 2.38);
+  part(engineGlowMat, 0.30, 0.30, 0.14, 0.42, -0.10, 2.38);
+  part(engineGlowMat, 0.26, 0.26, 0.14, 0, -0.16, 2.28);
+
+  return { group, bank, wingL, wingR, navL, navR };
+}
+
+// ------------------------------------------------------------------
+// Planet material: pixel texture + view-space Fresnel atmosphere +
+// NOISE corruption. Corruption is a block-quantised noise mask vs
+// uCorrupt: corrupted tiles displace along the normal (vertex) and
+// turn NOISE-red with HDR emissive (fragment) so they bloom.
+// All fractional pows are guarded (NaN kills a HalfFloat bloom chain).
+// ------------------------------------------------------------------
+const PLANET_VERT = /* glsl */`
+  varying vec2 vUv;
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  uniform float uCorrupt;
+  uniform float uTime;
+  float hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+  }
+  void main() {
+    vUv = uv;
+    vec2 block = floor(uv * vec2(72.0, 36.0));
+    float n = hash21(block);
+    float m = step(n, uCorrupt);
+    vec3 transformed = position + normal * (m * (0.10 + 0.16 * n)
+      * (0.75 + 0.25 * sin(uTime * 2.2 + n * 43.7)));
+    vec4 wp = modelMatrix * vec4(transformed, 1.0);
+    vPosW = wp.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const PLANET_FRAG = /* glsl */`
+  uniform sampler2D uMap;
+  uniform float uCorrupt;
+  uniform float uTime;
+  uniform float uPurge;
+  varying vec2 vUv;
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  float hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+  }
+  void main() {
+    vec3 base = texture2D(uMap, vUv).rgb;
+    vec2 block = floor(vUv * vec2(72.0, 36.0));
+    float n = hash21(block);
+    float m = step(n, uCorrupt);
+    float pulse = 0.5 + 0.5 * sin(uTime * 2.6 + n * 37.0);
+    vec3 corrupt = mix(vec3(0.16, 0.01, 0.03), vec3(0.55, 0.03, 0.10), n);
+    corrupt += vec3(1.5, 0.12, 0.28) * (0.22 + 0.45 * pulse);
+    vec3 col = mix(base, corrupt, m);
+    // The purge wave washes tiles that *were* corrupt in cyan light.
+    col += vec3(0.20, 1.05, 1.25) * uPurge * step(n, 0.58) * (1.0 - m);
+    vec3 N = normalize(vNormalW + vec3(1e-5));
+    vec3 L = normalize(vec3(0.55, 0.45, 0.75));
+    float dif = 0.38 + 0.72 * max(dot(N, L), 0.0);
+    col *= dif;
+    vec3 V = normalize(cameraPosition - vPosW + vec3(1e-5));
+    float fr = pow(max(0.0001, 1.0 - max(dot(N, V), 0.0)), 3.0);
+    col += vec3(0.25, 0.65, 1.10) * fr * 0.85 * (1.0 - m * 0.7);
+    col += vec3(1.20, 0.15, 0.30) * fr * m * 0.8;
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// Final grade pass: chromatic aberration, block glitch, film grain,
+// vignette, scanline hint, flash and the pre-impact dim — one pass,
+// so the fullscreen-overdraw budget stays at a single layer.
+const GRADE_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uGlitch: { value: 0 },
+    uFlash: { value: 0 },
+    uDim: { value: 1 },
+    uGrain: { value: 0.045 },
+    uCA: { value: 0.0012 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uGlitch;
+    uniform float uFlash;
+    uniform float uDim;
+    uniform float uGrain;
+    uniform float uCA;
+    varying vec2 vUv;
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    void main() {
+      vec2 uv = vUv;
+      vec2 centered = uv - 0.5;
+      float r2 = dot(centered, centered);
+      float g = uGlitch;
+      if (g > 0.001) {
+        float band = floor(uv.y * 24.0);
+        float n = hash12(vec2(band, floor(uTime * 24.0)));
+        uv.x += (n - 0.5) * 0.24 * g * step(0.72, n);
+        float n2 = hash12(vec2(floor(uTime * 18.0), 3.7));
+        if (n2 > 0.93) uv.y += (hash12(vec2(band, 9.1)) - 0.5) * 0.03 * g;
+      }
+      float ca = uCA * (0.35 + r2 * 1.6) * (1.0 + g * 6.0);
+      vec2 dir = centered * ca;
+      vec3 col;
+      col.r = texture2D(tDiffuse, uv + dir).r;
+      col.g = texture2D(tDiffuse, uv).g;
+      col.b = texture2D(tDiffuse, uv - dir).b;
+      col *= 1.0 - 0.05 * (0.5 + 0.5 * sin(uv.y * 848.0));
+      float gr = hash12(uv * vec2(1920.0, 1080.0) + fract(uTime) * 7.13);
+      col += (gr - 0.5) * uGrain;
+      col *= 1.0 - 0.32 * smoothstep(0.30, 0.95, r2 * 1.45);
+      col *= uDim;
+      col += vec3(0.90, 0.97, 1.0) * uFlash;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+// Shared points vertex/fragment for CPU-fed particle systems.
+const POINTS_VERT = /* glsl */`
+  attribute float aScale;
+  attribute float aAlpha;
+  attribute vec3 aColor;
+  varying float vA;
+  varying vec3 vC;
+  void main() {
+    vA = aAlpha;
+    vC = aColor;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = aScale * (120.0 / max(0.1, -mv.z));
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const POINTS_FRAG = /* glsl */`
+  varying float vA;
+  varying vec3 vC;
+  void main() {
+    float d = length(gl_PointCoord - 0.5);
+    float m = smoothstep(0.5, 0.05, d);
+    gl_FragColor = vec4(vC, vA * m);
+  }
+`;
+
+function makePointsMaterial(disposables) {
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: POINTS_VERT,
+    fragmentShader: POINTS_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  disposables.push(mat);
+  return mat;
+}
+
+function makePointsGeometry(count, disposables) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  geo.setAttribute('aScale', new THREE.BufferAttribute(new Float32Array(count), 1));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(count), 1));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  disposables.push(geo);
+  return geo;
+}
+
+// ------------------------------------------------------------------
+// GPU-parametric particle systems: positions are pure functions of
+// time/uniforms in the vertex shader (deterministic, scrub-safe,
+// zero per-frame CPU cost). Used for the corruption bits that peel
+// off the planet and the impact burst at the title slam.
+// ------------------------------------------------------------------
+const BITS_VERT = /* glsl */`
+  attribute vec3 aDir;
+  attribute float aSeed;
+  uniform float uTime;
+  uniform float uPeel;
+  uniform float uBurstAge;
+  uniform float uPurge;
+  uniform vec3 uCenter;
+  uniform float uRadius;
+  varying float vA;
+  varying vec3 vC;
+  void main() {
+    float seed = aSeed;
+    vec3 dir = normalize(aDir + vec3(1e-5));
+    float ang = uPeel * (seed - 0.5) * 0.9 + uTime * 0.03 * (seed - 0.5);
+    float ca = cos(ang);
+    float sa = sin(ang);
+    dir = vec3(dir.x * ca - dir.z * sa, dir.y, dir.x * sa + dir.z * ca);
+    float r = uRadius * 1.01 + uPeel * (0.10 + seed * 0.30) * uRadius;
+    float alpha = uPeel * (0.35 + 0.65 * seed);
+    vec3 col = mix(vec3(1.7, 0.20, 0.32), vec3(0.55, 0.03, 0.10), seed);
+    if (uBurstAge >= 0.0) {
+      float age = uBurstAge;
+      r += (2.0 + seed * 6.0) * (1.0 - exp(-age * 2.0)) * 1.6;
+      alpha *= clamp(1.0 - age / 2.6, 0.0, 1.0);
+      col = mix(col, vec3(0.35, 1.6, 1.9), uPurge);
+    }
+    vec3 pos = uCenter + dir * r;
+    vA = alpha;
+    vC = col;
+    vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = (1.6 + seed * 2.6) * (120.0 / max(0.1, -mv.z));
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const BURST_VERT = /* glsl */`
+  attribute vec3 aDir;
+  attribute float aSeed;
+  uniform float uAge;
+  uniform vec3 uOrigin;
+  varying float vA;
+  varying vec3 vC;
+  void main() {
+    float seed = aSeed;
+    float age = max(uAge, 0.0);
+    float dist = (3.0 + seed * 8.0) * (1.0 - exp(-age * 2.6)) * 1.35;
+    vec3 pos = uOrigin + aDir * dist;
+    pos.y -= age * age * 0.35;
+    vA = uAge < 0.0 ? 0.0 : clamp(1.0 - age / 1.5, 0.0, 1.0) * 0.9;
+    vC = mix(vec3(2.2, 1.7, 0.7), vec3(0.4, 1.7, 2.1), step(0.6, seed));
+    vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = (1.4 + seed * 2.2) * (120.0 / max(0.1, -mv.z));
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+function makeParametricPoints(count, vert, extraUniforms, disposables, seedBase) {
+  const geo = new THREE.BufferGeometry();
+  const rand = mulberry32(seedBase);
+  const pos = new Float32Array(count * 3); // unused, required attribute
+  const dir = new Float32Array(count * 3);
+  const seed = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    // Uniform-ish sphere direction (seeded)
+    const u = rand() * 2 - 1;
+    const th = rand() * Math.PI * 2;
+    const s = Math.sqrt(Math.max(0, 1 - u * u));
+    dir[i * 3] = s * Math.cos(th);
+    dir[i * 3 + 1] = u;
+    dir[i * 3 + 2] = s * Math.sin(th);
+    seed[i] = rand();
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aDir', new THREE.BufferAttribute(dir, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: extraUniforms,
+    vertexShader: vert,
+    fragmentShader: POINTS_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  disposables.push(geo, mat);
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  return points;
+}
+
+// ------------------------------------------------------------------
+// Overlay DOM (mirrors the markup in index.html so replays can
+// rebuild it after the first run removed it)
+// ------------------------------------------------------------------
+function ensureOverlay() {
+  let overlay = document.getElementById('opening');
+  if (overlay) return overlay;
+  overlay = document.createElement('div');
+  overlay.id = 'opening';
+  overlay.setAttribute('role', 'presentation');
+  overlay.innerHTML = '<canvas id="openingCanvas" width="480" height="270"></canvas>'
+    + '<div class="opening-center">'
+    + '<div id="openingTitle" class="opening-title"><span class="ot-line1">NEO PIXEL</span><br /><span class="ot-line2">ASSAULT</span></div>'
+    + '<div id="openingLine" class="opening-line"></div>'
+    + '<div id="openingTagline">ピクセル化災厄に、抗え。</div>'
+    + '</div>'
+    + '<div class="opening-skip">TAP / KEY : SKIP</div>';
+  document.body.appendChild(overlay);
+  return overlay;
+}
+
+// Internal render size: ~3 CSS px per buffer px (chunky square
+// pixels), capped at 480x270 for the performance budget.
+function fitBuffer(overlay) {
+  const w = Math.max(2, overlay.clientWidth || window.innerWidth || 480);
+  const h = Math.max(2, overlay.clientHeight || window.innerHeight || 270);
+  let bw = Math.round(w / 3);
+  let bh = Math.round(h / 3);
+  if (bw > 480) { bh = Math.round((bh * 480) / bw); bw = 480; }
+  if (bh > 270) { bw = Math.round((bw * 270) / bh); bh = 270; }
+  return { w: Math.max(90, bw), h: Math.max(90, bh) };
+}
+
+let playing = false;
+let everSucceeded = false;
+
+function playOpening(fromReplay) {
+  if (playing) return;
+  window.__neoOpeningStarted = true;
+  window.__neoOpeningReady = true;
+
+  if (prefersReducedMotion()) {
+    removeEl(document.getElementById('opening'));
+    return;
+  }
+
+  const overlay = ensureOverlay();
+  const canvas = overlay.querySelector('#openingCanvas');
+  const titleEl = overlay.querySelector('#openingTitle');
+  const lineEl = overlay.querySelector('#openingLine');
+  const taglineEl = overlay.querySelector('#openingTagline');
+  if (!canvas) { removeEl(overlay); return; }
+
+  playing = true;
+  let finished = false;
+  let cleaned = false;
+  let raf = 0;
+  let renderer = null;
+  let composer = null;
+  let audio = null;
+  let onResize = null;
+  const disposables = [];
+  const startPerf = performance.now();
+
+  function cleanupNow() {
+    if (cleaned) return;
+    cleaned = true;
+    finished = true;
+    if (raf) cancelAnimationFrame(raf);
+    window.removeEventListener('pointerdown', skip, true);
+    window.removeEventListener('keydown', skip, true);
+    if (onResize) window.removeEventListener('resize', onResize);
+    if (audio) { try { audio.stop(); } catch (e) { /* ignore */ } audio = null; }
+    for (let i = 0; i < disposables.length; i += 1) {
+      try { if (disposables[i].dispose) disposables[i].dispose(); } catch (e) { /* ignore */ }
+    }
+    if (composer) { try { if (composer.dispose) composer.dispose(); } catch (e) { /* ignore */ } }
+    if (renderer) { try { renderer.dispose(); } catch (e) { /* ignore */ } }
+    removeEl(overlay);
+    playing = false;
+  }
+
+  function skip() {
+    if (finished) return;
+    finished = true;
+    if (raf) cancelAnimationFrame(raf);
+    if (audio) { try { audio.stop(); } catch (e) { /* ignore */ } audio = null; }
+    window.removeEventListener('pointerdown', skip, true);
+    window.removeEventListener('keydown', skip, true);
+    const t = (performance.now() - startPerf) / 1000;
+    if (t < 0.5) {
+      cleanupNow();
+    } else {
+      overlay.classList.add('opening-done');
+      setTimeout(cleanupNow, 380);
+    }
+  }
+
+  function fail() {
+    // WebGL / render setup failed: vanish instantly, and if the
+    // opening has never worked on this page, hide the replay button.
+    cleanupNow();
+    if (!everSucceeded) {
+      const btn = document.getElementById('replayOpening');
+      if (btn) btn.hidden = true;
+    }
+  }
+
+  window.addEventListener('pointerdown', skip, true);
+  window.addEventListener('keydown', skip, true);
+
+  try {
+    audio = createAudio(!!fromReplay);
+
+    const size = fitBuffer(overlay);
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(1);
+    renderer.setSize(size.w, size.h, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x04060f);
+    const camera = new THREE.PerspectiveCamera(55, size.w / size.h, 0.1, 400);
+
+    // --- Lighting rig: hemisphere fill, warm-cool key, violet rim,
+    // plus one pooled dynamic light for the engines (mobile budget).
+    scene.add(new THREE.HemisphereLight(0x8ecbff, 0x1a1033, 0.55));
+    const key = new THREE.DirectionalLight(0xcfe8ff, 1.6);
+    key.position.set(6, 8, 9);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0x7b4dff, 2.2);
+    rim.position.set(-7, 3, -8);
+    scene.add(rim);
+    const engineLight = new THREE.PointLight(0x42ff9e, 2, 11, 2);
+    disposables.push(engineLight);
+
+    // --- Layout: choreography is authored for landscape and pulled
+    // toward centre on narrow (portrait) frames.
+    const aspect = size.w / size.h;
+    const halfW6 = Math.tan(THREE.MathUtils.degToRad(27.5)) * 18 * aspect;
+    const S = Math.min(1, Math.max(0.42, halfW6 / 9.37));
+    const rand = mulberry32(20261202);
+
+    // --- Ambient layer: 3 star depths ---
+    const starLayers = [];
+    [
+      { n: 520, size: 1.0, color: 0x6f87b8, drift: 0.6, opacity: 0.75 },
+      { n: 340, size: 1.8, color: 0xaad4ff, drift: 1.2, opacity: 0.85 },
+      { n: 170, size: 2.6, color: 0xffffff, drift: 2.2, opacity: 0.95 },
+    ].forEach((def) => {
+      const geo = new THREE.BufferGeometry();
+      const arr = new Float32Array(def.n * 3);
+      for (let i = 0; i < def.n; i += 1) {
+        arr[i * 3] = (rand() - 0.5) * 150;
+        arr[i * 3 + 1] = (rand() - 0.5) * 90;
+        arr[i * 3 + 2] = 12 - rand() * 150;
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+      const mat = new THREE.PointsMaterial({
+        size: def.size, sizeAttenuation: false, color: def.color,
+        transparent: true, opacity: def.opacity, depthWrite: false,
+      });
+      const points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      scene.add(points);
+      disposables.push(geo, mat);
+      starLayers.push({ geo, arr, n: def.n, drift: def.drift });
+    });
+
+    // --- Ambient layer: nebula sprites ---
+    const nebulaTex = makeRadialTexture(128, 'rgba(255,255,255,0.85)', 'rgba(255,255,255,0)');
+    disposables.push(nebulaTex);
+    const nebulas = [];
+    [
+      { color: 0x5b3df0, x: -34, y: 10, z: -95, s: 105, o: 0.20, rot: 0.004 },
+      { color: 0x1e6fd9, x: 30, y: -14, z: -105, s: 120, o: 0.16, rot: -0.003 },
+      { color: 0x8a2be2, x: 6, y: 20, z: -88, s: 70, o: 0.14, rot: 0.005 },
+      { color: 0x0f3d91, x: -12, y: -20, z: -100, s: 90, o: 0.18, rot: -0.004 },
+    ].forEach((def) => {
+      const mat = new THREE.SpriteMaterial({
+        map: nebulaTex, color: def.color, transparent: true,
+        opacity: def.o, depthWrite: false,
+      });
+      const spr = new THREE.Sprite(mat);
+      spr.position.set(def.x * S, def.y, def.z);
+      spr.scale.set(def.s, def.s * 0.62, 1);
+      scene.add(spr);
+      disposables.push(mat);
+      nebulas.push({ spr, mat, baseX: def.x * S, phase: rand() * 6.28, rot: def.rot });
+    });
+
+    // --- Background hero: the planet, its ring and station crawl ---
+    const planetGroup = new THREE.Group();
+    const planetPos = new THREE.Vector3(10.5 * S, 4.0, -34);
+    planetGroup.position.copy(planetPos);
+    scene.add(planetGroup);
+    const planetTex = makePlanetTexture();
+    disposables.push(planetTex);
+    const planetUniforms = {
+      uMap: { value: planetTex },
+      uCorrupt: { value: 0 },
+      uTime: { value: 0 },
+      uPurge: { value: 0 },
+    };
+    const planetMat = new THREE.ShaderMaterial({
+      uniforms: planetUniforms,
+      vertexShader: PLANET_VERT,
+      fragmentShader: PLANET_FRAG,
+    });
+    disposables.push(planetMat);
+    const planetGeo = new THREE.SphereGeometry(11, 48, 32);
+    disposables.push(planetGeo);
+    const planet = new THREE.Mesh(planetGeo, planetMat);
+    planetGroup.add(planet);
+
+    const ringGroup = new THREE.Group();
+    ringGroup.rotation.set(-1.12, 0.25, 0.1);
+    planetGroup.add(ringGroup);
+    const ringGeo = new THREE.RingGeometry(15.2, 20.5, 72);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x8f7bd8, transparent: true, opacity: 0.30,
+      side: THREE.DoubleSide, depthWrite: false,
+    });
+    disposables.push(ringGeo, ringMat);
+    ringGroup.add(new THREE.Mesh(ringGeo, ringMat));
+    const stationMat = new THREE.MeshBasicMaterial({ color: 0x232c4d });
+    disposables.push(stationMat);
+    const stationGeo = new THREE.BoxGeometry(1.5, 0.55, 0.85);
+    disposables.push(stationGeo);
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2;
+      const st = new THREE.Mesh(stationGeo, stationMat);
+      st.position.set(Math.cos(a) * 17.8, Math.sin(a) * 17.8, 0);
+      st.rotation.z = a + Math.PI / 2;
+      ringGroup.add(st);
+    }
+
+    // --- Ambient layer: distant fleet silhouettes ---
+    const fleets = [];
+    function buildFleet(x, y, z, s) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: 0x0a1024 });
+      const winMat = new THREE.MeshBasicMaterial({ color: 0xffca7a });
+      disposables.push(mat, winMat);
+      const hullGeo = new THREE.BoxGeometry(7.5, 0.9, 1.1);
+      const towerGeo = new THREE.BoxGeometry(1.1, 1.5, 0.9);
+      const winGeo = new THREE.BoxGeometry(0.28, 0.16, 0.1);
+      disposables.push(hullGeo, towerGeo, winGeo);
+      const hullM = new THREE.Mesh(hullGeo, mat);
+      g.add(hullM);
+      const tower = new THREE.Mesh(towerGeo, mat);
+      tower.position.set(-1.6, 0.9, 0);
+      g.add(tower);
+      for (let i = 0; i < 5; i += 1) {
+        const w = new THREE.Mesh(winGeo, winMat);
+        w.position.set(-2.6 + i * 1.25, 0.05, 0.58);
+        g.add(w);
+      }
+      g.position.set(x, y, z);
+      g.scale.setScalar(s);
+      scene.add(g);
+      fleets.push({ g, baseX: x });
+      return g;
+    }
+    buildFleet(-27 * S, 7.5, -58, 1.0);
+    buildFleet(25 * S, -8.5, -72, 1.5);
+
+    // --- Midground: instanced asteroid field ---
+    const rockGeo = new THREE.IcosahedronGeometry(1, 0);
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0x46586f, metalness: 0.1, roughness: 0.95, flatShading: true,
+    });
+    disposables.push(rockGeo, rockMat);
+    const ROCK_N = 24;
+    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, ROCK_N);
+    rocks.frustumCulled = false;
+    scene.add(rocks);
+    disposables.push(rocks);
+    const rockData = [];
+    for (let i = 0; i < ROCK_N; i += 1) {
+      const side = rand() < 0.5 ? -1 : 1;
+      rockData.push({
+        x: side * (6 + rand() * 26),
+        y: (rand() - 0.5) * 30,
+        z: -45 + rand() * 53,
+        s: 0.35 + rand() * 1.7,
+        ax: new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize(),
+        ang: rand() * 6.28,
+        spin: 0.1 + rand() * 0.5,
+        drift: 0.7 + rand() * 0.7,
+      });
+    }
+    const dummy = new THREE.Object3D();
+
+    // --- Foreground: 3 hero rocks on timed crossings ---
+    const heroRocks = [];
+    [
+      { t0: 2.7, t1: 4.3, from: [(-13) * S - 4, 6.5, -14], to: [-2, 3.2, 7], s: 1.5, spin: 0.7 },
+      { t0: 3.0, t1: 4.5, from: [(13) * S + 5, -5.5, -10], to: [3, -3.2, 8], s: 1.1, spin: -0.9 },
+      { t0: 0.0, t1: 11.0, from: [-15 * S, 8.5, -30], to: [-10.5 * S, 7.6, -23], s: 2.4, spin: 0.12 },
+    ].forEach((def) => {
+      const m = new THREE.Mesh(rockGeo, rockMat);
+      m.scale.set(def.s, def.s * 0.82, def.s * 1.1);
+      m.visible = false;
+      scene.add(m);
+      heroRocks.push({ m, def });
+    });
+
+    // --- Foreground: dust streaks (speed lines) ---
+    const DUST_N = 40;
+    const dustPos = new Float32Array(DUST_N * 2 * 3);
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3).setUsage(THREE.DynamicDrawUsage));
+    const dustMat = new THREE.LineBasicMaterial({
+      color: 0x9fd8ff, transparent: true, opacity: 0.1,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    disposables.push(dustGeo, dustMat);
+    const dust = new THREE.LineSegments(dustGeo, dustMat);
+    dust.frustumCulled = false;
+    scene.add(dust);
+    const dustData = [];
+    for (let i = 0; i < DUST_N; i += 1) {
+      dustData.push({
+        x: (rand() - 0.5) * 64, y: (rand() - 0.5) * 36,
+        z: -40 + rand() * 55, len: 0.7 + rand() * 1.6, spd: 0.7 + rand() * 0.6,
+      });
+    }
+
+    // --- Hero: the ship ---
+    const shipParts = buildShip(disposables);
+    const ship = shipParts.group;
+    scene.add(ship);
+    ship.add(engineLight);
+    engineLight.position.set(0, 0, 3.2);
+    const glowTex = makeRadialTexture(64, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    disposables.push(glowTex);
+    const glowMat = new THREE.SpriteMaterial({
+      map: glowTex, color: 0x51ffb0, transparent: true, opacity: 0.8,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    disposables.push(glowMat);
+    const glowSprite = new THREE.Sprite(glowMat);
+    glowSprite.position.set(0, -0.08, 2.8);
+    shipParts.bank.add(glowSprite);
+
+    // --- Hero support: engine trail (CPU ring buffer, parametric) ---
+    const TRAIL_N = 220;
+    const trailGeo = makePointsGeometry(TRAIL_N, disposables);
+    const trail = new THREE.Points(trailGeo, makePointsMaterial(disposables));
+    trail.frustumCulled = false;
+    scene.add(trail);
+    const trailData = [];
+    for (let i = 0; i < TRAIL_N; i += 1) {
+      trailData.push({ ox: 0, oy: -999, oz: 0, vx: 0, vy: 0, vz: 0, birth: -10, life: 0.7, r: 0.5 });
+    }
+    let trailHead = 0;
+    let trailAcc = 0;
+    let engineSide = 1;
+
+    // --- Support: corruption bits + impact burst (GPU parametric) ---
+    const bitsUniforms = {
+      uTime: { value: 0 }, uPeel: { value: 0 }, uBurstAge: { value: -1 },
+      uPurge: { value: 0 }, uCenter: { value: planetPos }, uRadius: { value: 11 },
+    };
+    const bits = makeParametricPoints(260, BITS_VERT, bitsUniforms, disposables, 777);
+    scene.add(bits);
+    const burstUniforms = {
+      uAge: { value: -1 },
+      uOrigin: { value: new THREE.Vector3(0, 0.6, -7) },
+    };
+    const burst = makeParametricPoints(200, BURST_VERT, burstUniforms, disposables, 4242);
+    scene.add(burst);
+
+    // --- Post: HDR composer, selective bloom, one grade pass ---
+    const rt = new THREE.WebGLRenderTarget(size.w, size.h, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    disposables.push(rt);
+    composer = new EffectComposer(renderer, rt);
+    composer.setSize(size.w, size.h);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(size.w, size.h), 0.55, 0.30, 1.0);
+    disposables.push(bloom);
+    composer.addPass(bloom);
+    const grade = new ShaderPass(GRADE_SHADER);
+    composer.addPass(grade);
+    composer.addPass(new OutputPass());
+
+    onResize = function onResize() {
+      if (cleaned || !renderer) return;
+      const s2 = fitBuffer(overlay);
+      renderer.setSize(s2.w, s2.h, false);
+      composer.setSize(s2.w, s2.h);
+      camera.aspect = s2.w / s2.h;
+      camera.updateProjectionMatrix();
+    };
+    window.addEventListener('resize', onResize);
+
+    // --- Choreography tracks (x authored in landscape units, scaled by S) ---
+    const shipX = makeTrack([[0, -26], [2.2, -24.6, 'easeInBack'], [2.55, -25.4, 'easeInQuart'], [3.4, -12.5, 'easeInQuart'], [4.1, -3.0, 'easeOutExpo'], [4.6, 1.6, 'easeOutExpo'], [5.6, -3.4], [7.4, -3.5], [7.62, -3.9, 'easeOutCubic'], [8.6, -2.8], [9.8, 2.4], [11, 4.2]]);
+    const shipY = makeTrack([[0, 2.2], [2.2, 1.9], [2.55, 1.55], [3.4, 0.4], [4.1, -0.7], [4.6, -0.2], [5.6, -0.7], [8.6, -0.8], [11, -1.5]]);
+    const shipZ = makeTrack([[0, -30], [2.55, -29], [3.4, -16], [4.1, -5], [4.6, -3.2], [5.6, -6.5], [8.6, -6.8], [9.8, -8.5], [11, -10]]);
+    const shipYaw = makeTrack([[0, -1.45], [2.55, -1.45], [4.1, -1.15], [5.6, -0.62], [7.4, -0.62], [8.6, -0.72], [11, -0.3]]);
+    const glowTrack = makeTrack([[0, 0.35], [2.2, 0.5], [2.55, 1.6], [3.4, 2.4], [4.6, 2.8], [5.6, 1.15], [7.4, 1.05], [8.6, 0.85], [11, 0.5]]);
+    const camX = makeTrack([[0, 0], [2.2, 0], [4.6, 1.3], [7.4, 0.55], [11, 0.25]]);
+    const camY = makeTrack([[0, 0.75], [4.6, 0.25], [7.4, 0.5], [11, 0.55]]);
+    const camZ = makeTrack([[0, 15, 'easeInOutQuad'], [2.2, 13.9], [4.6, 12.4, 'easeOutExpo'], [7.4, 11.7], [11, 10.8]]);
+    const lookX = makeTrack([[0, 0.6], [4.6, 0.9], [7.4, -0.7], [11, -0.2]]);
+    const lookY = makeTrack([[0, 0.7], [11, 0.55]]);
+    const fovTrack = makeTrack([[0, 55], [2.55, 55], [3.4, 68], [4.6, 57], [5.4, 55], [11, 55]]);
+    const corruptTrack = makeTrack([[0, 0], [4.6, 0, 'easeInOutCubic'], [7.4, 0.55, 'easeInQuart'], [7.55, 0.58, 'easeOutExpo'], [8.6, 0.10], [11, 0.08]]);
+    const peelTrack = makeTrack([[0, 0], [4.6, 0], [7.4, 1], [11, 1]]);
+    const purgeTrack = makeTrack([[0, 0], [7.55, 0, 'easeOutCubic'], [7.85, 1], [9.6, 0], [11, 0]]);
+
+    // Preallocated scratch (zero per-frame allocation in the loop)
+    const camTargetPos = new THREE.Vector3();
+    const camPos = new THREE.Vector3(0, 0.75, 15);
+    const lookTarget = new THREE.Vector3();
+    const shipPrev = new THREE.Vector3(-26 * S, 2.2, -30);
+    const shipVel = new THREE.Vector3();
+    const tmpV = new THREE.Vector3();
+    const tmpQ = new THREE.Quaternion();
+    let roll = 0;
+    let rollSlow = 0;
+    let pitch = 0;
+    let trauma = 0;
+    let dashSmooth = 0;
+    let slamDone = false;
+    let tagDone = false;
+    let fadeDone = false;
+    let lastNow = startPerf;
+
+    function step(t, dt) {
+      const phase = phaseAt(t);
+
+      // Ship position / attitude
+      const sx = shipX(t) * S;
+      const sy = shipY(t);
+      const sz = shipZ(t);
+      if (dt > 0) {
+        shipVel.set((sx - shipPrev.x) / dt, (sy - shipPrev.y) / dt, (sz - shipPrev.z) / dt);
+      }
+      shipPrev.set(sx, sy, sz);
+      const speed = shipVel.length();
+      // Ambient speed factor follows the ship's actual velocity
+      // (smoothed), so stars/dust/shake swell and settle with the
+      // dash instead of popping at phase boundaries.
+      dashSmooth += (THREE.MathUtils.clamp(speed / 15, 0, 1) - dashSmooth) * (1 - Math.exp(-dt * 3));
+      const dashAmt = dashSmooth;
+      const hoverAmt = (t > 5.6 && t < 8.6) ? Math.min(1, (t - 5.6) / 0.8) : 0;
+      const bobY = hoverAmt * Math.sin(t * 1.7) * 0.14;
+      ship.position.set(sx, sy + bobY, sz);
+      ship.rotation.y = shipYaw(t);
+      const rollTarget = THREE.MathUtils.clamp(-shipVel.x * 0.055, -1.05, 1.05)
+        + hoverAmt * Math.sin(t * 0.9) * 0.05;
+      const pitchTarget = THREE.MathUtils.clamp(shipVel.y * 0.05, -0.5, 0.6)
+        - ((t > 2.2 && t < 2.55) ? 0.16 * Math.sin(Math.PI * ((t - 2.2) / 0.35)) : 0);
+      const kFast = 1 - Math.exp(-dt * 5);
+      const kSlow = 1 - Math.exp(-dt * 2.5);
+      roll += (rollTarget - roll) * kFast;
+      rollSlow += (rollTarget - rollSlow) * kSlow;
+      pitch += (pitchTarget - pitch) * kFast;
+      shipParts.bank.rotation.z = roll;
+      shipParts.bank.rotation.x = pitch;
+      const flex = (rollSlow - roll) * 0.35;
+      shipParts.wingL.rotation.z = flex;
+      shipParts.wingR.rotation.z = flex;
+      shipParts.navL.visible = (t % 1.4) < 0.95;
+      shipParts.navR.visible = ((t + 0.7) % 1.4) < 0.95;
+
+      // Engine glow + light + trail emission
+      const glow = glowTrack(t);
+      const flicker = 0.85 + 0.15 * Math.sin(t * 43.7) * Math.sin(t * 17.3 + 1.3);
+      const gs = (1.4 + glow * 1.6) * flicker;
+      glowSprite.scale.set(gs, gs, 1);
+      glowMat.opacity = 0.45 + 0.30 * Math.min(1, glow / 2);
+      engineLight.intensity = 2 + glow * 13 * flicker;
+      ship.updateMatrixWorld();
+      trailAcc += Math.min(90, speed * 9 + glow * 7) * dt;
+      while (trailAcc >= 1) {
+        trailAcc -= 1;
+        engineSide = -engineSide;
+        const p = trailData[trailHead];
+        trailHead = (trailHead + 1) % TRAIL_N;
+        tmpV.set(engineSide * 0.42, -0.1, 2.55);
+        shipParts.bank.localToWorld(tmpV);
+        p.ox = tmpV.x; p.oy = tmpV.y; p.oz = tmpV.z;
+        shipParts.bank.getWorldQuaternion(tmpQ);
+        tmpV.set((rand() - 0.5) * 0.3, (rand() - 0.5) * 0.3, 1.2 + speed * 0.35).applyQuaternion(tmpQ);
+        p.vx = tmpV.x + shipVel.x * 0.3;
+        p.vy = tmpV.y + shipVel.y * 0.3;
+        p.vz = tmpV.z + shipVel.z * 0.3;
+        p.birth = t;
+        p.life = 0.5 + rand() * 0.4;
+        p.r = rand();
+      }
+      const tPos = trailGeo.attributes.position.array;
+      const tScale = trailGeo.attributes.aScale.array;
+      const tAlpha = trailGeo.attributes.aAlpha.array;
+      const tColor = trailGeo.attributes.aColor.array;
+      for (let i = 0; i < TRAIL_N; i += 1) {
+        const p = trailData[i];
+        const age = t - p.birth;
+        if (age < 0 || age > p.life) {
+          tAlpha[i] = 0;
+          tPos[i * 3 + 1] = -999;
+          continue;
+        }
+        const drag = (1 - Math.exp(-age * 1.6)) / 1.6;
+        tPos[i * 3] = p.ox + p.vx * drag;
+        tPos[i * 3 + 1] = p.oy + p.vy * drag;
+        tPos[i * 3 + 2] = p.oz + p.vz * drag;
+        const lf = age / p.life;
+        tAlpha[i] = Math.pow(1 - lf, 1.5) * 0.8;
+        tScale[i] = 0.55 + age * 2.4;
+        tColor[i * 3] = (0.26 + p.r * 0.1) * 1.5;
+        tColor[i * 3 + 1] = (1.0 - p.r * 0.3) * 1.5;
+        tColor[i * 3 + 2] = (0.62 + p.r * 0.38) * 1.5;
+      }
+      trailGeo.attributes.position.needsUpdate = true;
+      trailGeo.attributes.aScale.needsUpdate = true;
+      trailGeo.attributes.aAlpha.needsUpdate = true;
+      trailGeo.attributes.aColor.needsUpdate = true;
+
+      // Stars stream (faster during the dash)
+      const starSpeed = 2 + dashAmt * 26;
+      for (let li = 0; li < starLayers.length; li += 1) {
+        const layer = starLayers[li];
+        const arr = layer.arr;
+        const v = (layer.drift + starSpeed * layer.drift * 0.4) * dt;
+        for (let i = 0; i < layer.n; i += 1) {
+          arr[i * 3 + 2] += v;
+          if (arr[i * 3 + 2] > 14) arr[i * 3 + 2] -= 150;
+        }
+        layer.geo.attributes.position.needsUpdate = true;
+      }
+
+      // Nebula drift
+      for (let i = 0; i < nebulas.length; i += 1) {
+        const nb = nebulas[i];
+        nb.mat.rotation += dt * nb.rot;
+        nb.spr.position.x = nb.baseX + Math.sin(t * 0.05 + nb.phase) * 1.2;
+      }
+
+      // Planet, ring, fleets
+      planet.rotation.y = t * 0.006;
+      ringGroup.rotation.z = t * 0.02;
+      planetUniforms.uTime.value = t;
+      planetUniforms.uCorrupt.value = corruptTrack(t);
+      planetUniforms.uPurge.value = purgeTrack(t);
+      for (let i = 0; i < fleets.length; i += 1) {
+        fleets[i].g.position.x = fleets[i].baseX - (t * 0.12) % 4;
+      }
+
+      // Asteroids
+      for (let i = 0; i < ROCK_N; i += 1) {
+        const r = rockData[i];
+        r.z += (1.1 + dashAmt * 9) * r.drift * dt;
+        if (r.z > 13) { r.z -= 58; }
+        r.ang += r.spin * dt;
+        dummy.position.set(r.x * S, r.y, r.z);
+        dummy.quaternion.setFromAxisAngle(r.ax, r.ang);
+        dummy.scale.set(r.s, r.s * 0.8, r.s * 1.1);
+        dummy.updateMatrix();
+        rocks.setMatrixAt(i, dummy.matrix);
+      }
+      rocks.instanceMatrix.needsUpdate = true;
+
+      // Hero rocks on their timed crossings
+      for (let i = 0; i < heroRocks.length; i += 1) {
+        const { m, def } = heroRocks[i];
+        if (t < def.t0 || t > def.t1) { m.visible = false; continue; }
+        m.visible = true;
+        const local = EASE.easeInQuart(clamp01((t - def.t0) / (def.t1 - def.t0)));
+        m.position.set(
+          lerp(def.from[0], def.to[0], local),
+          lerp(def.from[1], def.to[1], local),
+          lerp(def.from[2], def.to[2], local),
+        );
+        m.rotation.x = t * def.spin;
+        m.rotation.y = t * def.spin * 0.7;
+      }
+
+      // Dust streaks
+      const dustSpeed = 5 + dashAmt * 30;
+      for (let i = 0; i < DUST_N; i += 1) {
+        const d = dustData[i];
+        d.z += dustSpeed * d.spd * dt;
+        if (d.z > 15) {
+          d.z -= 55;
+          d.x = (rand() - 0.5) * 64;
+          d.y = (rand() - 0.5) * 36;
+        }
+        const tail = d.len * (0.4 + dashAmt * 1.6);
+        dustPos[i * 6] = d.x * S;
+        dustPos[i * 6 + 1] = d.y;
+        dustPos[i * 6 + 2] = d.z;
+        dustPos[i * 6 + 3] = d.x * S;
+        dustPos[i * 6 + 4] = d.y;
+        dustPos[i * 6 + 5] = d.z - tail;
+      }
+      dustGeo.attributes.position.needsUpdate = true;
+      dustMat.opacity = 0.10 + dashAmt * 0.30;
+
+      // Corruption bits + impact burst uniforms
+      bitsUniforms.uTime.value = t;
+      bitsUniforms.uPeel.value = peelTrack(t);
+      bitsUniforms.uPurge.value = purgeTrack(t);
+      bitsUniforms.uBurstAge.value = t >= TL.IMPACT_AT ? t - TL.IMPACT_AT : -1;
+      burstUniforms.uAge.value = t >= TL.IMPACT_AT ? t - TL.IMPACT_AT : -1;
+
+      // Camera: spring-lagged follow of the keyframed target, plus
+      // handheld micro-shake that grows with speed and impact trauma.
+      camTargetPos.set(camX(t) * S, camY(t), camZ(t));
+      const camK = 1 - Math.exp(-dt * (phase === 'dash' ? 2.4 : 5.0));
+      camPos.lerp(camTargetPos, camK);
+      trauma = Math.max(0, trauma - dt * 1.4);
+      const shakeAmp = 0.02 + dashAmt * 0.045 + trauma * trauma * 0.55;
+      camera.position.set(
+        camPos.x + (Math.sin(t * 13.7) + Math.sin(t * 7.3 + 1.7) * 0.6) * shakeAmp * 0.4,
+        camPos.y + (Math.sin(t * 11.1 + 0.6) + Math.sin(t * 6.1) * 0.6) * shakeAmp * 0.4,
+        camPos.z,
+      );
+      lookTarget.set(lookX(t) * S, lookY(t), -6);
+      camera.lookAt(lookTarget);
+      camera.rotation.z += Math.sin(t * 9.3) * shakeAmp * 0.03 + trauma * trauma * Math.sin(t * 61.0) * 0.05;
+      const fov = fovTrack(t);
+      if (Math.abs(fov - camera.fov) > 0.01) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+
+      // Post envelopes
+      const flash = flashAt(t);
+      const glitch = glitchAt(t);
+      bloom.strength = 0.55 + flash * 1.2;
+      grade.uniforms.uTime.value = t;
+      grade.uniforms.uGlitch.value = glitch;
+      grade.uniforms.uFlash.value = flash * 0.9;
+      grade.uniforms.uGrain.value = 0.045 + flash * 0.04 + glitch * 0.02;
+      grade.uniforms.uDim.value = (t >= 7.38 && t <= 7.60)
+        ? 1 - 0.16 * Math.sin(Math.PI * clamp01((t - 7.38) / 0.17))
+        : 1;
+
+      // DOM beats
+      if (!slamDone && t >= TL.IMPACT_AT) {
+        slamDone = true;
+        trauma = 0.65;
+        if (titleEl) {
+          titleEl.classList.add('slam');
+          titleEl.classList.add('glitching');
+          setTimeout(() => { titleEl.classList.remove('glitching'); }, 650);
+        }
+        if (lineEl) lineEl.classList.add('show');
+      }
+      if (!tagDone && t >= 8.7) {
+        tagDone = true;
+        if (taglineEl) taglineEl.classList.add('show');
+      }
+      if (!fadeDone && t >= TL.FADE_AT) {
+        fadeDone = true;
+        overlay.classList.add('opening-done');
+      }
+    }
+
+    function frame(now) {
+      if (finished) return;
+      raf = requestAnimationFrame(frame);
+      const t = (now - startPerf) / 1000;
+      if (t >= TL.TOTAL) { cleanupNow(); return; }
+      const dt = Math.min(0.05, Math.max(0.0001, (now - lastNow) / 1000));
+      lastNow = now;
+      step(t, dt);
+      composer.render();
+    }
+
+    everSucceeded = true;
+    armReplayButton();
+    raf = requestAnimationFrame(frame);
+  } catch (err) {
+    fail();
+  }
+}
+
+function armReplayButton() {
+  const btn = document.getElementById('replayOpening');
+  if (!btn || btn.dataset.armed) return;
+  btn.dataset.armed = '1';
+  btn.hidden = false;
+  btn.addEventListener('click', () => { playOpening(true); });
+}
+
+window.__neoOpeningPlay = playOpening;
+
+// Boot: if the inline early-skip already dismissed the overlay before
+// this module loaded, do not trap the user in a replay — just arm the
+// button. Otherwise play. Reduced-motion users never see it.
+if (window.__neoOpeningDismissed) {
+  window.__neoOpeningReady = true;
+  if (!prefersReducedMotion()) armReplayButton();
+} else {
+  playOpening(false);
+}
