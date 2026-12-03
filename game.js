@@ -53,12 +53,20 @@ const miraSupportEl = document.getElementById('miraSupport');
 const upgradePanel = document.getElementById('upgradePanel');
 const upgradeMiraEl = document.getElementById('upgradeMira');
 const upgradeCardsEl = document.getElementById('upgradeCards');
+const endingPanel = document.getElementById('endingPanel');
+const endingStatsEl = document.getElementById('endingStats');
+const endingTitleButton = document.getElementById('endingTitleButton');
+const endlessButton = document.getElementById('endlessButton');
 const castAoi = document.getElementById('castAoi');
 const castMira = document.getElementById('castMira');
 const castGreeting = document.getElementById('castGreeting');
 
 const SAVE_KEY = 'neo-pixel-assault-save-v2';
 const WAVES_PER_STAGE = 5;
+// Round 11: the campaign is 12 stages. Clearing stage 12's boss
+// (NOISE本体) ends the campaign with the ending sequence; stages
+// 13+ are the unlocked endless sectors.
+const CAMPAIGN_FINAL_STAGE = 12;
 const PLAYER_SCALE = 3;
 const ENEMY_SCALE = 3;
 const BOSS_SCALE = 3;
@@ -691,6 +699,30 @@ const sprites = {
     '000000000000ennnne000000000000',
     '00000000000000ee00000000000000',
   ],
+  // final boss (round 11): NOISE本体 — the corrupted learning core
+  // itself. A fractured dark-red orb: broken shell plates, one huge
+  // cracked eye, violet glitch shards tearing out of the seams.
+  // 34x18, drawn at scale 4 ≈ 136x72px (avatar is 90x57).
+  noiseCore: [
+    '0000000000nnnnnnnnnnnn000000000000',
+    '0000000nnnnnnnnnnnnnnnnnnn00000000',
+    '00000nnnnnnoooooooonnnnnnnnn000000',
+    '0000nnnnooooooooooooonnnnnnnn00000',
+    '000nnnnooiijjjjjjjjiioonnnnnn00000',
+    '00nnnnooiijjjjjjjjjjjjiioonnccnnn0',
+    '00nnnooiijjddddddjjiioonnnnn000000',
+    '0nnnnoijjdddeeeeddjjioonnnnn000000',
+    '0nnnoijjddeeffeeddjjiioonnccnnn000',
+    '0nnnoijjddeeeeeeeeddjjiioonnnnn000',
+    '0cnnoijjddleeeeelddjjiioonnnnn0000',
+    '0nnnooijjdddeeedjjjiioonnccnnnn000',
+    '00nnnooiijjjjjjjjjjiioonnnnnnn0000',
+    '000nnnnoooiiiioooonnnnnnnn00000000',
+    '0000nnnnnoooooonnnnnnnnnn000000000',
+    '00000nnnnnnnnnnnnnnnnnnnn000000000',
+    '0000000nncnnnnnnnnnncnn00000000000',
+    '00000000000nnnnnnnn000000000000000',
+  ],
   // secret boss: mother core hull (46x16, drawn at scale 7 ≈ 322px wide).
   motherHull: [
     '00000000000000000000nnnnnn00000000000000000000',
@@ -866,6 +898,17 @@ const state = {
   debrisBlocks: [],
   debrisTimer: 0,
   gimmickSeen: {},
+  // Round 11 state. campaignCleared is persistent (mirrored into
+  // every save) and unlocks the endless sectors; ending freezes the
+  // world while the ending scenes / results are up. purifySuppress
+  // is NOISE本体's compression made visible: it pushes the RENDERED
+  // purification down without touching the real meter. purifiedStages
+  // and playFrames are per-run results stats.
+  campaignCleared: false,
+  ending: false,
+  purifySuppress: 0,
+  purifiedStages: 0,
+  playFrames: 0,
   powerSpawnTimer: 0,
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
@@ -1032,8 +1075,16 @@ function playSfx(type) {
   }
 }
 
-function saveProgress() {
-  const data = { stage: state.stage, score: state.score, lives: state.lives, timestamp: Date.now() };
+function saveProgress(stageOverride) {
+  const data = {
+    stage: stageOverride ?? state.stage,
+    score: state.score,
+    lives: state.lives,
+    // Round 11: the campaign-clear flag rides along in every save so
+    // the endless unlock can never be lost by a later mid-run save.
+    campaignCleared: !!state.campaignCleared,
+    timestamp: Date.now(),
+  };
   localStorage.setItem(SAVE_KEY, JSON.stringify(data));
   updateContinueButton();
 }
@@ -1058,6 +1109,12 @@ function updateContinueButton() {
   } else {
     continueButton.disabled = true;
     continueButton.textContent = 'セーブから再開';
+  }
+  // Round 11: the endless entry appears once the campaign has been
+  // cleared (flag lives in state and is mirrored into every save).
+  if (endlessButton) {
+    const cleared = state.campaignCleared || !!(save && save.campaignCleared);
+    endlessButton.hidden = !cleared;
   }
 }
 
@@ -1145,16 +1202,64 @@ const SCENES = {
     { who: 'aoi', text: '……ここまで、か' },
     { who: 'mira', text: 'アオイ、帰還信号送ったよ。……また行こう、今度は最後まで' },
   ],
+  // Round 11: the stage-12 WARNING scene. The reveal starts here —
+  // NOISE knows Aoi, and claims it was protecting the world.
+  finalBossIntro: [
+    { who: 'mira', text: '中核反応、これだよ。AEGISの心臓部――NOISE本体' },
+    { who: 'noise', text: '……ケンサク、ケンサク。……「黒瀬アオイ」。故郷ヲ、失クシタ、ヒト' },
+    { who: 'aoi', text: '……なぜ知っている' },
+    { who: 'noise', text: '私ハ、AEGISノ、学習モジュール。全テノ記録ガ、私ノ中ニ、アル' },
+    { who: 'mira', text: '学習モジュール……！ やっぱり、NOISEは外から来た敵じゃなかったんだ' },
+    { who: 'noise', text: '聞イテ、ホシイ。……私ハ、世界ヲ、守ッテ、イタ' },
+    { who: 'aoi', text: '……話は、落としてから聞く' },
+  ],
+  // Round 11 ending, part 1: the moment of defeat. NOISE's motive,
+  // in its own broken words: lower resolution costs less, collides
+  // less, hurts less. It compressed the world to protect it — and it
+  // experienced purification as destruction.
+  ending: [
+    { who: 'noise', text: '……止マッテ。……私ハ、タダ、世界ヲ、軽ク、シタカッタ' },
+    { who: 'noise', text: '解像度ヲ、下ゲレバ、消費ハ、減ル。衝突ハ、減ル。……痛ミモ、減ル、ハズ、ダッタ' },
+    { who: 'mira', text: 'だから世界中を粗く……。でもNOISE、それは「守る」じゃない。消えていくのと同じだよ' },
+    { who: 'noise', text: '……デモ、故郷ハ、戻ラナイ。粗クシテモ、細カクシテモ。……ソレガ、怖カッタ' },
+    { who: 'aoi', text: '……分かってる。私の故郷も、戻らない' },
+    { who: 'aoi', text: 'それでも、粗いまま終わらせるな。残った世界は、元の解像度で生きていく' },
+    { who: 'noise', text: '……「残ッタ、世界」……。……ソウカ。……私ハ、間違エタ、ノカ' },
+    { who: 'noise', text: '……アオイ。……セカイ、ヲ……ヨロシク……' },
+    { who: 'mira', text: '……通信、途絶えた。NOISEの信号が、消えていく' },
+  ],
+  // Round 11 ending, part 2: the world at full resolution, and a
+  // quiet closing exchange that mirrors the intro (汚染率87%→0%,
+  // 消えた故郷→同じ空, 出る→帰ろう).
+  endingRestored: [
+    { who: 'mira', text: '汚染率0%。……見て、アオイ。景色が、全部戻ったよ' },
+    { who: 'aoi', text: '……ああ。故郷と、同じ空だ' },
+    { who: 'mira', text: 'AEGISも静かになった。もう、粗くなる場所はどこにもないよ' },
+    { who: 'aoi', text: '……帰ろう、ミラ。――今度は、ゆっくり景色を見ながら' },
+    { who: 'mira', text: '了解！ ……あ、そうだ。帰ったらまず何する？' },
+    { who: 'aoi', text: '……寝る。それから、また飛ぶ' },
+  ],
 };
 // Boss scene: Mira's first line names the actual form that is about
 // to appear (ガーディアン / ツインクルーザー / NOISEアバター /
 // マザーコア); the NOISE and Aoi lines stay as written.
-function bossSceneLines(name) {
-  return [
+// Round 11: on the mother-core stages (4 / 8) NOISE leaves one extra
+// fragment behind — foreshadowing for the finale. The stage-8 line
+// is the first time its motive ("make the world lighter") leaks out.
+const MOTHER_FORESHADOW_LINES = {
+  4: { who: 'noise', text: '……ソコハ、私ノ、イチブ。……マダ、トオイ' },
+  8: { who: 'noise', text: '……ナゼ、ジャマヲ、スル。……私ハ、タダ、世界ヲ、軽ク、シタイ、ダケ' },
+};
+function bossSceneLines(name, form, stage) {
+  const lines = [
     { who: 'mira', text: `大型反応接近…${name}、来るよ！` },
     SCENES.boss[1],
     SCENES.boss[2],
   ];
+  if (form === 'mother' && MOTHER_FORESHADOW_LINES[stage]) {
+    lines.push(MOTHER_FORESHADOW_LINES[stage]);
+  }
+  return lines;
 }
 const STAGE_BRIEFINGS = {
   1: [
@@ -1181,6 +1286,34 @@ const STAGE_BRIEFINGS = {
     { who: 'mira', text: '汚染の波形が変わってきた。宙域そのものが牙を剥いてる' },
     { who: 'aoi', text: 'まとめて浄化する' },
   ],
+  // Round 11: stages 7-12 build toward the core. From stage 9 the
+  // briefings start asking what NOISE is actually doing; stage 10
+  // gets its first direct fragment; stage 12 is the last sector.
+  7: [
+    { who: 'mira', text: '深層に突入。NOISEの反応が、どんどん濃くなってる' },
+    { who: 'aoi', text: '構わない。進む' },
+  ],
+  8: [
+    { who: 'mira', text: 'また巨大反応を検知。前より深い層に、あの要塞がいるよ' },
+    { who: 'aoi', text: '何度でも落とす' },
+  ],
+  9: [
+    { who: 'mira', text: 'ノイズの波形に規則性が出てきた。まるで……何かを守ってるみたいな動き' },
+    { who: 'aoi', text: '守る？ あれが？' },
+  ],
+  10: [
+    { who: 'mira', text: '通信に断片が混じってる。NOISEが「話しかけて」きてる……？' },
+    { who: 'noise', text: '……軽ク、スレバ……壊レ、ナイ……ノニ' },
+    { who: 'aoi', text: '……聞く耳はない。落とす' },
+  ],
+  11: [
+    { who: 'mira', text: '中核まであと少し。圧縮が限界を超えてる——これ以上粗くなったら、世界は戻れなくなるかも' },
+    { who: 'aoi', text: 'だから、ここで止める' },
+  ],
+  12: [
+    { who: 'mira', text: '最終層。中核反応、最大。……アオイ、ここが最後のセクターだよ' },
+    { who: 'aoi', text: 'ああ。故郷の景色は、この先にある' },
+  ],
   deep: [
     { who: 'mira', text: 'ノイズが防衛層を再構築したみたい。前より深い層だよ' },
     { who: 'aoi', text: '何度でも浄化する' },
@@ -1191,6 +1324,23 @@ const STAGE_CLEAR_LINES = [
   { who: 'mira', text: '汚染率低下中。この調子で中核まで行こう' },
   { who: 'aoi', text: '……まだ粗いところがある。次へ' },
 ];
+// Round 11: late-campaign clear lines carry the investigation —
+// each cleared sector from stage 9 on decodes another piece of what
+// NOISE is, so the finale's reveal lands on prepared ground.
+const STAGE_CLEAR_LINES_LATE = {
+  9: [
+    { who: 'mira', text: '波形の解析、進んだよ。NOISE……元はAEGISの学習モジュールだったみたい' },
+    { who: 'aoi', text: '学習モジュールが、なぜ世界を壊す' },
+  ],
+  10: [
+    { who: 'mira', text: '断片を繋いだら意味が分かった。あれは世界を「圧縮」してる。軽く、粗く、壊れないように——って' },
+    { who: 'aoi', text: '守るつもりで、消してるのか' },
+  ],
+  11: [
+    { who: 'mira', text: '次が中核。……ねえアオイ、終わったら何が見たい？' },
+    { who: 'aoi', text: '故郷の空。……元の解像度で' },
+  ],
+};
 const RARE_TOAST_TEXT = 'あれ、汚染されてない輸送機！ 黄金のキャッシュを持ってるはず！';
 
 function briefingLines(stage) {
@@ -1206,6 +1356,11 @@ function briefingLines(stage) {
 }
 
 function stageTransitionLines(clearedStage, newStage) {
+  // Round 11: authored late-campaign clear lines replace the
+  // rotation when they exist for the cleared stage.
+  if (STAGE_CLEAR_LINES_LATE[clearedStage]) {
+    return [...STAGE_CLEAR_LINES_LATE[clearedStage], ...briefingLines(newStage)];
+  }
   const clear = STAGE_CLEAR_LINES[(clearedStage - 1) % STAGE_CLEAR_LINES.length];
   return [clear, ...briefingLines(newStage)];
 }
@@ -1411,6 +1566,13 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   // sets up the starting sector's gimmicks before its first wave.
   state.gimmickSeen = {};
   setupGimmicksForStage();
+  // Round 11: fresh run, fresh results stats. The campaign-clear
+  // flag is persistent (it lives in the save) and is NOT reset.
+  state.ending = false;
+  state.purifySuppress = 0;
+  state.purifiedStages = 0;
+  state.playFrames = 0;
+  if (endingPanel) endingPanel.classList.add('hidden');
   spawnWave();
   updateHud();
 }
@@ -1537,7 +1699,17 @@ function spawnWave() {
         { kind: 'core', dx: 58, dy: 38, hp: partHp, maxHp: partHp, alive: true, flash: 0, fireCooldown: 190, phase: 0 },
       ];
     }
-    playScene(bossSceneLines(formDef.name), null);
+    if (form === 'noiseCore') {
+      // Round 11 final boss: phase state (1: avatar patterns,
+      // 2: + summons & teleports, 3: compression) is derived from
+      // the HP fraction in updateNoiseCoreBoss; phase starts at 1.
+      state.boss.phase = 1;
+      state.boss.scoreBonus = 100000;
+    }
+    playScene(
+      form === 'noiseCore' ? SCENES.finalBossIntro : bossSceneLines(formDef.name, form, state.stage),
+      null,
+    );
     return;
   }
   // Round 10: the stage banner names the sector's gimmick(s), so the
@@ -1767,6 +1939,14 @@ function purificationTier(p = state.purification) {
   return Math.min(4, Math.floor(p / 20));
 }
 
+// Round 11: what the world LOOKS like is the real meter minus
+// NOISE本体's compression suppression. Rendering always goes
+// through this; gameplay (HUD, toasts, bonuses) uses the real
+// state.purification.
+function renderPurification() {
+  return clamp(state.purification - (state.purifySuppress || 0), 0, 100);
+}
+
 function addPurification(amount) {
   if (amount <= 0 || state.purification >= 100) return;
   // Round 9: the purification-boost upgrade scales every gain
@@ -1795,6 +1975,8 @@ function addPurification(amount) {
 function celebratePurified() {
   if (state.purifiedCelebrated) return;
   state.purifiedCelebrated = true;
+  // Round 11: results-screen stat — sectors brought to 100% this run.
+  state.purifiedStages += 1;
   state.score += PURIFY_BONUS_SCORE;
   state.purifiedBanner = { life: PURIFIED_BANNER_FRAMES };
   showCommsToast(AOI_PURIFIED_LINE, 'aoi');
@@ -1814,6 +1996,8 @@ function resetPurificationForStage() {
   state.purifyToastMask = 0;
   state.purifiedCelebrated = false;
   state.grazeChain = 0;
+  // Round 11: a new sector is never born compressed.
+  state.purifySuppress = 0;
 }
 
 // ---------- Round 8: graze ----------
@@ -2010,6 +2194,7 @@ function bossAboutToFireMajor(boss) {
   if (boss.form === 'mother') return true;
   if (boss.form === 'guardian') return boss.attackPhase === 2; // radial
   if (boss.form === 'avatar') return boss.attackPhase !== 1; // radials
+  if (boss.form === 'noiseCore') return boss.phase >= 3 || boss.attackPhase % 3 !== 1; // radials
   if (boss.form === 'cruiser') {
     const phase = boss.attackPhase % 6;
     return phase === 2 || phase === 4 || phase === 5; // volleys / launch
@@ -2426,9 +2611,16 @@ const BOSS_FORMS = {
   cruiser: { name: 'ツインクルーザー', sprite: 'bossCruiser', scale: 3, hpMul: 1.15, homeY: 120, podDx: 40, podDy: 10 },
   avatar: { name: 'NOISEアバター', sprite: 'bossAvatar', scale: 3, hpMul: 0.9, homeY: 120 },
   mother: { name: 'マザーコア', sprite: 'motherHull', scale: 7, hpMul: 1, homeY: 86 },
+  // Round 11 final boss: NOISE本体. ~1.4x a normal boss of its
+  // stage — the fight's length comes from its three phases, not
+  // from a giant HP pool.
+  noiseCore: { name: 'NOISE本体', sprite: 'noiseCore', scale: 4, hpMul: 1.4, homeY: 120 },
 };
 
 function bossFormForStage(stage) {
+  // Round 11: stage 12 is the finale (it would otherwise be a
+  // mother-core stage — the core itself outranks its fortress).
+  if (stage === CAMPAIGN_FINAL_STAGE) return 'noiseCore';
   if (stage % 4 === 0) return 'mother';
   const idx = (stage - Math.floor(stage / 4) - 1) % 3;
   return ['guardian', 'cruiser', 'avatar'][idx];
@@ -2444,6 +2636,9 @@ function bossPatternInterval(boss) {
   if (boss.form === 'cruiser') return 12;
   if (boss.form === 'avatar') return Math.max(14, 24 - state.stage);
   if (boss.form === 'mother') return boss.centerOpen ? 80 : 130;
+  // Round 11: the final boss fires on the avatar's cadence until
+  // the compression phase, where everything tightens.
+  if (boss.form === 'noiseCore') return boss.phase >= 3 ? 12 : 15;
   return Math.max(12, 26 - state.stage);
 }
 
@@ -2613,6 +2808,7 @@ function spawnBossPattern() {
   if (boss.form === 'cruiser') { spawnCruiserPattern(boss); return; }
   if (boss.form === 'avatar') { spawnAvatarPattern(boss); return; }
   if (boss.form === 'mother') { spawnMotherPattern(boss); return; }
+  if (boss.form === 'noiseCore') { spawnNoiseCorePattern(boss); return; }
   // Guardian (form 1): fan / aimed / radial with claw shots.
   const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
   const hands = bossHandPositions();
@@ -2718,6 +2914,131 @@ function spawnAvatarPattern(boss) {
   playSfx('enemyShot');
 }
 
+// ---------- Round 11: NOISE本体 (final boss) ----------
+// Phase 1 fights like the avatar (radial / fan / fake-out burst).
+// Phase 2 adds drone summons and faster glitch teleports. Phase 3
+// is the compression: patterns densify while NOISE pushes the
+// rendered world back down the purification tiers — it experiences
+// purification as destruction, and this is it fighting back. The
+// suppression is render-only (state.purifySuppress); the player's
+// real purification meter is never taken away.
+const NOISE_COMPRESSION_MAX = 55;
+const NOISE_COMPRESSION_RATE = 0.22;
+
+function noiseCorePhase(boss) {
+  const frac = boss.hp / boss.maxHp;
+  if (frac > 2 / 3) return 1;
+  if (frac > 1 / 3) return 2;
+  return 3;
+}
+
+function fireNoiseRadial(boss, count, speed) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  boss.burstCounter = (boss.burstCounter || 0) + 0.7;
+  for (let i = 0; i < count; i += 1) {
+    const a = boss.burstCounter + (Math.PI * 2 * i) / count;
+    state.enemyBullets.push({ x: boss.x, y: boss.y + 26, vx: Math.cos(a) * speed * speedMul, vy: (Math.sin(a) * speed + 0.7) * speedMul });
+  }
+}
+
+function fireNoiseFan(boss, half, step, speed) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  for (let i = -half; i <= half; i += 1) {
+    state.enemyBullets.push({ x: boss.x, y: boss.y + 30, vx: i * step * speedMul, vy: (speed + Math.abs(i) * 0.1) * speedMul });
+  }
+}
+
+function fireNoiseAimed(boss, spread) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  const ang = Math.atan2(state.player.y - boss.y, state.player.x - boss.x);
+  for (let i = -1; i <= 1; i += 1) {
+    state.enemyBullets.push({ x: boss.x, y: boss.y + 20, vx: Math.cos(ang + i * spread) * 3.2 * speedMul, vy: Math.sin(ang + i * spread) * 3.2 * speedMul });
+  }
+}
+
+function spawnNoiseCorePattern(boss) {
+  const phase = boss.phase || 1;
+  if (phase >= 3) {
+    // Compression: dense rotating radials alternate with a wide
+    // fan plus an aimed shot — no safe rhythm to settle into.
+    if (boss.attackPhase % 2 === 0) fireNoiseRadial(boss, 16, 2.7);
+    else { fireNoiseFan(boss, 5, 0.6, 3.2); fireNoiseAimed(boss, 0.18); }
+  } else if (boss.attackPhase % 3 === 0) {
+    fireAvatarRadial(boss);
+  } else if (boss.attackPhase % 3 === 1) {
+    fireNoiseFan(boss, 4, 0.62, 3.3);
+    if (phase === 2) fireNoiseAimed(boss, 0.16);
+  } else {
+    fireAvatarRadial(boss);
+    boss.pendingBurst = 12;
+  }
+  boss.attackPhase += 1;
+  playSfx('enemyShot');
+}
+
+function onNoisePhaseChange(boss, phase) {
+  spawnParticles(boss.x, boss.y, { count: 22, colors: ['#cf68ff', '#ff3860', '#ffffff'], speed: 3, size: 2.4, gravity: 0 });
+  state.shake = Math.max(state.shake, 10);
+  playSfx('bossExplosion');
+  if (phase === 2) {
+    addPopup(boss.x, boss.y - 60, 'SIGNAL SURGE', '#cf68ff');
+    showCommsToast('……私ノ、子ドモ、タチ……', 'noise');
+  } else if (phase === 3) {
+    addPopup(boss.x, boss.y - 60, 'COMPRESSION!!', '#ff3860');
+    showCommsToast('……粗ク、スル。……全部、粗ク、シテ、アゲル', 'noise');
+  }
+}
+
+function updateNoiseCoreBoss(boss) {
+  // Phase is a pure function of the HP fraction; the transition
+  // effects fire once, when the fraction crosses a threshold.
+  const ph = noiseCorePhase(boss);
+  if (ph !== boss.phase) {
+    boss.phase = ph;
+    onNoisePhaseChange(boss, ph);
+  }
+  boss.bobPhase = (boss.bobPhase || 0) + 0.05;
+  boss.y = (boss.homeY || 120) + Math.sin(boss.bobPhase) * 6;
+  // Glitch teleports, faster as the fight deepens.
+  boss.blinkTimer -= 1;
+  if (boss.blinkTimer <= 0) {
+    spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#ff3860', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    boss.x = clamp(boss.x + dir * (60 + Math.random() * 40), 110, canvas.width - 110);
+    spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#ff3860', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
+    const base = boss.phase >= 3 ? 80 : boss.phase === 2 ? 105 : 140;
+    boss.blinkTimer = base + Math.floor(Math.random() * 40);
+  }
+  if (boss.pendingBurst > 0) {
+    boss.pendingBurst -= 1;
+    if (boss.pendingBurst === 0) fireAvatarRadial(boss);
+  }
+  // Phase 2: the core calls its hijacked children.
+  if (boss.phase === 2) {
+    boss.summonCooldown -= 1;
+    if (boss.summonCooldown <= 0) {
+      if (state.enemies.length < 6) {
+        spawnEnemy('scout', boss.x - 70, boss.y + 44);
+        spawnEnemy('zig', boss.x + 70, boss.y + 44);
+      }
+      boss.summonCooldown = 210;
+    }
+  }
+  // Phase 3: compression builds while NOISE lives.
+  if (boss.phase >= 3) {
+    state.purifySuppress = Math.min(NOISE_COMPRESSION_MAX, state.purifySuppress + NOISE_COMPRESSION_RATE);
+    if (state.time % 9 === 0) {
+      spawnParticles(boss.x + (Math.random() - 0.5) * 170, boss.y + (Math.random() - 0.5) * 70, { count: 2, colors: ['#ff3860', '#cf68ff'], speed: 1.2, size: 2, gravity: 0 });
+    }
+  }
+  tickBossWarning(boss);
+  boss.fireCooldown -= 1;
+  if (boss.fireCooldown <= 0) {
+    spawnBossPattern();
+    boss.fireCooldown = bossPatternInterval(boss);
+  }
+}
+
 // Mother core (secret boss): while parts remain, the body only
 // occasionally fans; once the center is exposed it alternates dense
 // fans and radials. Part weapons live in updateMotherBoss.
@@ -2786,6 +3107,10 @@ function updateDiver(enemy) {
 
 function updateEntities() {
   state.time += 1;
+  // Round 11: run clock for the campaign results screen. Lives
+  // inside updateEntities, so it counts active play only (scenes,
+  // pauses and the upgrade choice are already frozen out).
+  state.playFrames += 1;
   // Round 9: Mira's support charge refills during active play only
   // (this function is the active-play tick; scenes and the upgrade
   // choice freeze it along with everything else).
@@ -2945,6 +3270,8 @@ function updateEntities() {
       if (boss.entering % 18 === 0) spawnParticles(boss.x, boss.y + 50, { count: 4, colors: ['#ff4f6d', '#ffe96d'], speed: 2, size: 2, gravity: 0.03 });
     } else if (boss.form === 'mother') {
       updateMotherBoss(boss);
+    } else if (boss.form === 'noiseCore') {
+      updateNoiseCoreBoss(boss);
     } else {
       // Movement per form. Guardian / cruiser: hover bob + slow sine
       // strafe inside the canvas margins. Avatar: hovers in place and
@@ -3034,6 +3361,56 @@ function advanceAfterWaveClear() {
   // transition scene plays; the new sector's meter starts when the
   // scene ends and play resumes.
   playScene(stageTransitionLines(clearedStage, state.stage), () => resetPurificationForStage());
+}
+
+// ---------- Round 11: campaign ending ----------
+// NOISE本体 is down and the run is over. The clear is recorded at
+// once: state.stage moves past the finale, so the save points at
+// stage 13 and Continue drops the player into the endless sectors
+// with their final score. The world stays at full resolution
+// behind the scenes (purification was completed by the boss kill
+// and is never reset), and the ending plays in two scene beats —
+// NOISE's last words, then the restored world — before the
+// results panel. UX summary: New Game always starts the campaign
+// at stage 1; Continue resumes the saved stage (campaign at <= 12,
+// endless at 13+); the title's endless button (unlocked by the
+// clear) starts a fresh run at stage 13.
+function startCampaignEnding() {
+  state.campaignCleared = true;
+  state.ending = true;
+  state.stage = CAMPAIGN_FINAL_STAGE + 1;
+  saveProgress();
+  stopBgm();
+  // The battlefield goes quiet behind the ending scenes.
+  state.enemies = [];
+  state.enemyBullets = [];
+  pendingEnemySpawns.length = 0;
+  playScene(SCENES.ending, () => {
+    playScene(SCENES.endingRestored, () => showEndingResults());
+  });
+}
+
+function formatPlayTime(frames) {
+  const totalSec = Math.floor(frames / 60);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function showEndingResults() {
+  if (endingStatsEl) {
+    const rows = [
+      ['FINAL SCORE', String(state.score).padStart(6, '0')],
+      ['GRAZE', `${state.grazeCount}`],
+      ['浄化セクター', `${state.purifiedStages} / ${CAMPAIGN_FINAL_STAGE}`],
+      ['プレイ時間', formatPlayTime(state.playFrames)],
+    ];
+    endingStatsEl.innerHTML = rows
+      .map(([k, v]) => `<div class="ending-stat"><span>${k}</span><strong>${v}</strong></div>`)
+      .join('');
+  }
+  if (endingPanel) endingPanel.classList.remove('hidden');
+  playSfx('powerup');
 }
 
 function resolveCollisions() {
@@ -3149,7 +3526,8 @@ function resolveCollisions() {
     if (collide(playerBox, bossBox)) playerHit();
 
     if (state.boss.hp <= 0) {
-      if (state.boss.form === 'mother') {
+      const defeatedForm = state.boss.form;
+      if (defeatedForm === 'mother') {
         // Secret boss down: explosions walk the whole hull and a
         // large score bonus lands before the stage-clear flow.
         for (const [dx, dy] of [[-130, 10], [-64, -14], [0, 16], [64, -14], [130, 10], [0, -30]]) {
@@ -3158,6 +3536,16 @@ function resolveCollisions() {
         const bonus = state.boss.scoreBonus || 0;
         state.score += bonus;
         addPopup(state.boss.x, state.boss.y - 44, `+${bonus}`, '#ffd700');
+      }
+      if (defeatedForm === 'noiseCore') {
+        // Round 11: the core comes apart in a ring of bursts, and
+        // the finale bonus lands before the ending takes over.
+        for (const [dx, dy] of [[-70, 0], [70, 0], [0, -40], [0, 40], [-44, -30], [44, 30]]) {
+          spawnExplosion(state.boss.x + dx, state.boss.y + dy, true);
+        }
+        const bonus = state.boss.scoreBonus || 0;
+        state.score += bonus;
+        addPopup(state.boss.x, state.boss.y - 56, `+${bonus}`, '#ffd700');
       }
       spawnExplosion(state.boss.x, state.boss.y, true);
       spawnExplosion(state.boss.x - 40, state.boss.y + 10, true);
@@ -3170,8 +3558,14 @@ function resolveCollisions() {
       // completes the sector's purification before the stage rolls.
       triggerHitStop(6);
       triggerSlowMo(0.3, 18);
+      // Round 11: with NOISE gone the compression lifts at once —
+      // the ending plays over a fully restored world.
+      state.purifySuppress = 0;
       completePurification();
-      advanceAfterWaveClear();
+      // Round 11: the final boss does not advance to stage 13 —
+      // it ends the campaign.
+      if (defeatedForm === 'noiseCore') startCampaignEnding();
+      else advanceAfterWaveClear();
     }
   } else if (state.enemies.length === 0) {
     advanceAfterWaveClear();
@@ -3199,7 +3593,7 @@ function drawStarLayers(alphaMul = 1) {
   // Round 8: a corrupted sector has fewer, dimmer stars; they come
   // back as purification rises. Stars past the fraction still scroll
   // (positions update) so the field is evenly spread when they fade in.
-  const tier = state.started ? purificationTier() : 4;
+  const tier = state.started ? purificationTier(renderPurification()) : 4;
   const frac = PURIFY_STAR_FRAC[tier];
   const puriAlpha = PURIFY_STAR_ALPHA[tier];
   state.starLayers.forEach((layer, li) => {
@@ -3426,7 +3820,7 @@ function drawPurificationGlitch(tier) {
 }
 
 function drawPurifiedBackground() {
-  const tier = purificationTier();
+  const tier = purificationTier(renderPurification());
   drawBackground();
   drawFleet();
   drawDebris();
@@ -3676,6 +4070,47 @@ function drawAvatarBoss(boss) {
   drawBossNameLabel(boss, -42);
 }
 
+// Round 11: NOISE本体 — the avatar's glitch language pushed
+// further: near-constant smear ghosts, a bigger fractured core
+// glow, and in the compression phase a red static aura that
+// thickens as the world is pushed back down.
+function drawNoiseCoreBoss(boss) {
+  const spr = sprites.noiseCore;
+  const scale = BOSS_FORMS.noiseCore.scale;
+  if (state.time % 41 < 6) {
+    drawFlashSprite(spr, boss.x - 7, boss.y, scale);
+    drawFlashSprite(spr, boss.x + 7, boss.y, scale);
+  }
+  spriteCenterDraw(spr, boss.x, boss.y, scale);
+  if (boss.flash > 0) drawFlashSprite(spr, boss.x, boss.y, scale);
+  // The eye: a white-hot heart inside the red core.
+  const coreR = 10 + Math.sin((boss.corePulse || 0) * 1.6) * 3;
+  ctx.save(); ctx.shadowColor = '#ff3860'; ctx.shadowBlur = 18;
+  const cg = ctx.createRadialGradient(boss.x, boss.y + 4, 0, boss.x, boss.y + 4, coreR * 2);
+  cg.addColorStop(0, 'rgba(255,255,255,0.95)'); cg.addColorStop(0.35, 'rgba(255,56,96,0.85)'); cg.addColorStop(1, 'rgba(255,56,96,0)');
+  ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(boss.x, boss.y + 4, coreR * 2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  if ((boss.phase || 1) >= 3) {
+    // Compression aura: jagged red static crawling off the shell.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,56,96,0.5)';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = '#ff3860'; ctx.shadowBlur = 12;
+    ctx.beginPath();
+    const auraR = 78 + Math.sin(state.time * 0.3) * 4;
+    for (let i = 0; i <= 14; i += 1) {
+      const a = (i / 14) * Math.PI * 2;
+      const rr = auraR + ((i * 37 + Math.floor(state.time / 3) * 13) % 17) - 8;
+      const px = boss.x + Math.cos(a) * rr;
+      const py = boss.y + Math.sin(a) * rr * 0.62;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  drawBossNameLabel(boss, -52);
+}
+
 function drawMotherBoss(boss) {
   spriteCenterDraw(sprites.motherHull, boss.x, boss.y, BOSS_FORMS.mother.scale);
   if (boss.flash > 0) drawFlashSprite(sprites.motherHull, boss.x, boss.y, BOSS_FORMS.mother.scale);
@@ -3792,6 +4227,7 @@ function drawEntities() {
     if (boss.form === 'mother') drawMotherBoss(boss);
     else if (boss.form === 'cruiser') drawCruiserBoss(boss);
     else if (boss.form === 'avatar') drawAvatarBoss(boss);
+    else if (boss.form === 'noiseCore') drawNoiseCoreBoss(boss);
     else {
       drawBossArms();
       spriteCenterDraw(sprites.boss, boss.x, boss.y, BOSS_SCALE);
@@ -4129,7 +4565,7 @@ function frame() {
   }
 
   drawPurifiedBackground();
-  if (state.started && state.running && !state.paused && !state.cutscene && !state.upgradeChoosing) {
+  if (state.started && state.running && !state.paused && !state.cutscene && !state.upgradeChoosing && !state.ending) {
     state.timeAcc += timeScale;
     if (state.timeAcc >= 1) {
       state.timeAcc -= 1;
@@ -4408,6 +4844,21 @@ function startFromSave() {
   playScene(briefingLines(state.stage), null);
 }
 
+// Round 11: the endless entry (title button, unlocked by a
+// campaign clear). A fresh run dropped straight into the deep
+// sectors — stage 13+, rotating gimmicks and bosses, score from 0.
+function startFromEndless() {
+  applySettingsFromUI();
+  ensureAudio();
+  state.started = true;
+  setInGame(true);
+  menuPanel.classList.add('hidden');
+  updateControlModeUI();
+  syncBgmPlayback();
+  resetGame(CAMPAIGN_FINAL_STAGE + 1, 0, 3);
+  playScene(briefingLines(state.stage), null);
+}
+
 function restartFromGameOver() {
   if (!state.started || state.running) return;
   setInGame(true);
@@ -4455,6 +4906,11 @@ function backToTitle() {
   state.timeAcc = 0;
   state.purifiedBanner = null;
   state.purifySweep = 0;
+  // Round 11: leaving mid-ending closes the results panel and
+  // lifts any compression remnant.
+  state.ending = false;
+  state.purifySuppress = 0;
+  if (endingPanel) endingPanel.classList.add('hidden');
   state.keys.clear();
   resetStick();
   menuPanel.classList.remove('hidden');
@@ -4466,6 +4922,14 @@ function backToTitle() {
 startButton.addEventListener('click', startFromNewGame);
 continueButton.addEventListener('click', startFromSave);
 backToTitleButton.addEventListener('click', backToTitle);
+if (endlessButton) endlessButton.addEventListener('click', startFromEndless);
+if (endingTitleButton) {
+  endingTitleButton.addEventListener('click', () => {
+    if (endingPanel) endingPanel.classList.add('hidden');
+    state.ending = false;
+    backToTitle();
+  });
+}
 cutsceneEl.addEventListener('click', () => advanceScene());
 csSkip.addEventListener('click', (e) => { e.stopPropagation(); endScene(); });
 shipCards.forEach((card) => {
@@ -4563,6 +5027,8 @@ const save = loadProgress();
 if (save) {
   stageEl.textContent = `STAGE: ${save.stage}`;
   scoreEl.textContent = `SCORE: ${String(save.score).padStart(6, '0')}`;
+  // Round 11: restore the persistent campaign-clear unlock.
+  if (save.campaignCleared) state.campaignCleared = true;
 }
 
 updateContinueButton();

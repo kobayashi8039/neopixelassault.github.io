@@ -693,6 +693,43 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 }
 .upgrade-hint { margin: 10px 0 2px; font-size: 0.72rem; color: var(--text-dim); letter-spacing: 0.08em; }
 
+/* Round 11: campaign-clear results — same glass language as the
+   upgrade panel, gold for the finale. */
+.ending-panel {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 9;
+  padding: 20px 18px 14px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 233, 109, 0.45);
+  background: rgba(8, 13, 30, 0.93);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  backdrop-filter: blur(10px) saturate(1.3);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 32px rgba(255, 233, 109, 0.18);
+  text-align: center;
+}
+.ending-panel.hidden { display: none; }
+.ending-title { margin: 0 0 4px; font-weight: 800; letter-spacing: 0.22em; font-size: 1.35rem; color: #ffe96d; }
+.ending-sub { margin: 0 0 14px; font-size: 0.85rem; line-height: 1.5; color: var(--accent); }
+.ending-stats { display: grid; gap: 6px; margin: 0 auto 16px; max-width: 320px; }
+.ending-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  background: rgba(125, 211, 252, 0.06);
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  letter-spacing: 0.08em;
+}
+.ending-stat strong { color: #fff; font-size: 1rem; letter-spacing: 0.06em; }
+.ending-hint { margin: 10px 0 2px; font-size: 0.72rem; color: var(--text-dim); letter-spacing: 0.08em; }
+
 @media (max-width: 760px) {
   .upgrade-cards { gap: 7px; }
   .upgrade-card { padding: 10px 5px 8px; }
