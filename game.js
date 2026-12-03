@@ -49,6 +49,10 @@ const csSkip = document.getElementById('csSkip');
 const commsToast = document.getElementById('commsToast');
 const commsToastPortrait = document.getElementById('commsToastPortrait');
 const commsToastText = document.getElementById('commsToastText');
+const miraSupportEl = document.getElementById('miraSupport');
+const upgradePanel = document.getElementById('upgradePanel');
+const upgradeMiraEl = document.getElementById('upgradeMira');
+const upgradeCardsEl = document.getElementById('upgradeCards');
 const castAoi = document.getElementById('castAoi');
 const castMira = document.getElementById('castMira');
 const castGreeting = document.getElementById('castGreeting');
@@ -97,6 +101,159 @@ const PURIFIED_BANNER_FRAMES = 170;
 // hitbox (without touching it) counts as a graze.
 const GRAZE_RANGE = 24;
 const GRAZE_CHAIN_CAP = 8;
+
+// ---------- Round 9: wave-between upgrades + Mira support ----------
+// The plan's second pillar: give the player decisions, and put Mira
+// inside the gameplay instead of only in cutscenes. Upgrades are a
+// per-run build: chosen after each non-boss wave, kept until the run
+// ends (game over / back to title / new game all funnel through
+// resetGame, which zeroes them). Continue restores stage + score
+// only — upgrades reset there too, by the same resetGame path; that
+// is the documented, consistent choice.
+// Stat composition rule: upgrade effects are computed from the ship's
+// base stats at the point of use, and OVERDRIVE multiplies on top, so
+// the two systems never fight (power: (base + 0.5/lv) x OD; cooldown:
+// base x 0.88^lv x OD; speed: base x (1 + 0.08/lv) x OD).
+const UPGRADE_DEFS = [
+  { id: 'rapid', name: '連射アップ', max: 4, desc: '連射間隔 ×0.88', glyph: [
+    '....9......',
+    '...99......',
+    '..99.......',
+    '.999999....',
+    '...99......',
+    '..99.......',
+    '.99........',
+    '99.........',
+  ] },
+  { id: 'power', name: '火力アップ', max: 4, desc: '弾の威力 +0.5', glyph: [
+    '....9......',
+    '...999.....',
+    '...999.....',
+    '...eee.....',
+    '...eee.....',
+    '...eee.....',
+    '...e7e.....',
+    '....7......',
+  ] },
+  { id: 'spread', name: '拡散ショット', max: 2, desc: '斜め弾を追加（段階式）', glyph: [
+    'k....k....k',
+    '.k...k...k.',
+    '..k..k..k..',
+    '...k.k.k...',
+    '....kkk....',
+    '.....k.....',
+    '.....k.....',
+  ] },
+  { id: 'speed', name: '機動力アップ', max: 3, desc: '移動速度 +8%', glyph: [
+    '...........',
+    '.tttt......',
+    '.....tttt..',
+    '.tttttttt..',
+    '.....tttt..',
+    '.tttt......',
+    '...........',
+  ] },
+  // The game's shield is a timed barrier (shield pickup / Mira save),
+  // not a charge pool, so "capacity" is its duration: +90 frames per
+  // level on pickups, +30 on Mira's save shield.
+  { id: 'shield', name: 'シールド強化', max: 3, desc: 'シールド持続時間アップ', glyph: [
+    '..kkkkkkk..',
+    '.k3333333k.',
+    'k333333333k',
+    'k333333333k',
+    '.k3333333k.',
+    '..k33333k...',
+    '...k333k...',
+    '....kkk....',
+    '.....k.....',
+  ] },
+  { id: 'bomb', name: 'ボム増設', max: 2, desc: 'ボム+1＆所持上限アップ', glyph: [
+    '......99...',
+    '.......9...',
+    '......9....',
+    '....jjj....',
+    '..jjjjjjj..',
+    '.jjijjjjjj.',
+    '.jjjjjjjjj.',
+    '.jjjjjjjjj.',
+    '..jjjjjjj..',
+    '....jjj....',
+  ] },
+  { id: 'graze', name: 'グレイズ拡大', max: 2, desc: 'グレイズ判定 +8px', glyph: [
+    '...aaaaa...',
+    '..a.....a..',
+    '.a.......a.',
+    'a....f....a',
+    'a...fff...a',
+    'a....f....a',
+    '.a.......a.',
+    '..a.....a..',
+    '...aaaaa...',
+  ] },
+  { id: 'purify', name: '浄化ブースト', max: 1, desc: '浄化の上昇量 ×1.5', glyph: [
+    '.....6.....',
+    '.....6.....',
+    '..6..6..6..',
+    '...66666...',
+    '66666f66666',
+    '...66666...',
+    '..6..6..6..',
+    '.....6.....',
+    '.....6.....',
+  ] },
+];
+// One-shot offers used to fill the card row when fewer than three
+// real upgrades remain (deep in a run): always applicable in some
+// form, never capped.
+const UPGRADE_FALLBACKS = {
+  fbScore: { id: 'fbScore', name: 'スコアボーナス', desc: 'スコア +2000', glyph: [
+    '.....9.....',
+    '....999....',
+    '....999....',
+    '99999999999',
+    '.999999999.',
+    '..9999999..',
+    '..999.999..',
+    '.99.....99.',
+  ] },
+  fbRepair: { id: 'fbRepair', name: '緊急修理', desc: '残機 +1', glyph: [
+    '....666....',
+    '....666....',
+    '....666....',
+    '.666666666.',
+    '.666666666.',
+    '....666....',
+    '....666....',
+    '....666....',
+  ] },
+  fbBomb: { id: 'fbBomb', name: 'ボム補給', desc: 'ボム +1', glyph: null }, // reuses the bomb glyph
+};
+UPGRADE_FALLBACKS.fbBomb.glyph = UPGRADE_DEFS.find((d) => d.id === 'bomb').glyph;
+const UPGRADE_FALLBACK_SCORE = 2000;
+const UPGRADE_MIRA_LINES = [
+  'ウェーブクリア！ 拾った資材で機体を改修できるよ。どれにする？',
+  '強化の時間だよ、アオイ。好きなのを選んで',
+  '次のウェーブはもっと硬いよ。備え、忘れずにね',
+  'ふふ、選ぶ楽しみってやつだね。慎重にどうぞ',
+  'その調子！ ついでに機体も育てちゃおう',
+];
+// Mira support: her shield charge refills over ~45s of active play
+// and starts full on a fresh run. It is spent only on a hit that
+// would take the last life (see playerHit).
+const MIRA_CHARGE_MAX = 45 * 60;
+const MIRA_SAVE_INVINCIBLE = 240;
+const MIRA_SAVE_LINE = '今のは私が受けたよ！ ……次は、落とされちゃダメだよ';
+const MIRA_WARN_DIVE = '突撃型が溜めてる！ 動き続けて！';
+const MIRA_WARN_BOSS = '大きな攻撃が来るよ、構えて！';
+const MIRA_CHEERS = [
+  'すごい、今の近かった！ その調子！',
+  'グレイズ、上手くなってる！ ノイズを剥がしていこう',
+  'ひゃー、心臓に悪い……でも、格好いいよ',
+];
+// Support toasts (warnings / cheers) share one gate with every other
+// comms toast: nothing new is shown within this gap of the previous
+// toast, so Mira can never spam over the purification callouts.
+const MIRA_TOAST_GAP_MS = 4500;
 
 const sprites = {
   // ---- Player ships: fighter jets (nose, glass canopy, swept wings, twin nozzles) ----
@@ -605,6 +762,14 @@ const state = {
   slowScale: 1,
   slowTimer: 0,
   timeAcc: 0,
+  // Round 9 state. upgrades is the per-run build (levels by id);
+  // upgradeChoosing freezes the world while the card row is open.
+  // miraCharge ticks up during active play only (updateEntities).
+  upgrades: { rapid: 0, power: 0, spread: 0, speed: 0, shield: 0, bomb: 0, graze: 0, purify: 0 },
+  upgradeChoosing: false,
+  upgradeOffers: [],
+  miraCharge: MIRA_CHARGE_MAX,
+  miraCheerIdx: 0,
   powerSpawnTimer: 0,
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
@@ -828,7 +993,12 @@ function updateHud() {
   scoreEl.textContent = `SCORE: ${String(state.score).padStart(6, '0')}`;
   livesEl.textContent = `LIVES: ${state.settings.invincibleMode ? '∞' : state.lives}`;
   hitsEl.textContent = `HITS: ${state.hitsTaken}`;
-  bombMeter.innerHTML = Array.from({ length: 5 }, (_, i) => `<span class="bomb-dot ${i < state.bombs ? 'active' : ''}"></span>`).join('');
+  bombMeter.innerHTML = Array.from({ length: bombCap() }, (_, i) => `<span class="bomb-dot ${i < state.bombs ? 'active' : ''}"></span>`).join('');
+  if (miraSupportEl) {
+    const miraReady = state.miraCharge >= MIRA_CHARGE_MAX;
+    miraSupportEl.textContent = miraReady ? 'MIRA: READY' : `MIRA: ${Math.floor((state.miraCharge / MIRA_CHARGE_MAX) * 100)}%`;
+    miraSupportEl.classList.toggle('ready', miraReady);
+  }
   lifeMeter.innerHTML = Array.from({ length: 5 }, (_, i) => `<span class="life-dot ${i < state.lives ? 'active' : ''}"></span>`).join('');
   stageEl.textContent = `STAGE: ${state.stage}`;
   waveEl.textContent = `WAVE: ${state.waveInStage}/${WAVES_PER_STAGE}`;
@@ -1031,6 +1201,10 @@ function cancelScene() {
 // Generic one-line comms toast (portrait + name + text, auto-hide).
 // The rare-enemy toast and the round-8 purification callouts share it,
 // so Mira (and at 100%, Aoi) can speak without opening a cutscene.
+// Wall-clock of the last comms toast shown (any speaker). Round 9's
+// Mira support toasts gate on it so callouts can never pile up.
+let lastCommsToastAt = -100000;
+
 function showCommsToast(text, who = 'mira') {
   commsToastText.textContent = text;
   const nameEl = commsToast.querySelector('.comms-toast-name');
@@ -1038,6 +1212,7 @@ function showCommsToast(text, who = 'mira') {
   const src = portraitFor(who);
   if (src) commsToastPortrait.src = src;
   commsToast.classList.remove('hidden');
+  lastCommsToastAt = performance.now();
   if (rareToastTimer) clearTimeout(rareToastTimer);
   rareToastTimer = setTimeout(() => { commsToast.classList.add('hidden'); }, 3500);
 }
@@ -1098,6 +1273,19 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.slowScale = 1;
   state.slowTimer = 0;
   state.timeAcc = 0;
+  // Round 9: every run starts un-upgraded with Mira fully charged.
+  // This also settles the continue rule: resetGame is the single
+  // entry for new game / continue / game-over restart, so a continue
+  // keeps stage + score but the build starts over.
+  state.upgrades = { rapid: 0, power: 0, spread: 0, speed: 0, shield: 0, bomb: 0, graze: 0, purify: 0 };
+  state.upgradeChoosing = false;
+  state.upgradeOffers = [];
+  state.miraCharge = MIRA_CHARGE_MAX;
+  state.miraCheerIdx = 0;
+  if (upgradePanel) upgradePanel.classList.add('hidden');
+  // Re-derive the ship's effective stats from the (now zeroed)
+  // build so no upgrade — speed above all — leaks into the new run.
+  applyShipStats();
   pendingEnemySpawns.length = 0;
   state.powerSpawnTimer = 260;
   state.gameOverSceneShown = false;
@@ -1279,8 +1467,11 @@ function firePlayerBullets() {
   const ship = currentShip();
   // OVERDRIVE (golden core): damage x2 and fire cooldown halved,
   // applied as multipliers on top of the ship's own stats.
+  // Round 9 upgrades compose underneath OVERDRIVE: power is
+  // (ship base + 0.5 per power level), cooldown is ship base x
+  // 0.88^rapid — then OVERDRIVE's x2 / x0.5 multiply on top.
   const od = state.overdrive > 0;
-  const power = ship.bulletPower * (od ? 2 : 1);
+  const power = (ship.bulletPower + 0.5 * upgradeLv('power')) * (od ? 2 : 1);
   const noseY = state.player.y - state.player.height / 2;
   const bullets = [];
   let baseCooldown = ship.cooldown;
@@ -1295,7 +1486,19 @@ function firePlayerBullets() {
   } else {
     bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.5, power });
   }
-  state.player.cooldown = Math.max(1, Math.round(baseCooldown * (od ? 0.5 : 1)));
+  // Round 9 spread upgrade: angled side shots layered over whatever
+  // pattern the ship / weapon produced. Tier 1 adds a narrow pair,
+  // tier 2 a wider pair on top of that.
+  const spreadLv = upgradeLv('spread');
+  if (spreadLv >= 1) {
+    bullets.push({ x: state.player.x - 8, y: noseY - 1, vx: -0.45, vy: -9.2, power });
+    bullets.push({ x: state.player.x + 8, y: noseY - 1, vx: 0.45, vy: -9.2, power });
+  }
+  if (spreadLv >= 2) {
+    bullets.push({ x: state.player.x - 14, y: noseY + 2, vx: -0.95, vy: -8.8, power });
+    bullets.push({ x: state.player.x + 14, y: noseY + 2, vx: 0.95, vy: -8.8, power });
+  }
+  state.player.cooldown = Math.max(1, Math.round(baseCooldown * Math.pow(0.88, upgradeLv('rapid')) * (od ? 0.5 : 1)));
 
   state.bullets.push(...bullets);
   state.muzzle = 4;
@@ -1388,7 +1591,7 @@ function detonateBomb() {
 }
 
 function useBomb() {
-  if (!state.running || state.bombs <= 0 || state.cutscene || state.bombFx) return;
+  if (!state.running || state.bombs <= 0 || state.cutscene || state.upgradeChoosing || state.bombFx) return;
   state.bombs -= 1;
   // The presentation runs on a short timeline in updateEntities:
   // charge (0.15s) -> detonation flash -> 3 staggered shockwaves,
@@ -1431,6 +1634,10 @@ function purificationTier(p = state.purification) {
 
 function addPurification(amount) {
   if (amount <= 0 || state.purification >= 100) return;
+  // Round 9: the purification-boost upgrade scales every gain
+  // (kills, grazes, bomb kills) by 1.5. completePurification passes
+  // the remaining distance, so the clamp at 100 absorbs the excess.
+  if (upgradeLv('purify') > 0) amount *= 1.5;
   const before = state.purification;
   state.purification = Math.min(100, state.purification + amount);
   // Mira callouts at 25 / 50 / 75%, once each per stage.
@@ -1491,10 +1698,197 @@ function onGraze(bullet) {
     state.comboTimer = Math.min(200, state.comboTimer + 40);
   }
   spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#aef3ff', '#ffffff'], speed: 1.6, size: 1.2, gravity: 0 });
+  // Round 9: Mira cheers every 10th graze of the run — throttled by
+  // the shared toast gate, so it stays an occasional delight.
+  if (state.grazeCount % 10 === 0) {
+    miraSupportToast(MIRA_CHEERS[state.miraCheerIdx % MIRA_CHEERS.length]);
+    state.miraCheerIdx += 1;
+  }
   if (state.grazeChain % 5 === 0) addPopup(state.player.x, state.player.y - 42, `GRAZE x${state.grazeChain}`, '#aef3ff');
   if (state.time - state.lastGrazeSfx >= 6) {
     state.lastGrazeSfx = state.time;
     playSfx('graze');
+  }
+}
+
+// ---------- Round 9: upgrades ----------
+function upgradeLv(id) {
+  return state.upgrades[id] || 0;
+}
+
+function upgradeDefFor(id) {
+  return UPGRADE_DEFS.find((d) => d.id === id) || UPGRADE_FALLBACKS[id] || null;
+}
+
+// Bomb stock cap grows with the bomb upgrade; every clamp site and
+// the HUD dots go through here so the cap can never drift apart.
+function bombCap() {
+  return 5 + upgradeLv('bomb');
+}
+
+// Effective graze ring: base range + the graze upgrade's reach.
+function grazeRange() {
+  return GRAZE_RANGE + 8 * upgradeLv('graze');
+}
+
+function buildUpgradeOffers() {
+  const avail = UPGRADE_DEFS.filter((d) => upgradeLv(d.id) < d.max);
+  for (let i = avail.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [avail[i], avail[j]] = [avail[j], avail[i]];
+  }
+  const offers = avail.slice(0, 3).map((d) => ({ id: d.id }));
+  if (offers.length < 3) {
+    const fillers = [];
+    if (state.lives < 5) fillers.push('fbRepair');
+    if (state.bombs < bombCap()) fillers.push('fbBomb');
+    fillers.push('fbScore');
+    for (const id of fillers) {
+      if (offers.length >= 3) break;
+      if (!offers.some((o) => o.id === id)) offers.push({ id });
+    }
+    while (offers.length < 3) offers.push({ id: 'fbScore' });
+  }
+  return offers;
+}
+
+function drawUpgradeIcon(cv, glyph) {
+  const g = cv.getContext('2d');
+  if (!g || !glyph || !glyph.length) return;
+  const rows = glyph.length;
+  const cols = glyph[0].length;
+  const scale = Math.max(1, Math.floor(Math.min(cv.width / cols, cv.height / rows)));
+  const ox = Math.floor((cv.width - cols * scale) / 2);
+  const oy = Math.floor((cv.height - rows * scale) / 2);
+  g.clearRect(0, 0, cv.width, cv.height);
+  glyph.forEach((row, y) => {
+    [...row].forEach((ch, x) => {
+      const color = palette[ch];
+      if (!color) return;
+      g.fillStyle = color;
+      g.fillRect(ox + x * scale, oy + y * scale, scale, scale);
+    });
+  });
+}
+
+function openUpgradeChoice() {
+  state.upgradeOffers = buildUpgradeOffers();
+  state.upgradeChoosing = true;
+  if (upgradeMiraEl) {
+    const lineIdx = (state.stage * 7 + state.waveInStage * 3 + state.hitsTaken) % UPGRADE_MIRA_LINES.length;
+    upgradeMiraEl.textContent = UPGRADE_MIRA_LINES[lineIdx];
+  }
+  if (upgradeCardsEl) {
+    upgradeCardsEl.innerHTML = '';
+    state.upgradeOffers.forEach((offer, idx) => {
+      const def = upgradeDefFor(offer.id);
+      if (!def) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'upgrade-card';
+      const cv = document.createElement('canvas');
+      cv.width = 44;
+      cv.height = 44;
+      cv.className = 'up-icon';
+      cv.setAttribute('aria-hidden', 'true');
+      drawUpgradeIcon(cv, def.glyph);
+      btn.appendChild(cv);
+      const nameEl = document.createElement('span');
+      nameEl.className = 'up-name';
+      nameEl.textContent = def.name;
+      btn.appendChild(nameEl);
+      const lvEl = document.createElement('span');
+      lvEl.className = 'up-lv';
+      const lv = upgradeLv(offer.id);
+      lvEl.textContent = UPGRADE_DEFS.some((d) => d.id === offer.id) ? `Lv ${lv} → ${lv + 1}` : '単発';
+      btn.appendChild(lvEl);
+      const descEl = document.createElement('span');
+      descEl.className = 'up-desc';
+      descEl.textContent = def.desc;
+      btn.appendChild(descEl);
+      const keyEl = document.createElement('span');
+      keyEl.className = 'up-key';
+      keyEl.textContent = `${idx + 1}`;
+      btn.appendChild(keyEl);
+      btn.addEventListener('click', () => chooseUpgrade(idx));
+      upgradeCardsEl.appendChild(btn);
+    });
+  }
+  if (upgradePanel) upgradePanel.classList.remove('hidden');
+  playSfx('powerup');
+}
+
+function closeUpgradeChoice() {
+  state.upgradeChoosing = false;
+  state.upgradeOffers = [];
+  if (upgradePanel) upgradePanel.classList.add('hidden');
+}
+
+function applyUpgrade(id) {
+  if (id === 'fbScore') {
+    state.score += UPGRADE_FALLBACK_SCORE;
+  } else if (id === 'fbRepair') {
+    state.lives = Math.min(5, state.lives + 1);
+  } else if (id === 'fbBomb') {
+    state.bombs = Math.min(bombCap(), state.bombs + 1);
+  } else {
+    const def = upgradeDefFor(id);
+    if (!def) return;
+    state.upgrades[id] = Math.min(def.max, upgradeLv(id) + 1);
+    // The bomb upgrade pays out immediately as well as raising the cap.
+    if (id === 'bomb') state.bombs = Math.min(bombCap(), state.bombs + 1);
+    if (id === 'speed') applyShipStats();
+  }
+  playSfx('powerup');
+}
+
+function chooseUpgrade(idx) {
+  if (!state.upgradeChoosing) return;
+  const offer = state.upgradeOffers[idx];
+  if (!offer) return;
+  applyUpgrade(offer.id);
+  closeUpgradeChoice();
+  // The wave-clear rewards and the next wave land only after the
+  // pick, so the frozen field the player left is the one they return
+  // to (plus the new wave dropping in).
+  state.waveInStage += 1;
+  state.score += 350;
+  state.combo = 1;
+  spawnWave();
+  updateHud();
+}
+
+// ---------- Round 9: Mira support ----------
+// Warnings and cheers go through this gate: never during a cutscene
+// or the upgrade choice, and never within MIRA_TOAST_GAP_MS of the
+// previous comms toast (purification callouts included). Returns
+// whether the toast was actually shown.
+function miraSupportToast(text) {
+  if (state.cutscene || state.upgradeChoosing) return false;
+  if (performance.now() - lastCommsToastAt < MIRA_TOAST_GAP_MS) return false;
+  showCommsToast(text, 'mira');
+  return true;
+}
+
+// Is the boss's next pattern one of the heavy ones worth a warning?
+function bossAboutToFireMajor(boss) {
+  if (boss.form === 'mother') return true;
+  if (boss.form === 'guardian') return boss.attackPhase === 2; // radial
+  if (boss.form === 'avatar') return boss.attackPhase !== 1; // radials
+  if (boss.form === 'cruiser') {
+    const phase = boss.attackPhase % 6;
+    return phase === 2 || phase === 4 || phase === 5; // volleys / launch
+  }
+  return false;
+}
+
+// Called each frame before the boss's fire cooldown ticks: warn once
+// shortly before a major pattern. The shared toast gate keeps it to
+// roughly one callout per few seconds even in long boss fights.
+function tickBossWarning(boss) {
+  const lead = Math.min(24, Math.max(6, bossPatternInterval(boss) - 2));
+  if (boss.fireCooldown === lead && bossAboutToFireMajor(boss)) {
+    miraSupportToast(MIRA_WARN_BOSS);
   }
 }
 
@@ -1543,14 +1937,33 @@ function playerHit() {
   // the recovery dodge. Time effects are boss-defeat only now.)
   state.grazeChain = 0;
   state.hitsTaken += 1;
-  if (!state.settings.invincibleMode) state.lives -= 1;
-  state.player.invincible = 120;
+  // Round 9 Mira support: if this hit would take the last life and
+  // Mira's charge is full, she throws her own shield over the ship
+  // instead. The hit still lands — bullets clear, the ship resets,
+  // shield-invincibility runs (longer than a normal hit's) — but the
+  // life is kept and the charge is spent. Only a truly lethal hit
+  // (lives 1 -> 0) triggers it; ordinary hits cost a life as always.
+  let miraSaved = false;
+  if (!state.settings.invincibleMode) {
+    if (state.lives <= 1 && state.miraCharge >= MIRA_CHARGE_MAX) {
+      state.miraCharge = 0;
+      miraSaved = true;
+    } else {
+      state.lives -= 1;
+    }
+  }
+  state.player.invincible = miraSaved ? MIRA_SAVE_INVINCIBLE + 30 * upgradeLv('shield') : 120;
   state.player.x = canvas.width / 2;
   state.player.y = canvas.height - 90;
   state.enemyBullets = [];
   state.shake = Math.max(state.shake, 10);
   spawnExplosion(state.player.x, state.player.y, false);
   playSfx('hit');
+  if (miraSaved) {
+    addPopup(state.player.x, state.player.y - 56, 'MIRA SAVE!', '#6ee7ff');
+    showCommsToast(MIRA_SAVE_LINE, 'mira');
+    playSfx('powerup');
+  }
   if (!state.settings.invincibleMode && state.lives <= 0) {
     state.running = false; stopBgm(); saveProgress();
     if (!state.gameOverSceneShown) {
@@ -1562,8 +1975,9 @@ function playerHit() {
 
 function applyPowerup(kind) {
   if (kind === 'life') state.lives = Math.min(5, state.lives + 1);
-  else if (kind === 'bomb') state.bombs = Math.min(5, state.bombs + 1);
-  else if (kind === 'shield') state.player.invincible = Math.max(state.player.invincible, 180);
+  else if (kind === 'bomb') state.bombs = Math.min(bombCap(), state.bombs + 1);
+  // Round 9: the shield upgrade stretches the barrier's duration.
+  else if (kind === 'shield') state.player.invincible = Math.max(state.player.invincible, 180 + 90 * upgradeLv('shield'));
   else if (kind === 'core') {
     // Golden core: OVERDRIVE for 12s. Re-pickup refreshes the timer.
     // All boosts are computed from state.overdrive each frame, so
@@ -1720,6 +2134,7 @@ function updateMotherBoss(boss) {
     }
     playSfx('enemyShot');
   }
+  tickBossWarning(boss);
   boss.fireCooldown -= 1;
   if (boss.fireCooldown <= 0) {
     spawnBossPattern();
@@ -1960,11 +2375,18 @@ function updateDiver(enemy) {
   if (enemy.modeTimer <= 0 && enemy.y > 90) {
     enemy.mode = 'telegraph';
     enemy.modeTimer = 30;
+    // Round 9: Mira calls out the dive telegraph (throttled by the
+    // shared toast gate — with several divers this stays occasional).
+    miraSupportToast(MIRA_WARN_DIVE);
   }
 }
 
 function updateEntities() {
   state.time += 1;
+  // Round 9: Mira's support charge refills during active play only
+  // (this function is the active-play tick; scenes and the upgrade
+  // choice freeze it along with everything else).
+  if (state.miraCharge < MIRA_CHARGE_MAX) state.miraCharge += 1;
   // Drain queued side-effect spawns (splitter minis) before anything
   // iterates the enemies array.
   while (pendingEnemySpawns.length > 0) {
@@ -2142,6 +2564,7 @@ function updateEntities() {
       }
       if (boss.form === 'guardian') boss.armPose = bossArmPose(boss);
 
+      tickBossWarning(boss);
       boss.fireCooldown -= 1;
       if (boss.fireCooldown <= 0) {
         spawnBossPattern();
@@ -2173,6 +2596,14 @@ function updateEntities() {
 
 function advanceAfterWaveClear() {
   if (state.waveInStage < WAVES_PER_STAGE) {
+    // Round 9: between waves the run pauses for an upgrade choice;
+    // the wave counter, clear bonus and next spawn all land in
+    // chooseUpgrade once the player picks. If the run just ended
+    // (same-frame death), keep the old immediate advance.
+    if (state.running && !state.cutscene) {
+      openUpgradeChoice();
+      return;
+    }
     state.waveInStage += 1;
     state.score += 350;
     state.combo = 1;
@@ -2184,7 +2615,7 @@ function advanceAfterWaveClear() {
   state.stage += 1;
   state.waveInStage = 1;
   state.score += 3000;
-  state.bombs = Math.min(5, state.bombs + 1);
+  state.bombs = Math.min(bombCap(), state.bombs + 1);
   saveProgress();
   spawnWave();
   // Round 8: the cleared sector stays at 100% on the HUD while the
@@ -2243,12 +2674,14 @@ function resolveCollisions() {
       continue;
     }
     // Round 8 graze: the bullet missed the hitbox but passed within
-    // GRAZE_RANGE of its edge. Distance is measured from the bullet
-    // centre to the hitbox rectangle, so the ring hugs the ship.
+    // GRAZE_RANGE of its edge (widened by the round-9 graze
+    // upgrade). Distance is measured from the bullet centre to the
+    // hitbox rectangle, so the ring hugs the ship.
     if (!bullet.grazed && state.player.invincible <= 0) {
+      const gr = grazeRange();
       const gdx = Math.max(Math.abs(bullet.x - playerBox.x) - playerBox.w / 2, 0);
       const gdy = Math.max(Math.abs(bullet.y - playerBox.y) - playerBox.h / 2, 0);
-      if ((gdx > 0 || gdy > 0) && gdx * gdx + gdy * gdy <= GRAZE_RANGE * GRAZE_RANGE) {
+      if ((gdx > 0 || gdy > 0) && gdx * gdx + gdy * gdy <= gr * gr) {
         bullet.grazed = true;
         onGraze(bullet);
       }
@@ -3183,6 +3616,7 @@ function updateDebugPanel() {
     `BOSS: ${state.boss ? `${Math.max(0, state.boss.hp)}/${state.boss.maxHp}` : 'NONE'}`,
     `STAGE/WAVE: ${state.stage}/${state.waveInStage}`,
     `PURIFY: ${Math.floor(state.purification)}% (TIER ${purificationTier()})  GRAZE: ${state.grazeCount} (CHAIN ${state.grazeChain})`,
+    `MIRA: ${Math.floor((state.miraCharge / MIRA_CHARGE_MAX) * 100)}%  UPG: ${UPGRADE_DEFS.map((d) => `${d.id}:${upgradeLv(d.id)}`).join(' ')}`,
     `CONTROL: ${state.touch.enabled ? 'MOBILE' : 'PC'}`,
     `HITS: ${state.hitsTaken}  INV: ${state.settings.invincibleMode ? 'ON' : 'OFF'}`,
   ].join('\n');
@@ -3229,7 +3663,7 @@ function frame() {
   }
 
   drawPurifiedBackground();
-  if (state.started && state.running && !state.paused && !state.cutscene) {
+  if (state.started && state.running && !state.paused && !state.cutscene && !state.upgradeChoosing) {
     state.timeAcc += timeScale;
     if (state.timeAcc >= 1) {
       state.timeAcc -= 1;
@@ -3249,7 +3683,8 @@ function frame() {
 function applyShipStats() {
   const ship = currentShip();
   const sprite = playerSpriteMap[state.settings.playerSkin] || sprites.playerFalcon;
-  state.player.speed = ship.speed;
+  // Round 9: the speed upgrade scales the ship's base thrust.
+  state.player.speed = ship.speed * (1 + 0.08 * upgradeLv('speed'));
   state.player.width = sprite[0].length * PLAYER_SCALE;
   state.player.height = sprite.length * PLAYER_SCALE;
 }
@@ -3514,6 +3949,8 @@ function restartFromGameOver() {
 function backToTitle() {
   // Close any active cutscene first; its onDone must not fire afterwards.
   cancelScene();
+  // Round 9: an open upgrade choice is dismissed without applying.
+  closeUpgradeChoice();
   hideRareToast();
   // Save the run in progress so Continue can pick it up from the title.
   if (state.started) saveProgress();
@@ -3569,6 +4006,15 @@ window.addEventListener('keydown', (event) => {
     // swallowed so gameplay input and Escape-to-title cannot leak through.
     if (event.code === 'Escape') { endScene(); return; }
     if (event.code === 'Space' || event.code === 'Enter') { event.preventDefault(); advanceScene(); return; }
+    return;
+  }
+  if (state.upgradeChoosing) {
+    // Round 9: while the upgrade cards are open, only the pick keys
+    // work — everything else (including Escape-to-title) is swallowed
+    // so a stray keypress can never skip the choice or leak into play.
+    if (event.code === 'Digit1') chooseUpgrade(0);
+    else if (event.code === 'Digit2') chooseUpgrade(1);
+    else if (event.code === 'Digit3') chooseUpgrade(2);
     return;
   }
   if (event.code === 'Escape') { backToTitle(); return; }
@@ -3636,7 +4082,7 @@ touchShoot.addEventListener('pointerdown', (e) => { e.preventDefault(); setTouch
 touchShoot.addEventListener('pointerup', (e) => { e.preventDefault(); setTouchShoot(false); });
 touchShoot.addEventListener('pointercancel', () => setTouchShoot(false));
 touchBomb.addEventListener('pointerdown', (e) => { e.preventDefault(); ensureAudio(); useBomb(); });
-touchPause.addEventListener('pointerdown', (e) => { e.preventDefault(); if (state.cutscene) return; state.paused = !state.paused; if (!state.paused) startBgm(); });
+touchPause.addEventListener('pointerdown', (e) => { e.preventDefault(); if (state.cutscene || state.upgradeChoosing) return; state.paused = !state.paused; if (!state.paused) startBgm(); });
 touchRestart.addEventListener('pointerdown', (e) => { e.preventDefault(); restartFromGameOver(); });
 touchTitle.addEventListener('pointerdown', (e) => { e.preventDefault(); backToTitle(); });
 

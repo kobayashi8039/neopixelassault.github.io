@@ -49,6 +49,7 @@
           <label for="purifyBar" id="purifyLabel">浄化</label>
           <progress id="purifyBar" value="0" max="100"></progress>
           <span id="purifyPct">0%</span>
+          <span id="miraSupport" class="mira-support" aria-label="mira-support-charge">MIRA: READY</span>
         </div>
         <div class="hud-actions">
           <button id="backToTitleButton" type="button" class="ghost-btn">タイトルに戻る</button>
@@ -70,6 +71,12 @@
             <div class="cs-next" aria-hidden="true">▼</div>
           </div>
           <button id="csSkip" class="cs-skip" type="button">スキップ</button>
+        </div>
+        <div id="upgradePanel" class="upgrade-panel hidden">
+          <p class="upgrade-title">WAVE CLEAR — 機体強化</p>
+          <p id="upgradeMira" class="upgrade-mira"></p>
+          <div id="upgradeCards" class="upgrade-cards"></div>
+          <p class="upgrade-hint">タップ / 1・2・3 キーで選択</p>
         </div>
       </div>
 
