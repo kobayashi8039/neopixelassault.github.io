@@ -10,6 +10,9 @@ const weaponEl = document.getElementById('weapon');
 const comboEl = document.getElementById('combo');
 const bossBar = document.getElementById('bossBar');
 const bossLabel = document.getElementById('bossLabel');
+const grazeEl = document.getElementById('graze');
+const purifyBar = document.getElementById('purifyBar');
+const purifyPct = document.getElementById('purifyPct');
 const bombMeter = document.getElementById('bombMeter');
 const lifeMeter = document.getElementById('lifeMeter');
 
@@ -63,6 +66,37 @@ const OVERDRIVE_FRAMES = 12 * 60;
 // damage; the boss takes ~10% of its max HP (min 4).
 const BOMB_ENEMY_DAMAGE = 6;
 const BOMB_TANK_DAMAGE = 3;
+
+// ---------- Round 8: purification / graze / time dilation ----------
+// The core loop of the game: 「撃つたびに、世界の解像度が戻っていく」.
+// Each stage starts at 0% purification; kills and grazes restore the
+// sector, the boss kill completes it, and the world visibly sharpens
+// across 5 tiers (see drawPurifiedBackground).
+const PURIFY_BY_TYPE = { tank: 4, splitter: 4, mortar: 4, gold: 10 };
+const PURIFY_DEFAULT = 2;
+const PURIFY_GRAZE = 1;
+const PURIFY_BONUS_SCORE = 5000;
+// Mira speaks at these thresholds (once each per stage); Aoi speaks
+// at 100%. Keys are purification percentages.
+const PURIFY_TOASTS = {
+  25: '浄化率25%！ 景色の解像度、戻り始めてるよ',
+  50: '浄化率50%！ 星が増えてきた。あと半分！',
+  75: '浄化率75%！ ノイズが薄れてる。このまま押し切って！',
+};
+const PURIFY_TOAST_BITS = { 25: 1, 50: 2, 75: 4 };
+const AOI_PURIFIED_LINE = '解像度、戻った';
+// Background render scale per purification tier (0..4). Tier 4 is
+// native resolution (no pixelation pass at all).
+const PURIFY_BG_SCALES = [1 / 8, 1 / 5, 1 / 3, 1 / 2, 1];
+// Star richness per tier: fraction of stars drawn and alpha factor.
+const PURIFY_STAR_FRAC = [0.45, 0.6, 0.75, 0.9, 1];
+const PURIFY_STAR_ALPHA = [0.4, 0.6, 0.78, 0.9, 1];
+const PURIFY_SWEEP_FRAMES = 26;
+const PURIFIED_BANNER_FRAMES = 170;
+// Graze: an enemy bullet passing within this many px of the player
+// hitbox (without touching it) counts as a graze.
+const GRAZE_RANGE = 24;
+const GRAZE_CHAIN_CAP = 8;
 
 const sprites = {
   // ---- Player ships: fighter jets (nose, glass canopy, swept wings, twin nozzles) ----
@@ -555,6 +589,22 @@ const state = {
   bossName: null,
   overdrive: 0,
   bombFx: null,
+  // Round 8 state. purification is per-stage (reset when a new stage
+  // begins); grazeCount is per-run, grazeChain resets when hit.
+  // hitStop / slowTimer tick in REAL frames inside frame(); timeAcc
+  // turns the slow-mo scale into whole update steps.
+  purification: 0,
+  purifyToastMask: 0,
+  purifiedCelebrated: false,
+  purifiedBanner: null,
+  purifySweep: 0,
+  grazeCount: 0,
+  grazeChain: 0,
+  lastGrazeSfx: -99,
+  hitStop: 0,
+  slowScale: 1,
+  slowTimer: 0,
+  timeAcc: 0,
   powerSpawnTimer: 0,
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
@@ -714,6 +764,10 @@ function playSfx(type) {
   } else if (type === 'bossHit') {
     osc.type = 'square'; osc.frequency.setValueAtTime(130, t); osc.frequency.exponentialRampToValueAtTime(70, t + 0.16);
     gain.gain.setValueAtTime(0.11, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17); osc.start(t); osc.stop(t + 0.18);
+  } else if (type === 'graze') {
+    // Round 8: a short rising tick — the "that was close" reward sound.
+    osc.type = 'sine'; osc.frequency.setValueAtTime(1250, t); osc.frequency.exponentialRampToValueAtTime(1900, t + 0.06);
+    gain.gain.setValueAtTime(0.05, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07); osc.start(t); osc.stop(t + 0.08);
   }
 }
 
@@ -784,6 +838,9 @@ function updateHud() {
   weaponEl.textContent = `WEAPON: ${state.player.weapon}${weaponTimerSec}  BG: ${currentTheme().toUpperCase()}`;
   if (comboEl) comboEl.textContent = state.combo > 1 && state.comboTimer > 0 ? `COMBO: x${state.combo}` : 'COMBO: —';
   if (comboEl) comboEl.style.color = state.combo >= 5 ? '#ffe96d' : '#dbf7ff';
+  if (grazeEl) grazeEl.textContent = `GRAZE: ${state.grazeCount}`;
+  if (purifyBar) purifyBar.value = Math.floor(state.purification);
+  if (purifyPct) purifyPct.textContent = `${Math.floor(state.purification)}%`;
   if (bossLabel) bossLabel.textContent = state.boss ? state.boss.name : 'BOSS';
   if (state.boss) {
     if (state.boss.form === 'mother') {
@@ -971,15 +1028,24 @@ function cancelScene() {
   cutsceneEl.classList.add('hidden');
 }
 
-function showRareToast() {
-  if (state.rareToastStage === state.stage) return;
-  state.rareToastStage = state.stage;
-  commsToastText.textContent = RARE_TOAST_TEXT;
-  const src = portraitFor('mira');
+// Generic one-line comms toast (portrait + name + text, auto-hide).
+// The rare-enemy toast and the round-8 purification callouts share it,
+// so Mira (and at 100%, Aoi) can speak without opening a cutscene.
+function showCommsToast(text, who = 'mira') {
+  commsToastText.textContent = text;
+  const nameEl = commsToast.querySelector('.comms-toast-name');
+  if (nameEl) nameEl.textContent = (SCENE_SPEAKERS[who] || SCENE_SPEAKERS.mira).name;
+  const src = portraitFor(who);
   if (src) commsToastPortrait.src = src;
   commsToast.classList.remove('hidden');
   if (rareToastTimer) clearTimeout(rareToastTimer);
   rareToastTimer = setTimeout(() => { commsToast.classList.add('hidden'); }, 3500);
+}
+
+function showRareToast() {
+  if (state.rareToastStage === state.stage) return;
+  state.rareToastStage = state.stage;
+  showCommsToast(RARE_TOAST_TEXT, 'mira');
 }
 
 function hideRareToast() {
@@ -1020,6 +1086,18 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.overdrive = 0;
   state.bombFx = null;
   state.bossName = null;
+  // Round 8: a fresh run starts fully corrupted, with clean clocks.
+  state.purification = 0;
+  state.purifyToastMask = 0;
+  state.purifiedCelebrated = false;
+  state.purifiedBanner = null;
+  state.purifySweep = 0;
+  state.grazeCount = 0;
+  state.grazeChain = 0;
+  state.hitStop = 0;
+  state.slowScale = 1;
+  state.slowTimer = 0;
+  state.timeAcc = 0;
   pendingEnemySpawns.length = 0;
   state.powerSpawnTimer = 260;
   state.gameOverSceneShown = false;
@@ -1237,6 +1315,9 @@ function queueSplitterMinis(enemy) {
 // explosion, score and drops land as the shockwave reaches the enemy.
 function finalizeBombKill(enemy) {
   state.score += enemy.score;
+  // Bomb kills purify too (a kill is a kill), but they do not trigger
+  // hit-stop: the bomb already has its own presentation timeline.
+  addPurification(PURIFY_BY_TYPE[enemy.type] ?? PURIFY_DEFAULT);
   if (enemy.type === 'splitter') queueSplitterMinis(enemy);
   if (enemy.type === 'gold') {
     addPopup(enemy.x, enemy.y - 24, 'RARE!', '#ffd700');
@@ -1340,8 +1421,109 @@ function dropPowerup(x, y, force = false) {
   state.powerups.push({ x, y, vy: 1.7, kind });
 }
 
+// ---------- Round 8: purification ----------
+// Tier 0..4 drives the background restoration (resolution, glitch,
+// stars). Derived purely from the percentage so tests and rendering
+// can never disagree.
+function purificationTier(p = state.purification) {
+  return Math.min(4, Math.floor(p / 20));
+}
+
+function addPurification(amount) {
+  if (amount <= 0 || state.purification >= 100) return;
+  const before = state.purification;
+  state.purification = Math.min(100, state.purification + amount);
+  // Mira callouts at 25 / 50 / 75%, once each per stage.
+  for (const th of [25, 50, 75]) {
+    const bit = PURIFY_TOAST_BITS[th];
+    if (before < th && state.purification >= th && !(state.purifyToastMask & bit)) {
+      state.purifyToastMask |= bit;
+      showCommsToast(PURIFY_TOASTS[th], 'mira');
+    }
+  }
+  // Crossing into a sharper tier gets the "resolution restored" sweep.
+  if (purificationTier(state.purification) > purificationTier(before)) {
+    state.purifySweep = PURIFY_SWEEP_FRAMES;
+  }
+  if (state.purification >= 100) celebratePurified();
+}
+
+// 100% reached: banner + Aoi's line + a flat bonus. Once per stage;
+// the flag resets with the meter when the next stage begins.
+function celebratePurified() {
+  if (state.purifiedCelebrated) return;
+  state.purifiedCelebrated = true;
+  state.score += PURIFY_BONUS_SCORE;
+  state.purifiedBanner = { life: PURIFIED_BANNER_FRAMES };
+  showCommsToast(AOI_PURIFIED_LINE, 'aoi');
+}
+
+// Boss kill: the sector is fully restored, whatever the meter said.
+function completePurification() {
+  if (state.purification < 100) addPurification(100 - state.purification);
+  celebratePurified();
+}
+
+// Runs when the stage-transition cutscene ends: the new sector starts
+// corrupted again. grazeCount is a per-run stat and survives; the
+// chain (a "right now" streak) does not.
+function resetPurificationForStage() {
+  state.purification = 0;
+  state.purifyToastMask = 0;
+  state.purifiedCelebrated = false;
+  state.grazeChain = 0;
+}
+
+// ---------- Round 8: graze ----------
+// A bullet that slipped past the hitbox inside GRAZE_RANGE. Feeds the
+// purification meter, keeps the combo alive a little longer, and a
+// solid chain (every 5th graze, chain >= 3) bumps the multiplier
+// itself — the reward for deliberately flying close. One graze per
+// bullet (bullet.grazed), and never while shielded/invincible: the
+// risk has to be real.
+function onGraze(bullet) {
+  state.grazeCount += 1;
+  state.grazeChain = Math.min(GRAZE_CHAIN_CAP, state.grazeChain + 1);
+  addPurification(PURIFY_GRAZE);
+  state.comboTimer = Math.min(200, state.comboTimer + 20 + state.grazeChain * 3);
+  if (state.grazeChain >= 3 && state.grazeCount % 5 === 0 && state.combo < 9) {
+    state.combo = Math.min(9, state.combo + 1);
+    state.comboTimer = Math.min(200, state.comboTimer + 40);
+  }
+  spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#aef3ff', '#ffffff'], speed: 1.6, size: 1.2, gravity: 0 });
+  if (state.grazeChain % 5 === 0) addPopup(state.player.x, state.player.y - 42, `GRAZE x${state.grazeChain}`, '#aef3ff');
+  if (state.time - state.lastGrazeSfx >= 6) {
+    state.lastGrazeSfx = state.time;
+    playSfx('graze');
+  }
+}
+
+// ---------- Round 8: hit-stop & slow-mo ----------
+// Both effects tick in real frames in frame(); the actual update rate
+// is what changes. Input listeners keep writing state.keys / touch
+// state during a freeze, so control resumes seamlessly.
+function triggerHitStop(frames) {
+  state.hitStop = Math.max(state.hitStop, frames);
+}
+
+function triggerSlowMo(scale, frames) {
+  if (frames >= state.slowTimer) {
+    state.slowScale = scale;
+    state.slowTimer = frames;
+  }
+}
+
 function onEnemyKilled(enemy) {
   if (enemy.type === 'gold') addPopup(enemy.x, enemy.y - 30, 'RARE!', '#ffd700');
+  // Round 8: every kill restores a slice of the sector, and the
+  // heavier kills punch the clock — gold gets a short freeze, the
+  // mid-class hulls get a freeze plus a beat of slow motion.
+  addPurification(PURIFY_BY_TYPE[enemy.type] ?? PURIFY_DEFAULT);
+  if (enemy.type === 'gold') triggerHitStop(3);
+  else if (enemy.type === 'tank' || enemy.type === 'mortar' || enemy.type === 'splitter') {
+    triggerHitStop(6);
+    triggerSlowMo(0.3, 18);
+  }
   const gained = Math.floor(enemy.score * state.combo);
   state.score += gained;
   addPopup(enemy.x, enemy.y - 10, `+${gained}`, state.combo >= 5 ? '#ffe96d' : '#aef3ff');
@@ -1360,6 +1542,10 @@ function onEnemyKilled(enemy) {
 function playerHit() {
   if (state.player.invincible > 0) return;
   state.overdrive = 0;
+  // Round 8: a hit breaks the graze chain and stretches time for
+  // half a second — the "weight" of getting shot down.
+  state.grazeChain = 0;
+  triggerSlowMo(0.35, 30);
   state.hitsTaken += 1;
   if (!state.settings.invincibleMode) state.lives -= 1;
   state.player.invincible = 120;
@@ -2005,7 +2191,10 @@ function advanceAfterWaveClear() {
   state.bombs = Math.min(5, state.bombs + 1);
   saveProgress();
   spawnWave();
-  playScene(stageTransitionLines(clearedStage, state.stage), null);
+  // Round 8: the cleared sector stays at 100% on the HUD while the
+  // transition scene plays; the new sector's meter starts when the
+  // scene ends and play resumes.
+  playScene(stageTransitionLines(clearedStage, state.stage), () => resetPurificationForStage());
 }
 
 function resolveCollisions() {
@@ -2052,9 +2241,22 @@ function resolveCollisions() {
 
   const playerBox = getPlayerBounds();
   for (const bullet of state.enemyBullets) {
-    if (!collide(playerBox, { x: bullet.x, y: bullet.y, w: 8, h: 8 })) continue;
-    bullet.y = canvas.height + 999;
-    playerHit();
+    if (collide(playerBox, { x: bullet.x, y: bullet.y, w: 8, h: 8 })) {
+      bullet.y = canvas.height + 999;
+      playerHit();
+      continue;
+    }
+    // Round 8 graze: the bullet missed the hitbox but passed within
+    // GRAZE_RANGE of its edge. Distance is measured from the bullet
+    // centre to the hitbox rectangle, so the ring hugs the ship.
+    if (!bullet.grazed && state.player.invincible <= 0) {
+      const gdx = Math.max(Math.abs(bullet.x - playerBox.x) - playerBox.w / 2, 0);
+      const gdy = Math.max(Math.abs(bullet.y - playerBox.y) - playerBox.h / 2, 0);
+      if ((gdx > 0 || gdy > 0) && gdx * gdx + gdy * gdy <= GRAZE_RANGE * GRAZE_RANGE) {
+        bullet.grazed = true;
+        onGraze(bullet);
+      }
+    }
   }
 
   for (const enemy of state.enemies) {
@@ -2086,6 +2288,11 @@ function resolveCollisions() {
       state.shake = Math.max(state.shake, 16);
       state.boss = null;
       playSfx('bossExplosion');
+      // Round 8: the boss kill lands with a freeze + slow beat, and
+      // completes the sector's purification before the stage rolls.
+      triggerHitStop(6);
+      triggerSlowMo(0.3, 18);
+      completePurification();
       advanceAfterWaveClear();
     }
   } else if (state.enemies.length === 0) {
@@ -2107,11 +2314,20 @@ function resolveCollisions() {
 
 function drawStarLayers(alphaMul = 1) {
   const shades = ['rgba(120,160,255,', 'rgba(170,220,255,', 'rgba(255,255,255,'];
+  // Round 8: a corrupted sector has fewer, dimmer stars; they come
+  // back as purification rises. Stars past the fraction still scroll
+  // (positions update) so the field is evenly spread when they fade in.
+  const tier = state.started ? purificationTier() : 4;
+  const frac = PURIFY_STAR_FRAC[tier];
+  const puriAlpha = PURIFY_STAR_ALPHA[tier];
   state.starLayers.forEach((layer, li) => {
-    for (const star of layer) {
+    const limit = Math.floor(layer.length * frac);
+    for (let i = 0; i < layer.length; i += 1) {
+      const star = layer[i];
       star.y += star.speed;
       if (star.y > canvas.height) { star.y = -3; star.x = Math.random() * canvas.width; }
-      ctx.fillStyle = `${shades[li]}${(0.35 + li * 0.3) * alphaMul})`;
+      if (i >= limit) continue;
+      ctx.fillStyle = `${shades[li]}${(0.35 + li * 0.3) * alphaMul * puriAlpha})`;
       ctx.fillRect(star.x, star.y, star.size, star.size);
     }
   });
@@ -2291,6 +2507,72 @@ function drawBackground() {
   if (theme === 'grid') drawGridBackground();
   else if (theme === 'sunset') drawSunsetBackground();
   else drawNebulaBackground();
+}
+
+// ---------- Round 8: purification background ----------
+// The background scene (theme + fleet + debris) is drawn exactly as
+// before, then — below tier 4 during a run — the finished scene is
+// downscaled into a small offscreen buffer and blitted back up with
+// smoothing off, so the whole world reads as coarse pixels. A grey
+// wash and a few glitch slices sit on top, both weakening as the
+// tier rises. Only the background is pixelated: ships, bullets and
+// text are drawn afterwards at full resolution, and the cost is two
+// extra drawImage ops per frame — no per-pixel passes.
+let bgPixCanvas = null;
+
+function drawPurificationGlitch(tier) {
+  const strength = [1, 0.72, 0.45, 0.2][tier];
+  // Horizontal slice offsets sampled from the pixelated buffer.
+  const sliceCount = Math.round(4 * strength);
+  for (let i = 0; i < sliceCount; i += 1) {
+    if (Math.random() > 0.75) continue;
+    const y = Math.floor(Math.random() * canvas.height);
+    const h = 3 + Math.floor(Math.random() * 16);
+    const dx = Math.round((Math.random() - 0.5) * 44 * strength);
+    const sy = Math.floor((y / canvas.height) * bgPixCanvas.height);
+    const sh = Math.max(1, Math.floor((h / canvas.height) * bgPixCanvas.height));
+    ctx.drawImage(bgPixCanvas, 0, sy, bgPixCanvas.width, sh, dx, y, canvas.width, h);
+  }
+  // Mosaic noise blocks.
+  const blocks = Math.round(7 * strength);
+  for (let i = 0; i < blocks; i += 1) {
+    if (Math.random() > 0.6) continue;
+    const s = 6 + Math.random() * 30;
+    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.16)';
+    ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, s, s * 0.6);
+  }
+}
+
+function drawPurifiedBackground() {
+  const tier = purificationTier();
+  drawBackground();
+  drawFleet();
+  drawDebris();
+  if (!state.started || tier >= 4) return;
+  const scale = PURIFY_BG_SCALES[tier];
+  const w = Math.max(2, Math.round(canvas.width * scale));
+  const h = Math.max(2, Math.round(canvas.height * scale));
+  if (!bgPixCanvas) bgPixCanvas = document.createElement('canvas');
+  if (bgPixCanvas.width !== w || bgPixCanvas.height !== h) {
+    bgPixCanvas.width = w;
+    bgPixCanvas.height = h;
+  }
+  const bctx = bgPixCanvas.getContext('2d');
+  bctx.imageSmoothingEnabled = true;
+  bctx.drawImage(canvas, 0, 0, w, h);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(bgPixCanvas, 0, 0, canvas.width, canvas.height);
+  // Colour wash: a corrupted sector is grey and flat; colour returns
+  // with the tier.
+  const wash = [0.34, 0.24, 0.14, 0.05][tier];
+  if (wash > 0) {
+    ctx.fillStyle = `rgba(14,18,32,${wash})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  drawPurificationGlitch(tier);
+  ctx.restore();
 }
 
 // Mid layer: dark asteroid silhouettes drifting between the far
@@ -2805,6 +3087,35 @@ function drawScreenTexts() {
     ctx.restore(); ctx.globalAlpha = 1;
   }
 
+  // Round 8: "resolution restored" sweep on a purification tier-up —
+  // a bright scanline band travelling down the field.
+  if (state.purifySweep > 0) {
+    const p = 1 - state.purifySweep / PURIFY_SWEEP_FRAMES;
+    const y = p * canvas.height;
+    const grad = ctx.createLinearGradient(0, y - 46, 0, y + 46);
+    grad.addColorStop(0, 'rgba(140,255,210,0)');
+    grad.addColorStop(0.5, 'rgba(140,255,210,0.20)');
+    grad.addColorStop(1, 'rgba(140,255,210,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, y - 46, canvas.width, 92);
+    ctx.fillStyle = 'rgba(220,255,240,0.85)';
+    ctx.fillRect(0, y - 1, canvas.width, 2);
+  }
+  // Round 8: sector purified celebration (its own overlay, so the
+  // stage-transition flow can reuse the normal banner underneath).
+  if (state.purifiedBanner) {
+    const life = state.purifiedBanner.life;
+    const a = Math.min(1, (PURIFIED_BANNER_FRAMES - life) / 10, life / 30);
+    ctx.save(); ctx.globalAlpha = Math.max(0, a); ctx.textAlign = 'center';
+    ctx.font = 'bold 40px "Courier New", monospace';
+    ctx.shadowColor = '#62ffb0'; ctx.shadowBlur = 20;
+    ctx.fillStyle = '#a9ffd9';
+    ctx.fillText('SECTOR PURIFIED', canvas.width / 2, canvas.height / 2 - 118);
+    ctx.font = 'bold 14px "Courier New", monospace'; ctx.shadowBlur = 0; ctx.fillStyle = '#dbf7ff';
+    ctx.fillText(`セクター浄化完了  BONUS +${PURIFY_BONUS_SCORE}`, canvas.width / 2, canvas.height / 2 - 92);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+
   if (!state.started) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     // Hero presentation: the selected ship, large, hovering over a
@@ -2875,6 +3186,7 @@ function updateDebugPanel() {
     `E-BULLETS: ${state.enemyBullets.length}`,
     `BOSS: ${state.boss ? `${Math.max(0, state.boss.hp)}/${state.boss.maxHp}` : 'NONE'}`,
     `STAGE/WAVE: ${state.stage}/${state.waveInStage}`,
+    `PURIFY: ${Math.floor(state.purification)}% (TIER ${purificationTier()})  GRAZE: ${state.grazeCount} (CHAIN ${state.grazeChain})`,
     `CONTROL: ${state.touch.enabled ? 'MOBILE' : 'PC'}`,
     `HITS: ${state.hitsTaken}  INV: ${state.settings.invincibleMode ? 'ON' : 'OFF'}`,
   ].join('\n');
@@ -2882,6 +3194,35 @@ function updateDebugPanel() {
 
 function frame() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  // Round 8 hit-stop: freeze the whole frame — the last image simply
+  // stays on screen. Key/touch listeners keep updating state during
+  // the freeze, so control resumes exactly as held; nothing is queued
+  // or dropped.
+  if (state.hitStop > 0) {
+    state.hitStop -= 1;
+    requestAnimationFrame(frame);
+    return;
+  }
+  // Flourish timers run on real frames so they play out at full
+  // speed even while the world is in slow motion or a scene is open.
+  if (state.purifiedBanner) {
+    state.purifiedBanner.life -= 1;
+    if (state.purifiedBanner.life <= 0) state.purifiedBanner = null;
+  }
+  if (state.purifySweep > 0) state.purifySweep -= 1;
+  // Slow-mo clock: ticks in real frames (including during scenes and
+  // pauses, so an effect triggered on a stage boundary cannot leak
+  // into the next stage), and is converted to whole update steps via
+  // the accumulator below. All in-game timers (OVERDRIVE, bomb fx,
+  // weapon timers) live inside updateEntities, so they dilate
+  // together and stay consistent.
+  let timeScale = 1;
+  if (state.slowTimer > 0) {
+    state.slowTimer -= 1;
+    timeScale = state.slowScale;
+  }
+
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   if (state.settings.screenShake && state.shake > 0) {
@@ -2891,12 +3232,14 @@ function frame() {
     state.shake *= 0.85;
   }
 
-  drawBackground();
-  drawFleet();
-  drawDebris();
+  drawPurifiedBackground();
   if (state.started && state.running && !state.paused && !state.cutscene) {
-    updateEntities();
-    resolveCollisions();
+    state.timeAcc += timeScale;
+    if (state.timeAcc >= 1) {
+      state.timeAcc -= 1;
+      updateEntities();
+      resolveCollisions();
+    }
   }
   drawEntities();
   drawNearDebris();
@@ -3199,6 +3542,13 @@ function backToTitle() {
   state.shake = 0;
   state.overdrive = 0;
   state.bombFx = null;
+  // Round 8: never carry a freeze / slow-mo / celebration into the
+  // title screen.
+  state.hitStop = 0;
+  state.slowTimer = 0;
+  state.timeAcc = 0;
+  state.purifiedBanner = null;
+  state.purifySweep = 0;
   state.keys.clear();
   resetStick();
   menuPanel.classList.remove('hidden');

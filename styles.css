@@ -135,6 +135,14 @@ body {
   white-space: nowrap;
 }
 #combo { font-weight: 700; border-color: rgba(255, 233, 109, 0.35); }
+#graze { font-weight: 700; border-color: rgba(174, 243, 255, 0.35); color: #aef3ff; }
+
+/* Round 8 purification meter: sits in the same meters row as the
+   boss bar, tinted green so the two bars never read as the same stat. */
+#purifyLabel { white-space: nowrap; margin-left: 6px; }
+#purifyBar::-webkit-progress-value { background: linear-gradient(90deg, #34f5c5, #62ffb0); border-radius: 999px; }
+#purifyBar::-moz-progress-bar { background: linear-gradient(90deg, #34f5c5, #62ffb0); border-radius: 999px; }
+#purifyPct { font-family: var(--font-num); min-width: 3.4em; color: #a9ffd9; }
 
 .meters { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--text-dim); }
 .bomb-meter { display: flex; gap: 4px; margin-left: 6px; }
