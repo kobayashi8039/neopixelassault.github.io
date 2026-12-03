@@ -60,6 +60,17 @@ const endlessButton = document.getElementById('endlessButton');
 const helpButton = document.getElementById('helpButton');
 const helpPanel = document.getElementById('helpPanel');
 const helpClose = document.getElementById('helpClose');
+const recordsButton = document.getElementById('recordsButton');
+const recordsPanel = document.getElementById('recordsPanel');
+const recordsClose = document.getElementById('recordsClose');
+const missionDateEl = document.getElementById('missionDate');
+const missionListEl = document.getElementById('missionList');
+const achievementGridEl = document.getElementById('achievementGrid');
+const achievementCountEl = document.getElementById('achievementCount');
+const paintRowEl = document.getElementById('paintRow');
+const achievementToastEl = document.getElementById('achievementToast');
+const achievementToastTitleEl = document.getElementById('achievementToastTitle');
+const achievementToastTextEl = document.getElementById('achievementToastText');
 const castAoi = document.getElementById('castAoi');
 const castMira = document.getElementById('castMira');
 const castGreeting = document.getElementById('castGreeting');
@@ -848,13 +859,16 @@ const state = {
   score: 0,
   lives: 3,
   hitsTaken: 0,
+  // Round 12: per-stage damage flag for the no-damage-clear stat.
+  // Set by playerHit, read + reset at every stage clear.
+  stageDamageTaken: false,
   stage: 1,
   waveInStage: 1,
   bombs: 2,
   combo: 1,
   comboTimer: 0,
   shake: 0,
-  settings: { difficulty: 'normal', controlMode: 'auto', autoFire: false, screenShake: true, soundEnabled: true, stageTheme: 'auto', playerSkin: 'falcon', debugMode: false, invincibleMode: false },
+  settings: { difficulty: 'normal', controlMode: 'auto', autoFire: false, screenShake: true, soundEnabled: true, stageTheme: 'auto', playerSkin: 'falcon', shipPaint: 'standard', debugMode: false, invincibleMode: false },
   touch: { enabled: false, active: false, dx: 0, dy: 0, shoot: false },
   player: { x: canvas.width / 2, y: canvas.height - 90, speed: 6, width: sprites.playerFalcon[0].length * PLAYER_SCALE, height: sprites.playerFalcon.length * PLAYER_SCALE, cooldown: 0, invincible: 0, weapon: 'PEASHOOTER', weaponLevel: 1, weaponTimer: 0 },
   bullets: [], enemyBullets: [], enemies: [], powerups: [], effects: [], boss: null,
@@ -1106,7 +1120,357 @@ function playSfx(type) {
     // Round 8: a short rising tick — the "that was close" reward sound.
     osc.type = 'sine'; osc.frequency.setValueAtTime(1250, t); osc.frequency.exponentialRampToValueAtTime(1900, t + 0.06);
     gain.gain.setValueAtTime(0.05, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07); osc.start(t); osc.stop(t + 0.08);
+  } else if (type === 'achievement') {
+    // Round 12: a two-note chime for achievement / mission unlocks —
+    // distinct from every combat sound so it reads as "record" news.
+    osc.type = 'sine'; osc.frequency.setValueAtTime(880, t); osc.frequency.setValueAtTime(1318, t + 0.09);
+    gain.gain.setValueAtTime(0.09, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3); osc.start(t); osc.stop(t + 0.32);
   }
+}
+
+// ---------- Round 12: profile — lifetime stats, achievements,
+// unlockable paints, daily missions ----------
+// Everything in this round is persistent but orthogonal to a run,
+// so it lives in a sibling localStorage key (the run save keeps its
+// own shape and semantics). Old players simply have no profile yet:
+// loadProfile merges whatever is stored over fresh defaults, so a
+// missing or partial profile can never break the game.
+const PROFILE_KEY = 'neo-pixel-assault-profile-v1';
+const STAT_DEFAULTS = {
+  totalKills: 0, totalGrazes: 0, goldKills: 0, bossKills: 0,
+  motherKills: 0, sectorsPurified: 0, miraSaves: 0, maxCombo: 0,
+  noDamageStageClears: 0, bestScore: 0, stagesCleared: 0, campaignClears: 0,
+};
+
+function defaultProfile() {
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', daily: null };
+}
+
+function loadProfile() {
+  const base = defaultProfile();
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (!raw) return base;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object') return base;
+    base.stats = { ...STAT_DEFAULTS, ...(data.stats || {}) };
+    if (data.achievements && typeof data.achievements === 'object') base.achievements = data.achievements;
+    if (typeof data.paint === 'string') base.paint = data.paint;
+    if (data.daily && typeof data.daily === 'object') base.daily = data.daily;
+    return base;
+  } catch {
+    return base;
+  }
+}
+
+const profile = loadProfile();
+
+function saveProfile() {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Storage unavailable (private mode etc.): stats live on in
+    // memory for the session instead of crashing the run.
+  }
+}
+
+// Achievements: pure threshold checks over the lifetime stats, so an
+// unlock can never be missed or double-fired — the flag is set (and
+// persisted) the first time the stat crosses the line. Note the
+// combo multiplier caps at 9 in this game, so コンボキング asks for
+// the cap itself.
+const ACHIEVEMENTS = [
+  { id: 'first-purify', name: '初めての浄化', desc: 'セクターを初めて100%浄化する', stat: 'sectorsPurified', threshold: 1 },
+  { id: 'purifier-12', name: '浄化の担い手', desc: 'セクター浄化 累計12回', stat: 'sectorsPurified', threshold: 12 },
+  { id: 'kills-500', name: '撃墜王', desc: '敵を累計500機倒す', stat: 'totalKills', threshold: 500 },
+  { id: 'graze-50', name: 'グレイズ入門', desc: 'グレイズ 累計50回', stat: 'totalGrazes', threshold: 50 },
+  { id: 'graze-300', name: 'グレイズマスター', desc: 'グレイズ 累計300回', stat: 'totalGrazes', threshold: 300 },
+  { id: 'gold-5', name: 'レアハンター', desc: '金の敵を累計5機倒す', stat: 'goldKills', threshold: 5 },
+  { id: 'gold-20', name: '金の番人', desc: '金の敵を累計20機倒す', stat: 'goldKills', threshold: 20 },
+  { id: 'boss-10', name: 'ボススレイヤー', desc: 'ボスを累計10体倒す', stat: 'bossKills', threshold: 10 },
+  { id: 'mother-1', name: 'マザーコアブレイカー', desc: 'マザーコアを撃破する', stat: 'motherKills', threshold: 1 },
+  { id: 'mira-1', name: 'ミラの加護', desc: 'ミラサポートの身代わりシールドを受ける', stat: 'miraSaves', threshold: 1 },
+  { id: 'nodmg-3', name: '鉄壁', desc: 'ノーダメージでステージクリア 累計3回', stat: 'noDamageStageClears', threshold: 3 },
+  { id: 'combo-9', name: 'コンボキング', desc: 'コンボ倍率を最大（×9）に到達させる', stat: 'maxCombo', threshold: 9 },
+  { id: 'campaign-1', name: 'ノイズの向こう側', desc: 'キャンペーンをクリアする', stat: 'campaignClears', threshold: 1 },
+  { id: 'score-300k', name: 'スコアラー', desc: 'ベストスコア 300,000 到達', stat: 'bestScore', threshold: 300000 },
+];
+
+function checkAchievements() {
+  for (const def of ACHIEVEMENTS) {
+    if (profile.achievements[def.id]) continue;
+    if ((profile.stats[def.stat] || 0) >= def.threshold) {
+      profile.achievements[def.id] = true;
+      saveProfile();
+      enqueueRecordToast('実績解放', def.name);
+      // A fresh unlock may open a paint: refresh the selector so the
+      // title screen is already correct when the player returns.
+      renderPaintSelector();
+    }
+  }
+}
+
+// Achievement / mission toasts get their own lightweight channel:
+// the comms toast is gated for dialogue (4.5s shared gate) and would
+// swallow unlocks, while stacking banners over a cutscene or the
+// upgrade choice is worse. The queue drains one toast at a time and
+// simply waits while a scene, the choice, or the ending is up.
+const recordToastQueue = [];
+let recordToastBusy = false;
+
+function enqueueRecordToast(title, text) {
+  recordToastQueue.push({ title, text });
+  drainRecordToasts();
+}
+
+function drainRecordToasts() {
+  if (recordToastBusy || !achievementToastEl) return;
+  if (recordToastQueue.length === 0) return;
+  if (state.cutscene || state.upgradeChoosing || state.ending) {
+    setTimeout(drainRecordToasts, 700);
+    return;
+  }
+  const item = recordToastQueue.shift();
+  recordToastBusy = true;
+  if (achievementToastTitleEl) achievementToastTitleEl.textContent = item.title;
+  if (achievementToastTextEl) achievementToastTextEl.textContent = item.text;
+  achievementToastEl.classList.remove('hidden');
+  playSfx('achievement');
+  setTimeout(() => {
+    achievementToastEl.classList.add('hidden');
+    recordToastBusy = false;
+    drainRecordToasts();
+  }, 3400);
+}
+
+// ---------- Paints (unlockable ship colour schemes) ----------
+// The player sprites are palette-indexed pixel maps, so a paint is
+// just a remap of the ship's palette entries. Only player draws use
+// the remapped palette — enemies, bosses and effects keep the base
+// palette, and the core marker / engine flame are drawn separately
+// in fixed bright colours so they stay readable under every paint.
+const PAINTS = [
+  { id: 'standard', name: 'スタンダード', stat: null, threshold: 0, condition: '最初から使用可能', remap: {} },
+  {
+    id: 'gold', name: 'ゴールド', stat: 'campaignClears', threshold: 1, condition: '実績「ノイズの向こう側」（キャンペーンクリア）',
+    remap: { h: '#ffe066', i: '#8a6d1f', 2: '#fff3b0', 3: '#fff7cc', k: '#ffd700', 8: '#ffb400', d: '#241a05' },
+  },
+  {
+    id: 'sakura', name: 'サクラ', stat: 'sectorsPurified', threshold: 12, condition: '実績「浄化の担い手」（セクター浄化 12回）',
+    remap: { h: '#ffd7e6', i: '#a05a80', 2: '#ff8fb8', 3: '#fff0f6', k: '#ff6ea9', 8: '#ff4f8a', d: '#2b1220' },
+  },
+  {
+    id: 'mono', name: 'モノクロ', stat: 'totalGrazes', threshold: 300, condition: '実績「グレイズマスター」（グレイズ 300回）',
+    remap: { h: '#e8e8e8', i: '#565656', 2: '#9a9a9a', 3: '#ffffff', k: '#cfcfcf', 8: '#7a7a7a', d: '#101010', 7: '#d8d8d8' },
+  },
+];
+
+function paintDefFor(id) {
+  return PAINTS.find((p) => p.id === id) || PAINTS[0];
+}
+
+function paintUnlocked(def) {
+  return !def.stat || (profile.stats[def.stat] || 0) >= def.threshold;
+}
+
+let playerPaletteCache = { id: null, pal: null };
+
+function playerPalette() {
+  const def = paintDefFor(state.settings.shipPaint);
+  if (playerPaletteCache.id !== def.id) {
+    playerPaletteCache = { id: def.id, pal: Object.assign({}, palette, def.remap) };
+  }
+  return playerPaletteCache.pal;
+}
+
+function selectPaint(id) {
+  const def = paintDefFor(id);
+  if (def.id !== id || !paintUnlocked(def)) return false;
+  state.settings.shipPaint = def.id;
+  profile.paint = def.id;
+  saveProfile();
+  renderPaintSelector();
+  renderShipPreviews();
+  return true;
+}
+
+function renderPaintSelector() {
+  if (!paintRowEl) return;
+  paintRowEl.innerHTML = '';
+  for (const def of PAINTS) {
+    const unlocked = paintUnlocked(def);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `paint-chip${state.settings.shipPaint === def.id ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
+    btn.dataset.paint = def.id;
+    const name = document.createElement('span');
+    name.className = 'paint-name';
+    name.textContent = def.name;
+    const cond = document.createElement('span');
+    cond.className = 'paint-cond';
+    cond.textContent = unlocked ? (state.settings.shipPaint === def.id ? '使用中' : '使用可能') : def.condition;
+    btn.appendChild(name);
+    btn.appendChild(cond);
+    btn.addEventListener('click', () => selectPaint(def.id));
+    paintRowEl.appendChild(btn);
+  }
+}
+
+// ---------- Daily missions ----------
+// Three missions per local calendar day, generated deterministically
+// from the date string (seeded RNG): the same three all day, a fresh
+// set tomorrow, and no server or clock tricks involved. Progress is
+// kept in the profile; partial progress is flushed at the usual
+// save points (stage clear / game over / boss kill ...), completion
+// persists immediately.
+const MISSION_REWARD_SCORE = 5000;
+const MISSION_POOL = [
+  { type: 'kills', targets: [30, 50, 80], label: (n) => `敵を ${n} 機倒す` },
+  { type: 'graze', targets: [20, 40, 60], label: (n) => `グレイズ ${n} 回` },
+  { type: 'purify', targets: [1, 2], label: (n) => (n === 1 ? 'セクターを 100% 浄化する' : `セクターを ${n} つ 100% 浄化する`) },
+  { type: 'boss', targets: [1, 2, 3], label: (n) => `ボスを ${n} 体倒す` },
+  { type: 'score', targets: [100000, 200000, 300000], label: (n) => `1ランでスコア ${n.toLocaleString('ja-JP')} 達成` },
+  { type: 'gold', targets: [1, 2, 3], label: (n) => `金の敵を ${n} 機倒す` },
+  { type: 'bombs', targets: [2, 3, 5], label: (n) => `ボムを ${n} 回使う` },
+];
+
+function localDateKey(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function seedFromString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(a) {
+  return function rng() {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function generateDailyMissions(dateKey) {
+  const rng = mulberry32(seedFromString(`neo-daily-${dateKey}`));
+  const pool = MISSION_POOL.slice();
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  return pool.slice(0, 3).map((def) => {
+    const target = def.targets[Math.floor(rng() * def.targets.length)];
+    return { type: def.type, target, progress: 0, done: false, label: def.label(target) };
+  });
+}
+
+function ensureDaily() {
+  const today = localDateKey();
+  if (!profile.daily || profile.daily.date !== today || !Array.isArray(profile.daily.missions)) {
+    profile.daily = { date: today, missions: generateDailyMissions(today), allDone: false };
+    saveProfile();
+  }
+  return profile.daily;
+}
+
+function addMissionProgress(type, amount) {
+  const daily = ensureDaily();
+  for (const mission of daily.missions) {
+    if (mission.type !== type || mission.done) continue;
+    // The score mission tracks the best single run of the day, not a
+    // sum: progress is the highest run score seen so far.
+    mission.progress = type === 'score'
+      ? Math.max(mission.progress, Math.min(amount, mission.target))
+      : Math.min(mission.progress + amount, mission.target);
+    if (mission.progress >= mission.target) completeMission(mission);
+  }
+}
+
+function completeMission(mission) {
+  mission.done = true;
+  // Missions only progress inside runs, so the reward lands on the
+  // active run's score; the toast fires either way.
+  if (state.started) {
+    state.score += MISSION_REWARD_SCORE;
+    addPopup(state.player.x, state.player.y - 60, `MISSION +${MISSION_REWARD_SCORE}`, '#62ffb0');
+  }
+  enqueueRecordToast('ミッション達成', `${mission.label}（+${MISSION_REWARD_SCORE}）`);
+  const daily = profile.daily;
+  if (daily && !daily.allDone && daily.missions.every((m) => m.done)) {
+    daily.allDone = true;
+    enqueueRecordToast('デイリーミッション', '本日のミッション全達成！ おつかれさま');
+  }
+  saveProfile();
+}
+
+// Called at every run-save point: keeps the lifetime best score and
+// the score-type daily mission honest without per-kill storage I/O.
+function noteRunScore() {
+  if (state.score > profile.stats.bestScore) {
+    profile.stats.bestScore = state.score;
+    checkAchievements();
+  }
+  addMissionProgress('score', state.score);
+}
+
+function noteMaxCombo() {
+  if (state.combo > profile.stats.maxCombo) profile.stats.maxCombo = state.combo;
+}
+
+// Shared kill bookkeeping for bullet kills and bomb kills alike.
+function noteKill(enemy) {
+  profile.stats.totalKills += 1;
+  if (enemy.type === 'gold') {
+    profile.stats.goldKills += 1;
+    addMissionProgress('gold', 1);
+  }
+  addMissionProgress('kills', 1);
+  noteMaxCombo();
+  checkAchievements();
+}
+
+function renderRecordsPanel() {
+  const daily = ensureDaily();
+  if (missionDateEl) missionDateEl.textContent = daily.date;
+  if (missionListEl) {
+    missionListEl.innerHTML = '';
+    for (const mission of daily.missions) {
+      const row = document.createElement('div');
+      row.className = `mission-row${mission.done ? ' done' : ''}`;
+      const pct = Math.min(100, Math.floor((mission.progress / mission.target) * 100));
+      const shown = mission.type === 'score' ? mission.progress.toLocaleString('ja-JP') : `${mission.progress}`;
+      const target = mission.type === 'score' ? mission.target.toLocaleString('ja-JP') : `${mission.target}`;
+      row.innerHTML = `<div class="mission-head"><span class="mission-name">${mission.label}</span><span class="mission-count">${mission.done ? '達成！' : `${shown} / ${target}`}</span></div><div class="mission-bar"><div class="mission-bar-fill" style="width:${pct}%"></div></div>`;
+      missionListEl.appendChild(row);
+    }
+  }
+  if (achievementGridEl) {
+    achievementGridEl.innerHTML = '';
+    let unlockedCount = 0;
+    for (const def of ACHIEVEMENTS) {
+      const unlocked = !!profile.achievements[def.id];
+      if (unlocked) unlockedCount += 1;
+      const card = document.createElement('div');
+      card.className = `achievement-card${unlocked ? '' : ' locked'}`;
+      card.innerHTML = `<span class="achievement-name">${unlocked ? '★ ' : ''}${def.name}</span><span class="achievement-desc">${def.desc}</span>`;
+      achievementGridEl.appendChild(card);
+    }
+    if (achievementCountEl) achievementCountEl.textContent = `${unlockedCount} / ${ACHIEVEMENTS.length}`;
+  }
+}
+
+function openRecordsPanel() {
+  renderRecordsPanel();
+  if (recordsPanel) recordsPanel.classList.remove('hidden');
 }
 
 function saveProgress(stageOverride) {
@@ -1120,6 +1484,10 @@ function saveProgress(stageOverride) {
     timestamp: Date.now(),
   };
   localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  // Round 12: every run-save point also flushes the profile (best
+  // score, score mission, and any stat progress since the last one).
+  noteRunScore();
+  saveProfile();
   updateContinueButton();
 }
 
@@ -1152,10 +1520,11 @@ function updateContinueButton() {
   }
 }
 
-function drawSprite(sprite, x, y, scale = 4) {
+function drawSprite(sprite, x, y, scale = 4, pal = null) {
+  const colors = pal || palette;
   for (let row = 0; row < sprite.length; row += 1) {
     for (let col = 0; col < sprite[0].length; col += 1) {
-      const color = palette[sprite[row][col]];
+      const color = colors[sprite[row][col]];
       if (!color) continue;
       ctx.fillStyle = color;
       ctx.fillRect(x + col * scale, y + row * scale, scale, scale);
@@ -1163,10 +1532,10 @@ function drawSprite(sprite, x, y, scale = 4) {
   }
 }
 
-function spriteCenterDraw(sprite, cx, cy, scale = 4) {
+function spriteCenterDraw(sprite, cx, cy, scale = 4, pal = null) {
   const w = sprite[0].length * scale;
   const h = sprite.length * scale;
-  drawSprite(sprite, cx - w / 2, cy - h / 2, scale);
+  drawSprite(sprite, cx - w / 2, cy - h / 2, scale, pal);
   return { w, h };
 }
 
@@ -1559,6 +1928,7 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.stage = stage;
   state.waveInStage = 1;
   state.hitsTaken = 0;
+  state.stageDamageTaken = false;
   state.bombs = 2;
   state.combo = 1;
   state.comboTimer = 0;
@@ -1866,6 +2236,8 @@ function queueSplitterMinis(enemy) {
 // Bomb kills finish here once their staggered delay runs out: the
 // explosion, score and drops land as the shockwave reaches the enemy.
 function finalizeBombKill(enemy) {
+  // Round 12: bomb kills count toward stats/missions like any kill.
+  noteKill(enemy);
   state.score += enemy.score;
   // Bomb kills purify too (a kill is a kill), but they do not trigger
   // hit-stop: the bomb already has its own presentation timeline.
@@ -1951,6 +2323,8 @@ function detonateBomb() {
 function useBomb() {
   if (!state.running || state.bombs <= 0 || state.cutscene || state.upgradeChoosing || state.bombFx) return;
   state.bombs -= 1;
+  // Round 12: bomb use feeds the daily missions.
+  addMissionProgress('bombs', 1);
   // The presentation runs on a short timeline in updateEntities:
   // charge (0.15s) -> detonation flash -> 3 staggered shockwaves,
   // with enemy deaths rippling outward by distance.
@@ -2036,6 +2410,11 @@ function addPurification(amount) {
 function celebratePurified() {
   if (state.purifiedCelebrated) return;
   state.purifiedCelebrated = true;
+  // Round 12: lifetime purified-sector count + missions.
+  profile.stats.sectorsPurified += 1;
+  addMissionProgress('purify', 1);
+  checkAchievements();
+  saveProfile();
   // Round 11: results-screen stat — sectors brought to 100% this run.
   state.purifiedStages += 1;
   state.score += PURIFY_BONUS_SCORE;
@@ -2069,6 +2448,9 @@ function resetPurificationForStage() {
 // bullet (bullet.grazed), and never while shielded/invincible: the
 // risk has to be real.
 function onGraze(bullet) {
+  // Round 12: grazes feed the lifetime stats + daily missions.
+  profile.stats.totalGrazes += 1;
+  addMissionProgress('graze', 1);
   state.grazeCount += 1;
   state.grazeChain = Math.min(GRAZE_CHAIN_CAP, state.grazeChain + 1);
   addPurification(PURIFY_GRAZE);
@@ -2089,6 +2471,9 @@ function onGraze(bullet) {
     state.lastGrazeSfx = state.time;
     playSfx('graze');
   }
+  // Round 12: the graze chain may have raised the combo multiplier.
+  noteMaxCombo();
+  checkAchievements();
 }
 
 // ---------- Round 9: upgrades ----------
@@ -2648,6 +3033,10 @@ function onEnemyKilled(enemy) {
   if (enemy.type === 'gold') state.powerups.push({ x: enemy.x, y: enemy.y, vy: 1.7, kind: 'core' });
   else dropPowerup(enemy.x, enemy.y);
   playSfx('explosion');
+  // Round 12: lifetime stats + daily missions count every kill.
+  // Runs last so the combo increment above is already reflected in
+  // the max-combo stat.
+  noteKill(enemy);
 }
 
 function playerHit() {
@@ -2658,6 +3047,8 @@ function playerHit() {
   // the recovery dodge. Time effects are boss-defeat only now.)
   state.grazeChain = 0;
   state.hitsTaken += 1;
+  // Round 12: this stage can no longer count as a no-damage clear.
+  state.stageDamageTaken = true;
   // Round 9 Mira support: if this hit would take the last life and
   // Mira's charge is full, she throws her own shield over the ship
   // instead. The hit still lands — bullets clear, the ship resets,
@@ -2684,6 +3075,11 @@ function playerHit() {
     addPopup(state.player.x, state.player.y - 56, 'MIRA SAVE!', '#6ee7ff');
     showCommsToast(MIRA_SAVE_LINE, 'mira');
     playSfx('powerup');
+    // Round 12: the save itself is a lifetime stat (and an
+    // achievement the first time it happens).
+    profile.stats.miraSaves += 1;
+    checkAchievements();
+    saveProfile();
   }
   if (!state.settings.invincibleMode && state.lives <= 0) {
     state.running = false; stopBgm(); saveProgress();
@@ -3481,6 +3877,12 @@ function advanceAfterWaveClear() {
   }
 
   const clearedStage = state.stage;
+  // Round 12: stage-clear stats land before the transition (and the
+  // saveProgress below flushes them with the profile).
+  profile.stats.stagesCleared += 1;
+  if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
+  state.stageDamageTaken = false;
+  checkAchievements();
   state.stage += 1;
   state.waveInStage = 1;
   state.score += 3000;
@@ -3511,6 +3913,12 @@ function advanceAfterWaveClear() {
 function startCampaignEnding() {
   state.campaignCleared = true;
   state.ending = true;
+  // Round 12: the finale is a stage clear AND the campaign clear.
+  profile.stats.stagesCleared += 1;
+  if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
+  state.stageDamageTaken = false;
+  profile.stats.campaignClears += 1;
+  checkAchievements();
   state.stage = CAMPAIGN_FINAL_STAGE + 1;
   saveProgress();
   stopBgm();
@@ -3687,6 +4095,13 @@ function resolveCollisions() {
       state.shake = Math.max(state.shake, 16);
       state.boss = null;
       playSfx('bossExplosion');
+      // Round 12: boss kills are lifetime stats (the mother core has
+      // its own counter on top of the generic one).
+      profile.stats.bossKills += 1;
+      if (defeatedForm === 'mother') profile.stats.motherKills += 1;
+      addMissionProgress('boss', 1);
+      checkAchievements();
+      saveProfile();
       // Round 8: the boss kill lands with a freeze + slow beat, and
       // completes the sector's purification before the stage rolls.
       triggerHitStop(6);
@@ -4428,7 +4843,9 @@ function drawEntities() {
   }
   if (!blinkOff) {
     const sprite = playerSpriteMap[state.settings.playerSkin] || sprites.playerFalcon;
-    spriteCenterDraw(sprite, state.player.x, state.player.y, PLAYER_SCALE);
+    // Round 12: the ship is drawn through the selected paint's
+    // remapped palette; everything else keeps the base palette.
+    spriteCenterDraw(sprite, state.player.x, state.player.y, PLAYER_SCALE, playerPalette());
     if (state.muzzle > 0) {
       ctx.save(); ctx.shadowColor = '#52ffd9'; ctx.shadowBlur = 10; ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(state.player.x, state.player.y - state.player.height / 2 - 4, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
@@ -4636,7 +5053,8 @@ function drawScreenTexts() {
     ctx.lineTo(hx, flameY + flame + 14);
     ctx.closePath(); ctx.fill();
     ctx.shadowBlur = 0;
-    spriteCenterDraw(heroSprite, hx, hy, heroScale);
+    // Round 12: the title hero wears the selected paint too.
+    spriteCenterDraw(heroSprite, hx, hy, heroScale, playerPalette());
     // glow ring platform under the ship
     ctx.strokeStyle = 'rgba(56,225,255,0.65)'; ctx.lineWidth = 2.5;
     ctx.shadowColor = '#38e1ff'; ctx.shadowBlur = 12;
@@ -4787,9 +5205,11 @@ function renderShipPreviews() {
     const ox = Math.floor((preview.width - sprite[0].length * scale) / 2);
     const oy = Math.floor((preview.height - sprite.length * scale) / 2);
     pctx.clearRect(0, 0, preview.width, preview.height);
+    // Round 12: card previews render in the selected paint.
+    const pal = playerPalette();
     for (let row = 0; row < sprite.length; row += 1) {
       for (let col = 0; col < sprite[0].length; col += 1) {
-        const color = palette[sprite[row][col]];
+        const color = pal[sprite[row][col]];
         if (!color) continue;
         pctx.fillStyle = color;
         pctx.fillRect(ox + col * scale, oy + row * scale, scale, scale);
@@ -5090,6 +5510,10 @@ continueButton.addEventListener('click', startFromSave);
 if (helpButton && helpPanel) helpButton.addEventListener('click', () => helpPanel.classList.remove('hidden'));
 if (helpClose && helpPanel) helpClose.addEventListener('click', () => helpPanel.classList.add('hidden'));
 if (helpPanel) helpPanel.addEventListener('click', (e) => { if (e.target === helpPanel) helpPanel.classList.add('hidden'); });
+// Round 12: missions / achievements overlay (same pattern as help).
+if (recordsButton && recordsPanel) recordsButton.addEventListener('click', openRecordsPanel);
+if (recordsClose && recordsPanel) recordsClose.addEventListener('click', () => recordsPanel.classList.add('hidden'));
+if (recordsPanel) recordsPanel.addEventListener('click', (e) => { if (e.target === recordsPanel) recordsPanel.classList.add('hidden'); });
 backToTitleButton.addEventListener('click', backToTitle);
 if (endlessButton) endlessButton.addEventListener('click', startFromEndless);
 if (endingTitleButton) {
@@ -5113,6 +5537,14 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'Escape' || event.code === 'Enter' || event.code === 'Space') {
       event.preventDefault();
       helpPanel.classList.add('hidden');
+    }
+    return;
+  }
+  if (recordsPanel && !recordsPanel.classList.contains('hidden')) {
+    // Round 12: the records overlay swallows keys the same way.
+    if (event.code === 'Escape' || event.code === 'Enter' || event.code === 'Space') {
+      event.preventDefault();
+      recordsPanel.classList.add('hidden');
     }
     return;
   }
@@ -5212,6 +5644,15 @@ if (save) {
 updateContinueButton();
 updateControlModeUI();
 applyShipStats();
+// Round 12: restore the saved paint (only if its unlock still
+// holds — a hand-edited profile falls back to the standard paint),
+// build the paint selector, and make sure today's missions exist.
+{
+  const savedPaint = paintDefFor(profile.paint);
+  state.settings.shipPaint = paintUnlocked(savedPaint) ? savedPaint.id : 'standard';
+}
+renderPaintSelector();
+ensureDaily();
 renderShipPreviews();
 renderShipBars();
 updateShipCards();

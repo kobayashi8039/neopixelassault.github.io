@@ -63,6 +63,10 @@
           <img id="commsToastPortrait" class="comms-toast-portrait" alt="" />
           <p class="comms-toast-body"><span class="comms-toast-name">ミラ</span><span id="commsToastText"></span></p>
         </div>
+        <div id="achievementToast" class="achievement-toast hidden" aria-live="polite">
+          <span class="achievement-toast-icon" aria-hidden="true">★</span>
+          <p class="achievement-toast-body"><span id="achievementToastTitle" class="achievement-toast-title"></span><span id="achievementToastText"></span></p>
+        </div>
         <div id="cutscene" class="cutscene hidden">
           <img id="csPortrait" class="cs-portrait" alt="" />
           <div class="cs-body">
@@ -133,6 +137,10 @@
               <span class="ship-bars"></span>
             </button>
           </div>
+          <div class="paint-select">
+            <p class="paint-select-title">カラー（実績で解放）</p>
+            <div id="paintRow" class="paint-row"></div>
+          </div>
         </div>
         <div class="menu-grid">
           <label>難易度
@@ -187,6 +195,7 @@
         </div>
         <div class="menu-sub-actions">
           <button id="helpButton" type="button" class="ghost-btn">遊び方</button>
+          <button id="recordsButton" type="button" class="ghost-btn">ミッション／実績</button>
           <button id="replayOpening" type="button" class="ghost-btn" hidden>OPを再生</button>
           <button id="endlessButton" type="button" class="ghost-btn" hidden>無限セクター（STAGE 13〜）</button>
         </div>
@@ -217,6 +226,21 @@
           </ul>
         </div>
         <button id="helpClose" type="button" class="primary-btn help-close">閉じる</button>
+      </div>
+    </div>
+    <div id="recordsPanel" class="help-panel records-panel hidden" role="dialog" aria-modal="true" aria-label="ミッションと実績">
+      <div class="help-card records-card">
+        <h3 class="help-title">ミッション／実績</h3>
+        <div class="help-section">
+          <h4>デイリーミッション（<span id="missionDate"></span>）</h4>
+          <div id="missionList" class="mission-list"></div>
+          <p class="records-note">達成で +5,000 スコア（プレイ中に達成するとそのランに加算）</p>
+        </div>
+        <div class="help-section">
+          <h4>実績（<span id="achievementCount"></span>）</h4>
+          <div id="achievementGrid" class="achievement-grid"></div>
+        </div>
+        <button id="recordsClose" type="button" class="primary-btn help-close">閉じる</button>
       </div>
     </div>
     <script src="portraits.js"></script>

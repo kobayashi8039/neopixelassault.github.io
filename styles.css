@@ -873,3 +873,88 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   .cs-text { font-size: 0.9rem; }
   .comms-toast-body { white-space: normal; }
 }
+
+/* ---------- Round 12: achievements / paints / daily missions ---------- */
+/* Achievement toast: a separate lightweight channel from the comms
+   toast (which is gated for dialogue). Gold, sits below the comms
+   toast, pointer-transparent, and is fed by a queue in game.js that
+   never fires during cutscenes or the upgrade choice. */
+.achievement-toast {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: calc(100% - 24px);
+  padding: 8px 16px 8px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 215, 0, 0.65);
+  background: rgba(26, 20, 4, 0.88);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5), 0 0 20px rgba(255, 215, 0, 0.28);
+  pointer-events: none;
+}
+.achievement-toast.hidden { display: none; }
+.achievement-toast-icon { color: #ffd700; font-size: 1.05rem; text-shadow: 0 0 10px rgba(255, 215, 0, 0.8); }
+.achievement-toast-body { margin: 0; font-size: 0.82rem; color: #fff3c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.achievement-toast-title { font-weight: 700; color: #ffd700; margin-right: 8px; letter-spacing: 0.08em; }
+
+/* Paint (skin) selector under the ship cards. Locked paints stay
+   visible but greyed, with their unlock condition as the sub-label. */
+.paint-select { margin-top: 12px; }
+.paint-select-title { margin: 0 0 8px; font-size: 0.85rem; color: var(--text-dim); letter-spacing: 0.12em; }
+.paint-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.paint-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  background: rgba(56, 225, 255, 0.07);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.paint-chip .paint-name { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.06em; }
+.paint-chip .paint-cond { font-size: 0.68rem; color: var(--text-dim); }
+.paint-chip.selected { border-color: #ffd700; background: rgba(255, 215, 0, 0.12); box-shadow: 0 0 14px rgba(255, 215, 0, 0.25); }
+.paint-chip.locked { opacity: 0.45; filter: grayscale(0.9); cursor: not-allowed; }
+.paint-chip:not(.locked):hover { border-color: rgba(125, 211, 252, 0.8); }
+
+/* Records panel (missions / achievements) reuses the help overlay
+   shell; only the inner lists are new. The card scrolls internally,
+   so a phone screen is never overflowed by the panel itself. */
+.records-card { width: min(94vw, 560px); }
+.records-note { margin: 8px 0 0; font-size: 0.72rem; color: var(--text-dim); }
+.mission-list { display: grid; gap: 8px; }
+.mission-row {
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  background: rgba(255, 255, 255, 0.03);
+}
+.mission-row.done { border-color: rgba(98, 255, 176, 0.55); background: rgba(98, 255, 176, 0.07); }
+.mission-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 0.85rem; }
+.mission-name { color: var(--text); font-weight: 700; }
+.mission-count { font-family: var(--font-num); color: var(--text-dim); font-size: 0.78rem; white-space: nowrap; }
+.mission-row.done .mission-count { color: var(--good); }
+.mission-bar { margin-top: 7px; height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.09); overflow: hidden; }
+.mission-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.mission-row.done .mission-bar-fill { background: var(--good); }
+.achievement-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.achievement-card {
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 215, 0, 0.5);
+  background: rgba(255, 215, 0, 0.06);
+}
+.achievement-card.locked { border-color: rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.02); opacity: 0.55; filter: grayscale(0.8); }
+.achievement-name { display: block; font-size: 0.82rem; font-weight: 700; color: #ffe96d; letter-spacing: 0.04em; }
+.achievement-card.locked .achievement-name { color: var(--text); }
+.achievement-desc { display: block; margin-top: 3px; font-size: 0.7rem; line-height: 1.45; color: var(--text-dim); }
