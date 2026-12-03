@@ -1127,11 +1127,13 @@ function spawnWave() {
       spiralAngle: 0, blinkTimer: 140, pendingBurst: 0, driftPhase: 0,
     };
     if (form === 'mother') {
-      // Secret boss: total effective HP is ~7x a normal boss of this
-      // stage. Each of the 4 parts holds 15% of the total; the center
-      // core holds the remaining 40% and is shielded until every part
-      // is destroyed.
-      const total = Math.round(baseHp * 7);
+      // Secret boss: total effective HP is ~0.7x a normal boss of
+      // this stage. (Rebalance: it launched at 7x, which players
+      // found far too tanky, so the total is now ~1/10 of that —
+      // stage 4: 581 -> 58.) Each of the 4 parts holds 15% of the
+      // total; the center core holds the remaining 40% and is
+      // shielded until every part is destroyed.
+      const total = Math.round(baseHp * 0.7);
       const partHp = Math.round(total * 0.15);
       const centerHp = total - partHp * 4;
       state.boss.hp = centerHp;
@@ -1275,13 +1277,16 @@ function detonateBomb() {
     const boss = state.boss;
     if (boss.form === 'mother' && !boss.centerOpen) {
       // Mother core, center locked: the bomb cannot reach the core,
-      // so the blast chews on the remaining parts instead
-      // (BOMB_ENEMY_DAMAGE x2 each). See the note at BOSS_FORMS.
+      // so the blast chews on the remaining parts instead — ~15% of
+      // each part's max HP (min 2). Scaled to the part so it stays
+      // proportional after the HP rebalance: the old flat
+      // BOMB_ENEMY_DAMAGE x2 = 12 would nearly one-shot a ~9 HP part.
+      // See the note at BOSS_FORMS.
       let hitAny = false;
       for (const part of boss.parts) {
         if (!part.alive) continue;
         hitAny = true;
-        part.hp -= BOMB_ENEMY_DAMAGE * 2;
+        part.hp -= Math.max(2, Math.round(part.maxHp * 0.15));
         part.flash = 6;
         if (part.hp <= 0) destroyMotherPart(boss, part);
       }
@@ -1447,9 +1452,9 @@ function bossPatternInterval(boss) {
 // Four parts (2 cannons, 2 sub-cores) shield the center core: while
 // any part lives, the center takes NO damage (bullets spark off the
 // shield). Bomb choice (documented): while the center is locked, a
-// bomb damages every remaining part by BOMB_ENEMY_DAMAGE x2 instead
-// of touching the center; once open, the center takes the usual
-// ~10%-of-max bomb damage like any other boss.
+// bomb damages every remaining part by ~15% of its max HP (min 2)
+// instead of touching the center; once open, the center takes the
+// usual ~10%-of-max bomb damage like any other boss.
 function motherPartPos(boss, part) {
   return { x: boss.x + part.dx, y: boss.y + part.dy };
 }
@@ -1869,9 +1874,18 @@ function updateEntities() {
     if (enemy.type === 'diver') {
       updateDiver(enemy);
     } else if (enemy.type === 'mini') {
-      // Minis keep the velocity they were born with and dart downward.
+      // Minis keep the velocity they were born with and dart downward,
+      // bouncing off the side margins like every other enemy. (Bug
+      // fix: they used to drift straight off the left/right edge and
+      // loop vertically forever — unreachable and unkillable, which
+      // soft-locked the wave, since advancing needs enemies === 0.
+      // Only a bomb, which hits the whole array, could clear them.)
       enemy.x += enemy.vx || 0;
       enemy.y += enemy.speedY;
+      if (enemy.x < 18 || enemy.x > canvas.width - 18) {
+        enemy.vx = -(enemy.vx || 0);
+        enemy.x = clamp(enemy.x, 18, canvas.width - 18);
+      }
     } else if (enemy.type === 'weaver') {
       enemy.x += Math.sin(enemy.phase * 2.4) * 2.6 + enemy.speedX * 0.3;
       enemy.y += enemy.speedY;
@@ -2028,7 +2042,13 @@ function resolveCollisions() {
     }
   }
 
-  state.enemies = state.enemies.filter((e) => e.y < canvas.height + 90);
+  // Cull: dead enemies parked below the screen — plus, as defence in
+  // depth, anything that somehow left play horizontally. Every spawn
+  // point sits inside the canvas (wave rows, cruiser pods, boss
+  // summons, splitter minis at the parent's position), so an enemy
+  // more than 120px past a side edge is lost for good; keeping it in
+  // the array would soft-lock the wave, which needs enemies === 0.
+  state.enemies = state.enemies.filter((e) => e.y < canvas.height + 90 && e.x > -120 && e.x < canvas.width + 120);
 
   const playerBox = getPlayerBounds();
   for (const bullet of state.enemyBullets) {
