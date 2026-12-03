@@ -255,6 +255,91 @@ const MIRA_CHEERS = [
 // toast, so Mira can never spam over the purification callouts.
 const MIRA_TOAST_GAP_MS = 4500;
 
+// ---------- Round 10: stage gimmicks ----------
+// Stages stop being palette swaps: most sectors now carry a named
+// hazard that changes how the space itself plays. The rotation is
+// authored, not random — stage 1 stays vanilla (the tutorial space),
+// each mechanic debuts alone, and combinations arrive from stage 7.
+// Gimmicks apply to NORMAL WAVES ONLY: the boss wave (wave 5) always
+// fights clean — spawnWave clears the field, and every gimmick tick /
+// render path is gated on there being no boss.
+// Intensity level rises every five stages (1: stages 2-6, 2: 7-11,
+// 3: 12+) and scales each gimmick mildly (see the tunings below).
+const GIMMICK_DEFS = {
+  debris: { label: '残骸ベルト' },
+  gravity: { label: '重力場' },
+  dark: { label: '暗黒宙域' },
+};
+const GIMMICK_TABLE = {
+  2: ['debris'],
+  3: ['gravity'],
+  4: ['debris'],
+  5: ['dark'],
+  6: ['gravity'],
+  7: ['debris', 'gravity'],
+  8: ['dark'],
+  9: ['debris', 'dark'],
+  10: ['gravity', 'dark'],
+  11: ['debris', 'gravity'],
+  12: ['debris', 'dark'],
+};
+// Beyond the authored table the combinations keep rotating.
+const GIMMICK_ROTATION_DEEP = [['debris', 'gravity'], ['gravity', 'dark'], ['debris', 'dark']];
+
+function gimmicksForStage(stage) {
+  if (stage < 2) return [];
+  if (GIMMICK_TABLE[stage]) return GIMMICK_TABLE[stage].slice();
+  return GIMMICK_ROTATION_DEEP[stage % 3].slice();
+}
+
+function gimmickLevelForStage(stage) {
+  return Math.min(3, 1 + Math.floor(Math.max(0, stage - 2) / 5));
+}
+
+// Debris blocks (残骸): drifting wreckage, NOT enemies. They never
+// join state.enemies, so they can never block wave-clear; they fall
+// off the bottom and despawn. Both sides' bullets die on them, they
+// can be shot apart (flat score, no combo feed, no drops — they are
+// terrain, not targets), and flying into one wrecks it and you.
+const DEBRIS_HP_BASE = 4; // + 2 per intensity level -> 6 / 8 / 10
+const DEBRIS_SCORE = 100;
+const DEBRIS_PURIFY = 1; // same slice as a graze: terrain cleared is sector restored
+const DEBRIS_INTERVALS = [200, 165, 130]; // frames between spawns, by level
+const DEBRIS_CAP_BASE = 4; // + level concurrent blocks -> 5 / 6 / 7
+
+// Gravity well (重力場): bends ENEMY bullets and drags the player
+// ship. Player bullets fly true (your fire control compensates —
+// and straight return fire keeps the well readable as a hazard, not
+// a tax on aiming). Enemy ships are unaffected: their drives hold
+// formation, only loose objects drift. The player pull peaks at
+// 2.0 px/frame at level 3, well under the slowest ship's thrust
+// (Nova, 5), so the well bends play but can never trap the ship.
+const GRAVITY_RADIUS_BASE = 135; // + 15 per level -> 135 / 150 / 165
+const GRAVITY_BULLET_ACCEL = [0.05, 0.065, 0.08]; // px/frame^2, by level
+const GRAVITY_BULLET_SPEED_CAP = 7;
+const GRAVITY_PLAYER_PULL = [1.5, 1.75, 2.0]; // px/frame at the centre, by level
+
+// Dark sector (暗黒宙域): a darkness mask with light punched out
+// around the ship, its muzzle and explosions; wreckage beacons glow
+// faintly. Enemy bullets are re-drawn glowing ON TOP of the mask, so
+// the one thing that can kill you is never hidden. Mira's searchlight
+// is the player light: it widens as purification rises — restoring
+// the sector literally brings the light back.
+const DARK_ALPHAS = [0.86, 0.89, 0.92]; // mask opacity, by level
+const DARK_LIGHT_BASE = [118, 110, 102]; // player light radius at 0%, by level
+const DARK_LIGHT_PER_PURIFY = 1.15; // + radius per purification % -> +115 at 100%
+
+const GIMMICK_BRIEFING_LINES = {
+  debris: { who: 'mira', text: 'この宙域、残骸ベルトだよ。漂う残骸は弾も機体も止める。盾にもなるけど、ぶつかると痛いよ' },
+  gravity: { who: 'mira', text: '重力場を検知。敵弾もアオイの機体も中心へ引かれる。流れに逆らって飛んで' },
+  dark: { who: 'mira', text: '暗黒宙域……視界はほぼゼロ。私の探照ライトを頼って。浄化が進めば、光は広がるよ' },
+};
+const GIMMICK_TOASTS = {
+  debris: '残骸接近！ 弾を防ぐ壁にもなるよ',
+  gravity: '重力場に入ったよ。弾道が曲がるから気をつけて',
+  dark: '暗黒宙域。私のライトの範囲だけが頼りだよ',
+};
+
 const sprites = {
   // ---- Player ships: fighter jets (nose, glass canopy, swept wings, twin nozzles) ----
   // FALCON: sleek standard-issue jet.
@@ -770,6 +855,17 @@ const state = {
   upgradeOffers: [],
   miraCharge: MIRA_CHARGE_MAX,
   miraCheerIdx: 0,
+  // Round 10 state. gimmicks / gimmickLevel / gravityWell are set per
+  // stage by setupGimmicksForStage(); debrisBlocks is the wreckage
+  // field (kept apart from enemies on purpose — see DEBRIS notes);
+  // gimmickSeen tracks which mechanics already got their first-
+  // encounter Mira toast this run.
+  gimmicks: [],
+  gimmickLevel: 1,
+  gravityWell: null,
+  debrisBlocks: [],
+  debrisTimer: 0,
+  gimmickSeen: {},
   powerSpawnTimer: 0,
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
@@ -1073,6 +1169,18 @@ const STAGE_BRIEFINGS = {
     { who: 'mira', text: 'サンセット層。軌道エレベーターが見えてきた。防衛が硬くなるよ' },
     { who: 'aoi', text: '上等。まとめて落とす' },
   ],
+  4: [
+    { who: 'mira', text: '深部層に到達。防衛網の中核が近いよ' },
+    { who: 'aoi', text: '……感じる。大きなのが、いる' },
+  ],
+  5: [
+    { who: 'mira', text: 'ここから先は未踏宙域。NOISEの再構築が追いついていないみたい' },
+    { who: 'aoi', text: 'なら、崩すだけ' },
+  ],
+  6: [
+    { who: 'mira', text: '汚染の波形が変わってきた。宙域そのものが牙を剥いてる' },
+    { who: 'aoi', text: 'まとめて浄化する' },
+  ],
   deep: [
     { who: 'mira', text: 'ノイズが防衛層を再構築したみたい。前より深い層だよ' },
     { who: 'aoi', text: '何度でも浄化する' },
@@ -1086,7 +1194,15 @@ const STAGE_CLEAR_LINES = [
 const RARE_TOAST_TEXT = 'あれ、汚染されてない輸送機！ 黄金のキャッシュを持ってるはず！';
 
 function briefingLines(stage) {
-  return STAGE_BRIEFINGS[stage] || STAGE_BRIEFINGS.deep;
+  const base = STAGE_BRIEFINGS[stage] || STAGE_BRIEFINGS.deep;
+  // Round 10: a gimmick sector is an "incident", and Mira briefs it
+  // as part of the stage briefing — one line per active mechanic, so
+  // the player learns what the space will do before it does it.
+  const lines = base.slice();
+  for (const g of gimmicksForStage(stage)) {
+    if (GIMMICK_BRIEFING_LINES[g]) lines.push(GIMMICK_BRIEFING_LINES[g]);
+  }
+  return lines;
 }
 
 function stageTransitionLines(clearedStage, newStage) {
@@ -1291,6 +1407,10 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.gameOverSceneShown = false;
   state.rareToastStage = 0;
   hideRareToast();
+  // Round 10: a fresh run re-arms every first-encounter toast and
+  // sets up the starting sector's gimmicks before its first wave.
+  state.gimmickSeen = {};
+  setupGimmicksForStage();
   spawnWave();
   updateHud();
 }
@@ -1367,6 +1487,9 @@ function pickWaveType(stage) {
 
 function spawnWave() {
   if (state.waveInStage === WAVES_PER_STAGE) {
+    // Round 10: the boss arena is clean — wreckage is swept away and
+    // every gimmick stays off for the whole boss wave.
+    state.debrisBlocks = [];
     const form = bossFormForStage(state.stage);
     const formDef = BOSS_FORMS[form];
     state.warningTimer = 150;
@@ -1417,7 +1540,10 @@ function spawnWave() {
     playScene(bossSceneLines(formDef.name), null);
     return;
   }
-  setBanner(state.waveInStage === 1 ? `STAGE ${state.stage}` : `WAVE ${state.waveInStage}`, state.waveInStage === 1 ? 'AREA START' : '', 90);
+  // Round 10: the stage banner names the sector's gimmick(s), so the
+  // hazard is announced before it is met.
+  const gimmickSub = state.gimmicks.map((g) => GIMMICK_DEFS[g].label).join(' ＋ ');
+  setBanner(state.waveInStage === 1 ? `STAGE ${state.stage}` : `WAVE ${state.waveInStage}`, state.waveInStage === 1 ? (gimmickSub || 'AREA START') : '', 90);
 
   const count = 6 + state.waveInStage * 2 + Math.min(state.stage, 7);
   for (let i = 0; i < count; i += 1) {
@@ -1557,6 +1683,15 @@ function detonateBomb() {
       enemy.dying = Math.min(18, Math.round(dist / 34));
     }
   }
+  // Round 10: the blast also chews through wreckage in the field —
+  // a bomb is the emergency broom for a clogged belt.
+  for (const block of state.debrisBlocks) {
+    if (block.dead) continue;
+    block.hp -= BOMB_ENEMY_DAMAGE;
+    block.flash = 6;
+    if (block.hp <= 0) destroyDebrisBlock(block);
+  }
+  state.debrisBlocks = state.debrisBlocks.filter((b) => !b.dead);
   if (state.boss) {
     const boss = state.boss;
     if (boss.form === 'mother' && !boss.centerOpen) {
@@ -1889,6 +2024,274 @@ function tickBossWarning(boss) {
   const lead = Math.min(24, Math.max(6, bossPatternInterval(boss) - 2));
   if (boss.fireCooldown === lead && bossAboutToFireMajor(boss)) {
     miraSupportToast(MIRA_WARN_BOSS);
+  }
+}
+
+// ---------- Round 10: stage gimmicks ----------
+// The per-stage setup: which mechanics are live, how strong they
+// are, and where the gravity well sits (deterministic per stage, so
+// a sector always has the same geography). Called from resetGame and
+// on every stage advance; it also sweeps the previous sector's
+// wreckage away.
+function setupGimmicksForStage() {
+  state.gimmicks = gimmicksForStage(state.stage);
+  state.gimmickLevel = gimmickLevelForStage(state.stage);
+  state.debrisBlocks = [];
+  state.debrisTimer = 60;
+  if (state.gimmicks.includes('gravity')) {
+    state.gravityWell = {
+      x: 170 + ((state.stage * 137) % 300),
+      y: 230 + ((state.stage * 89) % 180),
+      r: GRAVITY_RADIUS_BASE + 15 * (state.gimmickLevel - 1),
+    };
+  } else {
+    state.gravityWell = null;
+  }
+}
+
+// A gimmick only ever acts during normal waves of an active run:
+// never on the title screen, never while a boss is on the field.
+function gimmickActive(type) {
+  return state.started && !state.boss && state.gimmicks.includes(type);
+}
+
+function spawnDebrisBlock() {
+  const lvl = state.gimmickLevel;
+  const w = 36 + Math.random() * 18;
+  const h = 30 + Math.random() * 14;
+  state.debrisBlocks.push({
+    x: 50 + Math.random() * (canvas.width - 100),
+    y: -h,
+    w, h,
+    hp: DEBRIS_HP_BASE + 2 * lvl,
+    maxHp: DEBRIS_HP_BASE + 2 * lvl,
+    speed: 0.85 + 0.15 * lvl + Math.random() * 0.3,
+    phase: Math.random() * Math.PI * 2,
+    flash: 0,
+    dead: false,
+    pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((k * 53 + Math.floor(Math.random() * 40)) % 40) / 100),
+  });
+}
+
+function debrisBlockBox(b) {
+  return { x: b.x, y: b.y, w: b.w, h: b.h };
+}
+
+// A block is shot (or bombed) apart: flat score and a graze-sized
+// slice of purification — deliberately NO combo feed and NO drops,
+// so wreckage stays terrain you clear, not a farm. Crashing into a
+// block (reward=false) just wrecks it.
+function destroyDebrisBlock(b, reward = true) {
+  if (b.dead) return;
+  b.dead = true;
+  if (reward) {
+    state.score += DEBRIS_SCORE;
+    addPurification(DEBRIS_PURIFY);
+    addPopup(b.x, b.y - 10, `+${DEBRIS_SCORE}`, '#9fb6d9');
+  }
+  spawnParticles(b.x, b.y, { count: 12, colors: ['#8fa3c4', '#5b6b82', '#cfd8ff'], speed: 2.2, size: 2.6, gravity: 0.04, shape: 'debris' });
+  state.effects.push({ x: b.x, y: b.y, life: 12, maxLife: 12, color: '#9fb6d9', radius: 5, type: 'ring' });
+  playSfx('explosion');
+}
+
+// Per-frame gimmick tick, called from updateEntities (so scenes and
+// the upgrade choice freeze gimmicks along with everything else).
+function updateGimmicks() {
+  // First-encounter callouts: once per mechanic per run, retried
+  // until the shared toast gate actually lets one through.
+  if (!state.boss) {
+    for (const g of state.gimmicks) {
+      if (!state.gimmickSeen[g] && miraSupportToast(GIMMICK_TOASTS[g])) {
+        state.gimmickSeen[g] = true;
+      }
+    }
+  }
+
+  // --- debris belt ---
+  if (gimmickActive('debris')) {
+    state.debrisTimer -= 1;
+    if (state.debrisTimer <= 0) {
+      if (state.debrisBlocks.length < DEBRIS_CAP_BASE + state.gimmickLevel) spawnDebrisBlock();
+      state.debrisTimer = DEBRIS_INTERVALS[state.gimmickLevel - 1];
+    }
+  }
+  for (const b of state.debrisBlocks) {
+    b.y += b.speed;
+    b.x += Math.sin(state.time * 0.02 + b.phase) * 0.3;
+    if (b.flash > 0) b.flash -= 1;
+  }
+  // Wreckage that drifts past the bottom is gone for good — it can
+  // never linger and block anything.
+  state.debrisBlocks = state.debrisBlocks.filter((b) => !b.dead && b.y - b.h / 2 < canvas.height + 40);
+
+  // --- gravity well ---
+  if (gimmickActive('gravity') && state.gravityWell) {
+    const well = state.gravityWell;
+    const lvl = state.gimmickLevel;
+    const accel = GRAVITY_BULLET_ACCEL[lvl - 1];
+    for (const bullet of state.enemyBullets) {
+      const dx = well.x - bullet.x;
+      const dy = well.y - bullet.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 1 && d < well.r) {
+        bullet.vx += (dx / d) * accel;
+        bullet.vy += (dy / d) * accel;
+        const sp = Math.hypot(bullet.vx, bullet.vy);
+        if (sp > GRAVITY_BULLET_SPEED_CAP) {
+          bullet.vx = (bullet.vx / sp) * GRAVITY_BULLET_SPEED_CAP;
+          bullet.vy = (bullet.vy / sp) * GRAVITY_BULLET_SPEED_CAP;
+        }
+      }
+    }
+    // The ship is dragged too, weakest at the rim, strongest at the
+    // centre — and always weaker than the ship's own thrust.
+    const pdx = well.x - state.player.x;
+    const pdy = well.y - state.player.y;
+    const pd = Math.hypot(pdx, pdy);
+    if (pd > 1 && pd < well.r) {
+      const pull = GRAVITY_PLAYER_PULL[lvl - 1] * (1 - pd / well.r);
+      state.player.x += (pdx / pd) * pull;
+      state.player.y += (pdy / pd) * pull;
+      state.player.x = clamp(state.player.x, state.player.width / 2, canvas.width - state.player.width / 2);
+      state.player.y = clamp(state.player.y, 80, canvas.height - state.player.height / 2);
+    }
+  }
+}
+
+// ---------- Round 10: dark sector rendering ----------
+// Mira's searchlight radius around the ship: the base shrinks a
+// little as intensity rises, and purification buys it back — at
+// 100% the sector is nearly twice as visible as at 0%.
+function darkLightRadius() {
+  const base = DARK_LIGHT_BASE[state.gimmickLevel - 1] || DARK_LIGHT_BASE[0];
+  return base + state.purification * DARK_LIGHT_PER_PURIFY;
+}
+
+let darkCanvas = null;
+let lastDarkRender = null;
+
+// Draws the darkness mask over the finished play layer and then
+// re-draws both bullet streams glowing on top of it. Returns a small
+// report (also kept in lastDarkRender) so tests can verify the
+// fairness contract: lights punched, bullets re-drawn, none hidden.
+function drawDarkSector() {
+  lastDarkRender = null;
+  if (!gimmickActive('dark')) return null;
+  const radius = darkLightRadius();
+  if (!darkCanvas) darkCanvas = document.createElement('canvas');
+  if (darkCanvas.width !== canvas.width || darkCanvas.height !== canvas.height) {
+    darkCanvas.width = canvas.width;
+    darkCanvas.height = canvas.height;
+  }
+  const dctx = darkCanvas.getContext('2d');
+  dctx.save();
+  dctx.globalCompositeOperation = 'source-over';
+  dctx.clearRect(0, 0, darkCanvas.width, darkCanvas.height);
+  dctx.fillStyle = `rgba(3,4,14,${DARK_ALPHAS[state.gimmickLevel - 1]})`;
+  dctx.fillRect(0, 0, darkCanvas.width, darkCanvas.height);
+  dctx.globalCompositeOperation = 'destination-out';
+  const holes = [];
+  const punch = (x, y, r, strength = 1) => {
+    const grad = dctx.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, `rgba(0,0,0,${strength})`);
+    grad.addColorStop(0.7, `rgba(0,0,0,${strength * 0.85})`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    dctx.fillStyle = grad;
+    dctx.beginPath(); dctx.arc(x, y, r, 0, Math.PI * 2); dctx.fill();
+    holes.push({ x, y, r });
+  };
+  // The ship's searchlight, its muzzle flash, and every explosion
+  // bloom light the sector for a moment.
+  punch(state.player.x, state.player.y, radius);
+  if (state.muzzle > 0) punch(state.player.x, state.player.y - state.player.height / 2 - 4, 48, 0.9);
+  for (const effect of state.effects) {
+    if (effect.type === 'flash') punch(effect.x, effect.y, Math.max(34, effect.radius * 2.6), 0.9);
+  }
+  // Wreckage carries blinking emergency beacons: hazards stay
+  // faintly readable even outside the light.
+  for (const b of state.debrisBlocks) {
+    if (Math.floor(state.time / 30 + b.phase * 4) % 2 === 0) punch(b.x, b.y, 30, 0.5);
+  }
+  dctx.restore();
+  ctx.drawImage(darkCanvas, 0, 0);
+  // Fairness pass: tracers and enemy orbs are luminous — they are
+  // drawn again over the mask so a bullet is NEVER hidden by dark.
+  drawPlayerBullets();
+  drawEnemyBullets();
+  lastDarkRender = {
+    lightRadius: radius,
+    holes: holes.length,
+    enemyBullets: state.enemyBullets.length,
+    playerBullets: state.bullets.length,
+  };
+  return lastDarkRender;
+}
+
+// The gravity well's visual: slow counter-rotating swirl rings and a
+// faint boundary, so the player can read the radius they are being
+// pulled across. Drawn over the (pixelated) background, under the
+// entities, and only while the gimmick is live.
+function drawGravityWell() {
+  if (!gimmickActive('gravity') || !state.gravityWell) return;
+  const well = state.gravityWell;
+  ctx.save();
+  const cg = ctx.createRadialGradient(well.x, well.y, 0, well.x, well.y, well.r * 0.4);
+  cg.addColorStop(0, 'rgba(150,110,255,0.30)');
+  cg.addColorStop(1, 'rgba(150,110,255,0)');
+  ctx.fillStyle = cg;
+  ctx.beginPath(); ctx.arc(well.x, well.y, well.r * 0.4, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(170,140,255,${0.10 + 0.04 * Math.sin(state.time * 0.05)})`;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(well.x, well.y, well.r, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i < 3; i += 1) {
+    const rr = well.r * (0.38 + i * 0.22);
+    const a0 = state.time * (i % 2 === 0 ? 0.021 : -0.016) + i * 2.1;
+    ctx.strokeStyle = `rgba(190,160,255,${0.34 - i * 0.08})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(well.x, well.y, rr, a0, a0 + Math.PI * 1.25); ctx.stroke();
+  }
+  ctx.fillStyle = '#e6dcff';
+  ctx.shadowColor = '#a78bfa'; ctx.shadowBlur = 12;
+  ctx.beginPath(); ctx.arc(well.x, well.y, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// Wreckage rendering: chunky dark hull fragments with a lit rim —
+// visibly heavier than the background silhouettes, because these
+// ones are solid. A hit flash and a thin HP bar when damaged.
+function drawDebrisBlocks() {
+  for (const b of state.debrisBlocks) {
+    ctx.save();
+    ctx.beginPath();
+    for (let k = 0; k < b.pts.length; k += 1) {
+      const a = (k / b.pts.length) * Math.PI * 2;
+      const rr = b.pts[k];
+      const px = b.x + Math.cos(a) * (b.w / 2) * rr;
+      const py = b.y + Math.sin(a) * (b.h / 2) * rr;
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = b.flash > 0 ? '#dfe8fa' : 'rgba(43,54,78,0.96)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(190,210,245,0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    if (b.flash <= 0) {
+      ctx.strokeStyle = 'rgba(140,165,205,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(b.x - b.w * 0.28, b.y - b.h * 0.1);
+      ctx.lineTo(b.x + b.w * 0.1, b.y + b.h * 0.22);
+      ctx.moveTo(b.x - b.w * 0.05, b.y - b.h * 0.3);
+      ctx.lineTo(b.x + b.w * 0.3, b.y + b.h * 0.05);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (b.hp < b.maxHp) {
+      const barY = b.y + b.h / 2 + 5;
+      ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(b.x - 15, barY - 1, 30, 5);
+      ctx.fillStyle = '#3a2c10'; ctx.fillRect(b.x - 14, barY, 28, 3);
+      ctx.fillStyle = '#ffd166'; ctx.fillRect(b.x - 14, barY, (28 * b.hp) / b.maxHp, 3);
+    }
   }
 }
 
@@ -2461,6 +2864,12 @@ function updateEntities() {
   }
   state.enemyBullets = state.enemyBullets.filter((b) => b.y < canvas.height + 35 && b.x > -30 && b.x < canvas.width + 30);
 
+  // Round 10: gimmick tick — wreckage drift/spawn, gravity on enemy
+  // bullets and the ship, first-encounter callouts. Runs inside the
+  // active-play tick, so cutscenes and the upgrade choice freeze the
+  // hazards exactly like everything else.
+  updateGimmicks();
+
   for (const enemy of state.enemies) {
     // Bomb-killed enemies hang frozen until their staggered death lands.
     if (enemy.dying !== undefined) {
@@ -2617,6 +3026,9 @@ function advanceAfterWaveClear() {
   state.score += 3000;
   state.bombs = Math.min(bombCap(), state.bombs + 1);
   saveProgress();
+  // Round 10: the new sector brings its own gimmicks (and its own
+  // gravity-well geography); the old sector's wreckage is gone.
+  setupGimmicksForStage();
   spawnWave();
   // Round 8: the cleared sector stays at 100% on the HUD while the
   // transition scene plays; the new sector's meter starts when the
@@ -2627,6 +3039,21 @@ function advanceAfterWaveClear() {
 function resolveCollisions() {
   for (const bullet of state.bullets) {
     const bulletBox = { x: bullet.x, y: bullet.y, w: bullet.laser ? 8 : 6, h: bullet.laser ? 20 : 10 };
+    // Round 10: wreckage is solid — player fire dies on it (which is
+    // also what makes it useful as a shield against enemy fire).
+    let bulletSpent = false;
+    for (const block of state.debrisBlocks) {
+      if (block.dead) continue;
+      if (!collide(bulletBox, debrisBlockBox(block))) continue;
+      bullet.y = -100;
+      bulletSpent = true;
+      block.hp -= bullet.power;
+      block.flash = 5;
+      spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#ffffff', '#ffd166'], speed: 1.8, size: 1.4, gravity: 0.02 });
+      if (block.hp <= 0) destroyDebrisBlock(block);
+      break;
+    }
+    if (bulletSpent) continue;
     for (const enemy of state.enemies) {
       if (enemy.dying !== undefined) continue;
       if (!collide(bulletBox, getEnemyBounds(enemy))) continue;
@@ -2668,6 +3095,18 @@ function resolveCollisions() {
 
   const playerBox = getPlayerBounds();
   for (const bullet of state.enemyBullets) {
+    // Round 10: wreckage absorbs enemy fire too — a block between
+    // you and a drone is genuine cover.
+    let absorbed = false;
+    for (const block of state.debrisBlocks) {
+      if (block.dead) continue;
+      if (!collide({ x: bullet.x, y: bullet.y, w: 8, h: 8 }, debrisBlockBox(block))) continue;
+      bullet.y = canvas.height + 999;
+      absorbed = true;
+      spawnParticles(bullet.x, bullet.y, { count: 2, colors: ['#ff9fb0', '#ffffff'], speed: 1.4, size: 1.2, gravity: 0.02 });
+      break;
+    }
+    if (absorbed) continue;
     if (collide(playerBox, { x: bullet.x, y: bullet.y, w: 8, h: 8 })) {
       bullet.y = canvas.height + 999;
       playerHit();
@@ -2692,6 +3131,16 @@ function resolveCollisions() {
     if (enemy.dying !== undefined) continue;
     if (!collide(playerBox, getEnemyBounds(enemy))) continue;
     enemy.y = canvas.height + 120;
+    playerHit();
+  }
+
+  // Round 10: flying into wreckage wrecks the block and the ship
+  // alike. The crash grants no salvage (no score / purification) —
+  // and under a shield the ship simply smashes through.
+  for (const block of state.debrisBlocks) {
+    if (block.dead) continue;
+    if (!collide(playerBox, debrisBlockBox(block))) continue;
+    destroyDebrisBlock(block, false);
     playerHit();
   }
 
@@ -2737,6 +3186,10 @@ function resolveCollisions() {
   }
 
   state.powerups = state.powerups.filter((p) => p.y < canvas.height + 40);
+  // Round 10: sweep wreckage destroyed this pass.
+  if (state.debrisBlocks.some((b) => b.dead)) {
+    state.debrisBlocks = state.debrisBlocks.filter((b) => !b.dead);
+  }
   if (state.comboTimer > 0) state.comboTimer -= 1;
   else state.combo = 1;
 }
@@ -3264,8 +3717,10 @@ function drawMotherBoss(boss) {
   drawBossNameLabel(boss, -70);
 }
 
-function drawEntities() {
-  // player bullets: glowing tracers
+// Player tracers and enemy orbs live in their own functions: the
+// round-10 dark sector re-draws both streams on top of its darkness
+// mask, so a bullet is never hidden by the dark.
+function drawPlayerBullets() {
   for (const bullet of state.bullets) {
     ctx.save();
     ctx.shadowColor = '#52ffd9'; ctx.shadowBlur = 8;
@@ -3274,7 +3729,9 @@ function drawEntities() {
     ctx.fillStyle = '#ffffff'; ctx.fillRect(bullet.x - 1, bullet.y - 10, 2, 5);
     ctx.restore();
   }
-  // enemy bullets: pulsing orbs
+}
+
+function drawEnemyBullets() {
   for (const bullet of state.enemyBullets) {
     const pr = 3.6 + Math.sin(state.time * 0.35 + bullet.x * 0.08) * 1.1;
     ctx.save(); ctx.shadowColor = '#ff4f8a'; ctx.shadowBlur = 10;
@@ -3282,6 +3739,11 @@ function drawEntities() {
     ctx.fillStyle = '#ffd7e6'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr * 0.42, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
+}
+
+function drawEntities() {
+  drawPlayerBullets();
+  drawEnemyBullets();
   for (const enemy of state.enemies) {
     const shakeX = enemy.hitShake > 0 ? (Math.random() - 0.5) * 3 : 0;
     if (enemy.type === 'gold') {
@@ -3346,6 +3808,10 @@ function drawEntities() {
       ctx.textAlign = 'left';
     }
   }
+
+  // Round 10: solid wreckage sits in the play plane, over the enemy
+  // layer and under the pickups.
+  drawDebrisBlocks();
 
   for (const power of state.powerups) drawPowerup(power);
 
@@ -3671,9 +4137,14 @@ function frame() {
       resolveCollisions();
     }
   }
+  // Round 10: the gravity well reads over the restored background
+  // but under the ships; the dark sector veils the whole play layer
+  // (screen texts stay on top, so banners and warnings never drown).
+  drawGravityWell();
   drawEntities();
   drawNearDebris();
   drawDust();
+  drawDarkSector();
   drawScreenTexts();
   updateHud();
   updateDebugPanel();
@@ -3966,6 +4437,8 @@ function backToTitle() {
   state.effects = [];
   state.particles = [];
   state.popups = [];
+  // Round 10: no wreckage drifts onto the title screen.
+  state.debrisBlocks = [];
   state.boss = null;
   state.bossName = null;
   pendingEnemySpawns.length = 0;
