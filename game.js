@@ -1515,15 +1515,11 @@ function triggerSlowMo(scale, frames) {
 
 function onEnemyKilled(enemy) {
   if (enemy.type === 'gold') addPopup(enemy.x, enemy.y - 30, 'RARE!', '#ffd700');
-  // Round 8: every kill restores a slice of the sector, and the
-  // heavier kills punch the clock — gold gets a short freeze, the
-  // mid-class hulls get a freeze plus a beat of slow motion.
+  // Round 8: every kill restores a slice of the sector. (Fix v8b:
+  // regular-wave kills no longer punch the clock — the freeze /
+  // slow-mo during dodging was getting the player hit. Hit-stop is
+  // now reserved for boss defeats only.)
   addPurification(PURIFY_BY_TYPE[enemy.type] ?? PURIFY_DEFAULT);
-  if (enemy.type === 'gold') triggerHitStop(3);
-  else if (enemy.type === 'tank' || enemy.type === 'mortar' || enemy.type === 'splitter') {
-    triggerHitStop(6);
-    triggerSlowMo(0.3, 18);
-  }
   const gained = Math.floor(enemy.score * state.combo);
   state.score += gained;
   addPopup(enemy.x, enemy.y - 10, `+${gained}`, state.combo >= 5 ? '#ffe96d' : '#aef3ff');
@@ -1542,10 +1538,10 @@ function onEnemyKilled(enemy) {
 function playerHit() {
   if (state.player.invincible > 0) return;
   state.overdrive = 0;
-  // Round 8: a hit breaks the graze chain and stretches time for
-  // half a second — the "weight" of getting shot down.
+  // Round 8: a hit breaks the graze chain. (Fix v8b: the player-hit
+  // slow-mo is gone — stretching time right after a hit disrupted
+  // the recovery dodge. Time effects are boss-defeat only now.)
   state.grazeChain = 0;
-  triggerSlowMo(0.35, 30);
   state.hitsTaken += 1;
   if (!state.settings.invincibleMode) state.lives -= 1;
   state.player.invincible = 120;
