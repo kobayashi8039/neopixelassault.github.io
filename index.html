@@ -19,7 +19,7 @@
     <main class="game-shell">
       <header class="hud">
         <h1 class="visually-hidden">NEO PIXEL ASSAULT</h1>
-        <canvas id="logoCanvas" width="318" height="102" aria-hidden="true"></canvas>
+        <canvas id="logoCanvas" class="logo-canvas" width="318" height="102" aria-hidden="true"></canvas>
         <div class="title-cast">
           <div class="cast-member">
             <img id="castAoi" class="cast-avatar" alt="黒瀬アオイ" />
@@ -186,6 +186,7 @@
           <button id="continueButton" type="button" class="ghost-btn">セーブから再開</button>
         </div>
         <div class="menu-sub-actions">
+          <button id="helpButton" type="button" class="ghost-btn">遊び方</button>
           <button id="replayOpening" type="button" class="ghost-btn" hidden>OPを再生</button>
           <button id="endlessButton" type="button" class="ghost-btn" hidden>無限セクター（STAGE 13〜）</button>
         </div>
@@ -193,6 +194,31 @@
 
       <p class="controls">PC: ← ↑ ↓ → / W A S D ・ SPACE ・ SHIFT ・ P ・ M ・ ESC: タイトルへ / MOBILE: 仮想スティック + SHOT/BOMB/PAUSE</p>
     </main>
+    <div id="helpPanel" class="help-panel hidden" role="dialog" aria-modal="true" aria-label="遊び方">
+      <div class="help-card">
+        <h3 class="help-title">遊び方</h3>
+        <div class="help-section">
+          <h4>操作</h4>
+          <ul class="help-list">
+            <li><span class="help-key">移動</span>左スティック ／ 矢印キー・WASD</li>
+            <li><span class="help-key">ショット</span>SHOTボタン ／ SPACEキー（設定で「自動射撃」も選べます）</li>
+            <li><span class="help-key">ボム</span>BOMBボタン ／ SHIFTキー</li>
+            <li><span class="help-key">ポーズ</span>PAUSEボタン ／ Pキー</li>
+          </ul>
+        </div>
+        <div class="help-section">
+          <h4>システム</h4>
+          <ul class="help-list">
+            <li><span class="help-key">浄化</span>敵を倒すほど浄化メーターが溜まり、世界の解像度が戻っていきます</li>
+            <li><span class="help-key">グレイズ</span>敵弾にかすめると浄化とコンボが伸びます。当たり判定は機体中心の小さいコアだけです</li>
+            <li><span class="help-key">強化</span>ウェーブクリア時に3つの強化から1つ選べます（そのラン中だけ有効）</li>
+            <li><span class="help-key">ミラ</span>ミラサポートがREADYのとき、ピンチで一度だけ身代わりシールドが発動します</li>
+            <li><span class="help-key">機体</span>FALCON＝バランス型／RAPTOR＝高速・連射／NOVA＝重装・高火力。タイトルのカードで選べます</li>
+          </ul>
+        </div>
+        <button id="helpClose" type="button" class="primary-btn help-close">閉じる</button>
+      </div>
+    </div>
     <script src="portraits.js"></script>
     <script src="game.js"></script>
     <script>

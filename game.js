@@ -57,6 +57,9 @@ const endingPanel = document.getElementById('endingPanel');
 const endingStatsEl = document.getElementById('endingStats');
 const endingTitleButton = document.getElementById('endingTitleButton');
 const endlessButton = document.getElementById('endlessButton');
+const helpButton = document.getElementById('helpButton');
+const helpPanel = document.getElementById('helpPanel');
+const helpClose = document.getElementById('helpClose');
 const castAoi = document.getElementById('castAoi');
 const castMira = document.getElementById('castMira');
 const castGreeting = document.getElementById('castGreeting');
@@ -109,6 +112,31 @@ const PURIFIED_BANNER_FRAMES = 170;
 // hitbox (without touching it) counts as a graze.
 const GRAZE_RANGE = 24;
 const GRAZE_CHAIN_CAP = 8;
+
+// ---------- Fix v12: danmaku core hitbox + upgrade pacing ----------
+// The player's collision box is a small core at the ship's centre
+// (classic danmaku practice): the sprite is ~66x60, but only this
+// 14x14 core can be hit. Graze is measured from this box's edge, so
+// the graze ring hugs the core. Pickups keep using the full sprite
+// box (getPlayerSpriteBounds) so they stay forgiving.
+const PLAYER_HITBOX_W = 14;
+const PLAYER_HITBOX_H = 14;
+const PLAYER_CORE_RING_R = 7; // drawn marker ring radius (= hitbox half-width)
+const PLAYER_CORE_DOT_R = 3;
+// Upgrade pacing: the choice no longer slams in on the same frame
+// as the wave clear. A WAVE CLEAR beat plays first, the cards fade
+// in with input locked briefly (a finger still holding SHOT from
+// the clear cannot fat-finger a card), the pick is highlighted, and
+// a short READY beat plays before the next wave drops. ~2.1s added.
+const UPGRADE_BANNER_FRAMES = 54; // ~0.9s WAVE CLEAR beat
+const UPGRADE_INPUT_LOCK_FRAMES = 30; // ~0.5s no-input window on the cards
+const UPGRADE_PICK_FRAMES = 30; // ~0.5s chosen-card highlight
+const UPGRADE_READY_FRAMES = 42; // ~0.7s READY beat before the wave
+// HUD meters: the bomb/life tracks always render this many slots
+// (bomb max = cap 7: 5 base + 2 from the bomb upgrade), so the
+// meters row can never change width when a count changes.
+const BOMB_METER_SLOTS = 7;
+const LIFE_METER_SLOTS = 5;
 
 // ---------- Round 9: wave-between upgrades + Mira support ----------
 // The plan's second pillar: give the player decisions, and put Mira
@@ -885,6 +913,12 @@ const state = {
   upgrades: { rapid: 0, power: 0, spread: 0, speed: 0, shield: 0, bomb: 0, graze: 0, purify: 0 },
   upgradeChoosing: false,
   upgradeOffers: [],
+  // Fix v12: the choice is a paced sequence (see tickUpgradePacing):
+  // 'banner' -> 'cards' -> 'picked' -> 'ready' -> wave spawns.
+  upgradePhase: null,
+  upgradeTimer: 0,
+  upgradeLockTimer: 0,
+  upgradePickedIdx: -1,
   miraCharge: MIRA_CHARGE_MAX,
   miraCheerIdx: 0,
   // Round 10 state. gimmicks / gimmickLevel / gravityWell are set per
@@ -1146,13 +1180,25 @@ function updateHud() {
   scoreEl.textContent = `SCORE: ${String(state.score).padStart(6, '0')}`;
   livesEl.textContent = `LIVES: ${state.settings.invincibleMode ? '∞' : state.lives}`;
   hitsEl.textContent = `HITS: ${state.hitsTaken}`;
-  bombMeter.innerHTML = Array.from({ length: bombCap() }, (_, i) => `<span class="bomb-dot ${i < state.bombs ? 'active' : ''}"></span>`).join('');
+  // Fix v12: the bomb track always renders BOMB_METER_SLOTS slots,
+  // so its width never changes when the bomb upgrade raises the cap
+  // mid-run (the old code rendered bombCap() dots — the row grew,
+  // shoved the MIRA indicator off the right edge, and shifted the
+  // whole layout under the player's thumbs).
+  const bombSlots = Array.from({ length: BOMB_METER_SLOTS }, (_, i) => {
+    const cls = i < state.bombs ? ' active' : i < bombCap() ? '' : ' locked';
+    return `<span class="bomb-dot${cls}"></span>`;
+  });
+  if (state.bombs > BOMB_METER_SLOTS) bombSlots.push(`<span class="meter-more">×${state.bombs}</span>`);
+  bombMeter.innerHTML = bombSlots.join('');
   if (miraSupportEl) {
     const miraReady = state.miraCharge >= MIRA_CHARGE_MAX;
     miraSupportEl.textContent = miraReady ? 'MIRA: READY' : `MIRA: ${Math.floor((state.miraCharge / MIRA_CHARGE_MAX) * 100)}%`;
     miraSupportEl.classList.toggle('ready', miraReady);
   }
-  lifeMeter.innerHTML = Array.from({ length: 5 }, (_, i) => `<span class="life-dot ${i < state.lives ? 'active' : ''}"></span>`).join('');
+  const lifeSlots = Array.from({ length: LIFE_METER_SLOTS }, (_, i) => `<span class="life-dot ${i < state.lives ? 'active' : ''}"></span>`);
+  if (state.lives > LIFE_METER_SLOTS) lifeSlots.push(`<span class="meter-more">×${state.lives}</span>`);
+  lifeMeter.innerHTML = lifeSlots.join('');
   stageEl.textContent = `STAGE: ${state.stage}`;
   waveEl.textContent = `WAVE: ${state.waveInStage}/${WAVES_PER_STAGE}`;
   const weaponTimerSec = state.player.weapon === 'TRIPLE' && state.player.weaponTimer > 0
@@ -1551,6 +1597,11 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.upgrades = { rapid: 0, power: 0, spread: 0, speed: 0, shield: 0, bomb: 0, graze: 0, purify: 0 };
   state.upgradeChoosing = false;
   state.upgradeOffers = [];
+  state.upgradePhase = null;
+  state.upgradeTimer = 0;
+  state.upgradeLockTimer = 0;
+  state.upgradePickedIdx = -1;
+  if (upgradePanel) upgradePanel.classList.remove('locked');
   state.miraCharge = MIRA_CHARGE_MAX;
   state.miraCheerIdx = 0;
   if (upgradePanel) upgradePanel.classList.add('hidden');
@@ -1921,6 +1972,16 @@ function enemyDrawSprite(enemy) {
 }
 
 function getPlayerBounds() {
+  // Fix v12: only the small central core can be hit (danmaku
+  // practice) — the ~66x60 sprite is just the visual. Enemy bullets,
+  // enemy ships, wreckage and the boss all test against this box,
+  // and the graze ring is measured from its edge.
+  return { x: state.player.x, y: state.player.y, w: PLAYER_HITBOX_W, h: PLAYER_HITBOX_H };
+}
+
+// The full sprite box — used where generosity matters (powerup
+// pickups), never for taking damage.
+function getPlayerSpriteBounds() {
   return { x: state.player.x, y: state.player.y, w: state.player.width, h: state.player.height };
 }
 
@@ -2129,18 +2190,33 @@ function openUpgradeChoice() {
       keyEl.className = 'up-key';
       keyEl.textContent = `${idx + 1}`;
       btn.appendChild(keyEl);
+      btn.style.animationDelay = `${idx * 70}ms`;
       btn.addEventListener('click', () => chooseUpgrade(idx));
       upgradeCardsEl.appendChild(btn);
     });
   }
-  if (upgradePanel) upgradePanel.classList.remove('hidden');
-  playSfx('powerup');
+  // Fix v12 pacing: the panel does NOT appear yet. The sequence
+  // starts with a WAVE CLEAR beat over the frozen field; the cards
+  // fade in when tickUpgradePacing moves to the 'cards' phase.
+  state.upgradePhase = 'banner';
+  state.upgradeTimer = UPGRADE_BANNER_FRAMES;
+  state.upgradeLockTimer = 0;
+  state.upgradePickedIdx = -1;
+  if (upgradePanel) upgradePanel.classList.add('hidden');
+  setBanner('WAVE CLEAR', '', UPGRADE_BANNER_FRAMES, '#ffe96d');
 }
 
 function closeUpgradeChoice() {
   state.upgradeChoosing = false;
   state.upgradeOffers = [];
-  if (upgradePanel) upgradePanel.classList.add('hidden');
+  state.upgradePhase = null;
+  state.upgradeTimer = 0;
+  state.upgradeLockTimer = 0;
+  state.upgradePickedIdx = -1;
+  if (upgradePanel) {
+    upgradePanel.classList.add('hidden');
+    upgradePanel.classList.remove('locked');
+  }
 }
 
 function applyUpgrade(id) {
@@ -2163,13 +2239,70 @@ function applyUpgrade(id) {
 
 function chooseUpgrade(idx) {
   if (!state.upgradeChoosing) return;
+  // Fix v12 pacing: picks only land while the cards are up AND the
+  // opening input lock has expired — a finger still holding SHOT
+  // from the wave clear cannot fat-finger a card, and keys/clicks
+  // during the banner / highlight / ready beats are ignored.
+  if (state.upgradePhase !== 'cards' || state.upgradeLockTimer > 0) return;
   const offer = state.upgradeOffers[idx];
   if (!offer) return;
   applyUpgrade(offer.id);
+  state.upgradePickedIdx = idx;
+  // The chosen card glows for a beat before the field resets.
+  if (upgradeCardsEl) {
+    const card = upgradeCardsEl.children[idx];
+    if (card && card.classList) card.classList.add('picked');
+  }
+  state.upgradePhase = 'picked';
+  state.upgradeTimer = UPGRADE_PICK_FRAMES;
+  updateHud();
+}
+
+// Fix v12: the upgrade sequence is a small state machine ticking in
+// REAL frames from frame() (like the purification banner), because
+// updateEntities is frozen for the whole choice:
+//   banner (WAVE CLEAR beat, cards still hidden)
+//   -> cards (panel fades in, input locked briefly, then picks land)
+//   -> picked (chosen card highlighted)
+//   -> ready (READY beat over the empty field)
+//   -> finish: rewards + next wave land (finishUpgradeChoice).
+function tickUpgradePacing() {
+  // The canvas banner's life normally ticks inside updateEntities,
+  // which is frozen while choosing — tick it here so the WAVE
+  // CLEAR / READY beats fade on schedule.
+  if (state.banner) {
+    state.banner.life -= 1;
+    if (state.banner.life <= 0) state.banner = null;
+  }
+  if (state.upgradeLockTimer > 0) {
+    state.upgradeLockTimer -= 1;
+    if (state.upgradeLockTimer === 0 && upgradePanel) upgradePanel.classList.remove('locked');
+  }
+  if (state.upgradeTimer > 0) state.upgradeTimer -= 1;
+  if (state.upgradeTimer > 0) return;
+  if (state.upgradePhase === 'banner') {
+    state.upgradePhase = 'cards';
+    state.upgradeLockTimer = UPGRADE_INPUT_LOCK_FRAMES;
+    if (upgradePanel) {
+      upgradePanel.classList.remove('hidden');
+      upgradePanel.classList.add('locked');
+    }
+    playSfx('powerup');
+  } else if (state.upgradePhase === 'picked') {
+    if (upgradePanel) upgradePanel.classList.add('hidden');
+    setBanner('READY', '', UPGRADE_READY_FRAMES, '#62ffb0');
+    state.upgradePhase = 'ready';
+    state.upgradeTimer = UPGRADE_READY_FRAMES;
+  } else if (state.upgradePhase === 'ready') {
+    finishUpgradeChoice();
+  }
+}
+
+function finishUpgradeChoice() {
   closeUpgradeChoice();
   // The wave-clear rewards and the next wave land only after the
-  // pick, so the frozen field the player left is the one they return
-  // to (plus the new wave dropping in).
+  // full sequence, so the frozen field the player left is the one
+  // they return to (plus the new wave dropping in).
   state.waveInStage += 1;
   state.score += 350;
   state.combo = 1;
@@ -3571,8 +3704,12 @@ function resolveCollisions() {
     advanceAfterWaveClear();
   }
 
+  // Fix v12: pickups test against the full sprite box, not the
+  // small damage core — flying close enough to brush an item with
+  // a wingtip still collects it.
+  const pickupBox = getPlayerSpriteBounds();
   for (const power of state.powerups) {
-    if (!collide(playerBox, { x: power.x, y: power.y, w: 16, h: 16 })) continue;
+    if (!collide(pickupBox, { x: power.x, y: power.y, w: 16, h: 16 })) continue;
     addPopup(power.x, power.y - 12, power.kind.toUpperCase(), '#7bd9ff');
     spawnParticles(power.x, power.y, { count: 10, colors: ['#7bd9ff', '#ffffff'], speed: 2, size: 1.8, gravity: 0 });
     power.y = canvas.height + 100;
@@ -4176,6 +4313,29 @@ function drawEnemyBullets() {
   }
 }
 
+// Fix v12: the true hitbox is a small core at the ship's centre —
+// draw it as a glowing marker (ring = the exact hitbox edge, dot =
+// the centre) so the player can always read what can actually be
+// hit. Drawn outside the invincibility blink so it never flickers
+// away mid-dodge.
+function drawPlayerCore() {
+  const pulse = 0.75 + 0.25 * Math.sin(state.time * 0.15);
+  ctx.save();
+  ctx.strokeStyle = `rgba(140, 245, 255, ${0.85 * pulse})`;
+  ctx.lineWidth = 1.6;
+  ctx.shadowColor = '#6ee7ff';
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.arc(state.player.x, state.player.y, PLAYER_CORE_RING_R, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.arc(state.player.x, state.player.y, PLAYER_CORE_DOT_R, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawEntities() {
   drawPlayerBullets();
   drawEnemyBullets();
@@ -4299,6 +4459,8 @@ function drawEntities() {
       ctx.restore();
     }
   }
+  // Fix v12: the hitbox core marker rides on top of the ship.
+  if (state.started) drawPlayerCore();
 
   // particles
   for (const pt of state.particles) {
@@ -4543,6 +4705,9 @@ function frame() {
     if (state.purifiedBanner.life <= 0) state.purifiedBanner = null;
   }
   if (state.purifySweep > 0) state.purifySweep -= 1;
+  // Fix v12: the upgrade pacing sequence ticks in real frames too —
+  // the world (and its normal timers) stay frozen while choosing.
+  if (state.upgradeChoosing) tickUpgradePacing();
   // Slow-mo clock: ticks in real frames (including during scenes and
   // pauses, so an effect triggered on a stage boundary cannot leak
   // into the next stage), and is converted to whole update steps via
@@ -4921,6 +5086,10 @@ function backToTitle() {
 
 startButton.addEventListener('click', startFromNewGame);
 continueButton.addEventListener('click', startFromSave);
+// Fix v12: how-to-play overlay on the title screen.
+if (helpButton && helpPanel) helpButton.addEventListener('click', () => helpPanel.classList.remove('hidden'));
+if (helpClose && helpPanel) helpClose.addEventListener('click', () => helpPanel.classList.add('hidden'));
+if (helpPanel) helpPanel.addEventListener('click', (e) => { if (e.target === helpPanel) helpPanel.classList.add('hidden'); });
 backToTitleButton.addEventListener('click', backToTitle);
 if (endlessButton) endlessButton.addEventListener('click', startFromEndless);
 if (endingTitleButton) {
@@ -4938,6 +5107,15 @@ shipCards.forEach((card) => {
 playerSkinSelect.addEventListener('change', () => selectShip(playerSkinSelect.value));
 
 window.addEventListener('keydown', (event) => {
+  if (helpPanel && !helpPanel.classList.contains('hidden')) {
+    // The how-to-play overlay swallows keys while open; a close key
+    // dismisses it instead of leaking into the title shortcuts.
+    if (event.code === 'Escape' || event.code === 'Enter' || event.code === 'Space') {
+      event.preventDefault();
+      helpPanel.classList.add('hidden');
+    }
+    return;
+  }
   if (state.cutscene) {
     // During a cutscene only advance / skip keys work; everything else is
     // swallowed so gameplay input and Escape-to-title cannot leak through.

@@ -139,14 +139,26 @@ body {
 
 /* Round 8 purification meter: sits in the same meters row as the
    boss bar, tinted green so the two bars never read as the same stat. */
-#purifyLabel { white-space: nowrap; margin-left: 6px; }
+#purifyLabel { white-space: nowrap; margin-left: 6px; flex: 0 0 auto; }
 #purifyBar::-webkit-progress-value { background: linear-gradient(90deg, #34f5c5, #62ffb0); border-radius: 999px; }
 #purifyBar::-moz-progress-bar { background: linear-gradient(90deg, #34f5c5, #62ffb0); border-radius: 999px; }
-#purifyPct { font-family: var(--font-num); min-width: 3.4em; color: #a9ffd9; }
+#purifyPct { font-family: var(--font-num); min-width: 2.9em; color: #a9ffd9; flex: 0 0 auto; text-align: right; }
 
-.meters { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--text-dim); }
-.bomb-meter { display: flex; gap: 4px; margin-left: 6px; }
-.life-meter { display: flex; gap: 4px; margin-left: 6px; }
+/* Fix v12: the meters row is a fixed-height, no-wrap strip. Every
+   child either has a fixed width (dot tracks — the JS now always
+   renders the max slot count), shrinks gracefully (the two bars,
+   min-width: 0 territory) or is flex-none (labels, %, MIRA), so the
+   row can never overflow the screen or change height mid-run. The
+   boss label in particular gets nowrap + ellipsis: squeezed into a
+   flex column it used to render vertically, one kana per line. */
+.meters { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--text-dim); flex-wrap: nowrap; overflow: hidden; height: 24px; }
+#bossLabel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; max-width: 120px; }
+#bossBar { flex: 1 1 36px; min-width: 28px; }
+#purifyBar { flex: 1 1 36px; min-width: 24px; }
+.bomb-meter { display: flex; gap: 4px; margin-left: 6px; flex: 0 0 auto; align-items: center; }
+.life-meter { display: flex; gap: 4px; margin-left: 6px; flex: 0 0 auto; align-items: center; }
+.bomb-dot.locked { opacity: 0.32; }
+.meter-more { font-family: var(--font-num); font-size: 0.72rem; color: var(--text); white-space: nowrap; }
 .bomb-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(143, 239, 255, 0.6); background: rgba(255, 255, 255, 0.06); }
 .bomb-dot.active { background: var(--danger); border-color: var(--danger); box-shadow: 0 0 8px rgba(255, 124, 159, 0.8); }
 .life-dot { width: 10px; height: 10px; transform: rotate(45deg); border-radius: 2px; border: 1px solid rgba(159, 255, 255, 0.6); background: rgba(255, 255, 255, 0.06); }
@@ -173,14 +185,37 @@ progress::-moz-progress-bar { background: linear-gradient(90deg, #ff5b8d, #f472b
    full header). Toggled via body.in-game from game.js. */
 body.in-game .hud { padding: 8px 10px; }
 body.in-game .hud h1 { display: none; }
-body.in-game .logo-canvas, body.in-game .title-cast { display: none; }
+/* Fix v12 root cause: this rule used to select only .logo-canvas,
+   but the canvas carried just id="logoCanvas" (no class), so the
+   full title logo stayed on screen for the whole run and pushed
+   the play UI past one phone screen. The element now has the class
+   AND the id selector is listed here as a belt-and-braces. */
+body.in-game #logoCanvas, body.in-game .logo-canvas, body.in-game .title-cast { display: none; }
 body.in-game .stats { margin-top: 0; gap: 4px; }
 body.in-game .stats span { font-size: 0.74rem; padding: 2px 8px; }
 body.in-game #hits, body.in-game #weapon { display: none; }
-body.in-game .meters { margin-top: 4px; font-size: 0.7rem; }
+body.in-game .meters { margin-top: 4px; font-size: 0.7rem; height: 20px; gap: 6px; }
+body.in-game #bossLabel { max-width: 84px; }
 body.in-game .bomb-dot, body.in-game .life-dot { width: 8px; height: 8px; }
 body.in-game .hud-actions { margin-top: 4px; }
 body.in-game .hud-actions .ghost-btn { padding: 4px 10px; font-size: 0.78rem; border-radius: 999px; }
+
+/* ---------- Fix v12: one-screen play layout ---------- */
+/* While a run is active the whole UI — compact header, battlefield
+   and touch deck — fits the phone screen exactly: no page scroll,
+   and nothing can shove the canvas or the deck around when HUD
+   content changes. The shell becomes a 100dvh flex column; the
+   game area takes whatever height is left (min-height: 0 lets it
+   shrink) and the canvas letterboxes inside it via object-fit,
+   keeping its 640x800 aspect. The title screen keeps the normal
+   scrolling layout. */
+body.in-game { height: 100dvh; padding: 6px; overflow: hidden; }
+body.in-game .game-shell { height: 100%; max-height: 100%; padding: 10px; gap: 8px; }
+body.in-game .hud { flex: 0 0 auto; width: 100%; }
+body.in-game .controls { display: none; }
+body.in-game .game-area { flex: 1 1 auto; min-height: 0; width: 100%; }
+body.in-game canvas#game { width: 100%; height: 100%; object-fit: contain; }
+body.in-game .touch-deck { flex: 0 0 auto; width: min(100%, 640px); }
 
 /* ---------- Buttons ---------- */
 button {
@@ -636,7 +671,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .comms-toast-name { color: var(--accent); font-weight: 800; margin-right: 8px; letter-spacing: 0.08em; }
 
 /* ---------- Mira support charge (HUD) ---------- */
-.mira-support { font-weight: 700; letter-spacing: 0.06em; color: var(--text-dim); white-space: nowrap; }
+.mira-support { font-weight: 700; letter-spacing: 0.06em; color: var(--text-dim); white-space: nowrap; flex: 0 0 auto; }
 .mira-support.ready { color: #6ee7ff; text-shadow: 0 0 8px rgba(110, 231, 255, 0.55); }
 
 /* ---------- Upgrade choice (round 9) ---------- */
@@ -693,6 +728,22 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 }
 .upgrade-hint { margin: 10px 0 2px; font-size: 0.72rem; color: var(--text-dim); letter-spacing: 0.08em; }
 
+/* Fix v12 pacing: when the panel opens (after the WAVE CLEAR beat)
+   the cards fade/slide in staggered (per-card animation-delay is
+   set inline by game.js); during the opening input lock the cards
+   ignore taps entirely; the picked card glows gold for its beat. */
+.upgrade-panel:not(.hidden) .upgrade-card { animation: upgradeCardIn 0.32s ease both; }
+@keyframes upgradeCardIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.upgrade-panel.locked .upgrade-card { pointer-events: none; }
+.upgrade-card.picked {
+  border-color: #ffe96d;
+  background: rgba(255, 233, 109, 0.16);
+  box-shadow: 0 0 22px rgba(255, 233, 109, 0.45);
+}
+
 /* Round 11: campaign-clear results — same glass language as the
    upgrade panel, gold for the finale. */
 .ending-panel {
@@ -734,6 +785,63 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   .upgrade-cards { gap: 7px; }
   .upgrade-card { padding: 10px 5px 8px; }
   .upgrade-card .up-desc { font-size: 0.68rem; }
+}
+
+/* ---------- How to play (fix v12) ---------- */
+/* A fixed overlay above the title screen — opening it never moves
+   the title layout underneath. */
+.help-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(3, 5, 12, 0.72);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.help-panel.hidden { display: none; }
+.help-card {
+  width: min(94vw, 520px);
+  max-height: 88dvh;
+  overflow-y: auto;
+  padding: 20px 20px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--panel-border);
+  background: linear-gradient(180deg, rgba(16, 26, 54, 0.97), rgba(8, 13, 30, 0.97));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 32px rgba(56, 225, 255, 0.12);
+}
+.help-title { margin: 0 0 6px; font-size: 1.1rem; letter-spacing: 0.2em; color: var(--accent); text-align: center; }
+.help-section h4 { margin: 14px 0 6px; font-size: 0.82rem; letter-spacing: 0.16em; color: var(--text-dim); }
+.help-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.help-list li { font-size: 0.88rem; line-height: 1.55; color: var(--text); }
+.help-key {
+  display: inline-block;
+  min-width: 4.2em;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(56, 225, 255, 0.10);
+  color: #aef3ff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+.help-close { display: block; margin: 18px auto 2px; padding: 10px 34px; }
+
+/* Fix v12: on narrow phones the meters row tightens (smaller type,
+   tighter gaps) so every indicator — MIRA included — stays on
+   screen; the two bars absorb whatever space is left. */
+@media (max-width: 480px) {
+  .meters { gap: 5px; font-size: 0.68rem; }
+  .bomb-meter, .life-meter { margin-left: 2px; gap: 3px; }
+  #purifyLabel { margin-left: 2px; }
+  body.in-game .meters { font-size: 0.64rem; }
+  body.in-game #bossLabel { max-width: 64px; }
 }
 
 @media (max-width: 760px) {
