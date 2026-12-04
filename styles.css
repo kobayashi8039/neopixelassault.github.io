@@ -958,3 +958,90 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .achievement-name { display: block; font-size: 0.82rem; font-weight: 700; color: #ffe96d; letter-spacing: 0.04em; }
 .achievement-card.locked .achievement-name { color: var(--text); }
 .achievement-desc { display: block; margin-top: 3px; font-size: 0.7rem; line-height: 1.45; color: var(--text-dim); }
+/* Round 13: per-achievement progress (current / target + thin bar). */
+.achievement-progress { display: block; margin-top: 6px; font-family: var(--font-num); font-size: 0.72rem; color: var(--text-dim); white-space: nowrap; }
+.achievement-card:not(.locked) .achievement-progress { color: var(--good); }
+.achievement-bar { margin-top: 5px; height: 5px; }
+.achievement-card:not(.locked) .achievement-bar .mission-bar-fill { background: var(--good); }
+
+/* ---------- Debug menu (round 13, code-unlocked) ---------- */
+/* The numeric boss HP sits inside the meters row but is display:none
+   unless the debug HP toggle is on, so the round-12 HUD layout is
+   untouched in normal play. */
+.boss-hp-text { font-family: var(--font-num); font-size: 0.72rem; font-weight: 700; color: #ff9db0; white-space: nowrap; flex: 0 0 auto; }
+.boss-hp-text.hidden { display: none; }
+.debug-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+.debug-code-row input {
+  width: 7.5em;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-family: var(--font-num);
+  font-size: 0.82rem;
+  text-align: center;
+  letter-spacing: 0.3em;
+}
+.debug-code-row input:disabled { opacity: 0.45; }
+.debug-code-state { font-size: 0.74rem; color: var(--good); min-height: 1em; }
+.debug-menu-card { width: min(94vw, 480px); }
+/* The debug card packs three sections plus eight stepper rows; tighten
+   its spacing (debug card only) so the whole panel, close button
+   included, fits a phone screen without internal scrolling. */
+.debug-menu-card { padding: 14px 16px 12px; }
+.debug-menu-card .help-title { margin-bottom: 2px; }
+.debug-menu-card .help-section h4 { margin: 8px 0 4px; }
+.debug-menu-card .debug-toggle { padding: 4px 2px; }
+.debug-menu-card .debug-upgrade-list { gap: 4px; }
+.debug-menu-card .debug-upgrade-row { padding: 4px 9px; }
+.debug-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  font-size: 0.9rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.debug-stage-row { display: flex; align-items: center; gap: 10px; }
+.debug-stage-row input {
+  width: 5.5em;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-family: var(--font-num);
+  font-size: 0.9rem;
+  text-align: center;
+}
+.debug-upgrade-list { display: grid; gap: 6px; }
+.debug-upgrade-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+}
+.debug-upgrade-name { flex: 1 1 auto; font-size: 0.84rem; color: var(--text); }
+.debug-upgrade-val { font-family: var(--font-num); font-size: 0.78rem; color: var(--text-dim); white-space: nowrap; min-width: 5.6em; text-align: center; }
+.debug-step-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  font-size: 1rem;
+  line-height: 1;
+  flex: 0 0 auto;
+}

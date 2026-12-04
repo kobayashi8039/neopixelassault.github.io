@@ -71,6 +71,20 @@ const paintRowEl = document.getElementById('paintRow');
 const achievementToastEl = document.getElementById('achievementToast');
 const achievementToastTitleEl = document.getElementById('achievementToastTitle');
 const achievementToastTextEl = document.getElementById('achievementToastText');
+// Round 13: debug menu (code-unlocked) elements.
+const bossHpText = document.getElementById('bossHpText');
+const debugOpenButton = document.getElementById('debugOpenButton');
+const debugOpenButtonHud = document.getElementById('debugOpenButtonHud');
+const debugCodeInput = document.getElementById('debugCodeInput');
+const debugCodeState = document.getElementById('debugCodeState');
+const debugMenuPanel = document.getElementById('debugMenuPanel');
+const debugMenuClose = document.getElementById('debugMenuClose');
+const dbgShowHpInput = document.getElementById('dbgShowHp');
+const dbgInvincibleInput = document.getElementById('dbgInvincible');
+const dbgInfBombsInput = document.getElementById('dbgInfBombs');
+const dbgStageInput = document.getElementById('dbgStageInput');
+const dbgStageStart = document.getElementById('dbgStageStart');
+const dbgUpgradeList = document.getElementById('dbgUpgradeList');
 const castAoi = document.getElementById('castAoi');
 const castMira = document.getElementById('castMira');
 const castGreeting = document.getElementById('castGreeting');
@@ -862,6 +876,11 @@ const state = {
   // Round 12: per-stage damage flag for the no-damage-clear stat.
   // Set by playerHit, read + reset at every stage clear.
   stageDamageTaken: false,
+  // Round 13: sibling per-stage flags for the new clear-style
+  // stats — a bomb was used / a life was lost during this stage.
+  // Same lifecycle as stageDamageTaken.
+  stageBombUsed: false,
+  stageLifeLost: false,
   stage: 1,
   waveInStage: 1,
   bombs: 2,
@@ -1140,6 +1159,10 @@ const STAT_DEFAULTS = {
   totalKills: 0, totalGrazes: 0, goldKills: 0, bossKills: 0,
   motherKills: 0, sectorsPurified: 0, miraSaves: 0, maxCombo: 0,
   noDamageStageClears: 0, bestScore: 0, stagesCleared: 0, campaignClears: 0,
+  // Round 13 additions (merged over old profiles by loadProfile, so
+  // a round-12 profile simply starts these at zero).
+  maxGrazeChain: 0, corePickups: 0, bombsUsed: 0,
+  noBombStageClears: 0, noDeathStageClears: 0, maxStageReached: 0,
 };
 
 function defaultProfile() {
@@ -1194,6 +1217,19 @@ const ACHIEVEMENTS = [
   { id: 'combo-9', name: 'コンボキング', desc: 'コンボ倍率を最大（×9）に到達させる', stat: 'maxCombo', threshold: 9 },
   { id: 'campaign-1', name: 'ノイズの向こう側', desc: 'キャンペーンをクリアする', stat: 'campaignClears', threshold: 1 },
   { id: 'score-300k', name: 'スコアラー', desc: 'ベストスコア 300,000 到達', stat: 'bestScore', threshold: 300000 },
+  // Round 13: ten more, fed by the new stats above. Note the graze
+  // chain caps at GRAZE_CHAIN_CAP (8), so グレイズの達人 asks for
+  // the cap itself — a 15-chain can never exist in this game.
+  { id: 'stage-20', name: '無限の旅人', desc: 'STAGE 20 に到達する', stat: 'maxStageReached', threshold: 20 },
+  { id: 'mother-3', name: 'マザーコアハンター', desc: 'マザーコアを累計3体撃破する', stat: 'motherKills', threshold: 3 },
+  { id: 'purifier-30', name: '浄化マスター', desc: 'セクター浄化 累計30回', stat: 'sectorsPurified', threshold: 30 },
+  { id: 'kills-2000', name: '撃墜王・改', desc: '敵を累計2,000機倒す', stat: 'totalKills', threshold: 2000 },
+  { id: 'score-1m', name: 'スコアラー・改', desc: 'ベストスコア 1,000,000 到達', stat: 'bestScore', threshold: 1000000 },
+  { id: 'grazechain-8', name: 'グレイズの達人', desc: 'グレイズチェーンを最大（8）までつなぐ', stat: 'maxGrazeChain', threshold: 8 },
+  { id: 'core-5', name: 'オーバードライブ', desc: '金の核（OVERDRIVE）を累計5回取得する', stat: 'corePickups', threshold: 5 },
+  { id: 'bombs-30', name: 'ボム愛好家', desc: 'ボムを累計30回使う', stat: 'bombsUsed', threshold: 30 },
+  { id: 'nobomb-1', name: 'ノーボム主義', desc: 'ボムを使わずにステージをクリアする', stat: 'noBombStageClears', threshold: 1 },
+  { id: 'nodeath-5', name: '不死身', desc: '残機を失わずにステージクリア 累計5回', stat: 'noDeathStageClears', threshold: 5 },
 ];
 
 function checkAchievements() {
@@ -1459,9 +1495,18 @@ function renderRecordsPanel() {
     for (const def of ACHIEVEMENTS) {
       const unlocked = !!profile.achievements[def.id];
       if (unlocked) unlockedCount += 1;
+      // Round 13: every card carries its own progress — current /
+      // target numbers plus a thin bar — derived generically from
+      // the same stat + threshold the unlock check uses, so the
+      // panel can never disagree with the achievement itself.
+      const current = Math.min(profile.stats[def.stat] || 0, def.threshold);
+      const pct = Math.min(100, Math.floor((current / def.threshold) * 100));
+      const progressText = unlocked
+        ? `★達成済み ${def.threshold.toLocaleString('ja-JP')} / ${def.threshold.toLocaleString('ja-JP')}`
+        : `${current.toLocaleString('ja-JP')} / ${def.threshold.toLocaleString('ja-JP')}`;
       const card = document.createElement('div');
       card.className = `achievement-card${unlocked ? '' : ' locked'}`;
-      card.innerHTML = `<span class="achievement-name">${unlocked ? '★ ' : ''}${def.name}</span><span class="achievement-desc">${def.desc}</span>`;
+      card.innerHTML = `<span class="achievement-name">${unlocked ? '★ ' : ''}${def.name}</span><span class="achievement-desc">${def.desc}</span><span class="achievement-progress">${progressText}</span><div class="mission-bar achievement-bar"><div class="mission-bar-fill" style="width:${pct}%"></div></div>`;
       achievementGridEl.appendChild(card);
     }
     if (achievementCountEl) achievementCountEl.textContent = `${unlockedCount} / ${ACHIEVEMENTS.length}`;
@@ -1471,6 +1516,296 @@ function renderRecordsPanel() {
 function openRecordsPanel() {
   renderRecordsPanel();
   if (recordsPanel) recordsPanel.classList.remove('hidden');
+}
+
+// ---------- Round 13: debug menu (code-unlocked) ----------
+// A playtesting toolkit, sealed behind the code 8039 (typed on the
+// title screen, or entered in the title's コード入力 field). The
+// UNLOCK persists in its own localStorage key; the tool states
+// themselves (HP numbers / invincibility / infinite bombs) are
+// runtime-only and never touch the run save or the profile, so a
+// debug session can never leak into normal play or the records.
+// While locked, everything here is inert: no buttons, no panel, no
+// rendering hooks fire.
+const DEBUG_UNLOCK_KEY = 'neo-pixel-assault-debug-unlock-v1';
+const DEBUG_CODE = '8039';
+const debugTools = {
+  unlocked: false,
+  showHp: false,
+  invincible: false,
+  infBombs: false,
+};
+try {
+  debugTools.unlocked = localStorage.getItem(DEBUG_UNLOCK_KEY) === '1';
+} catch {
+  debugTools.unlocked = false;
+}
+
+// A debug feature only acts while the menu is unlocked AND its own
+// toggle is on — every gameplay hook goes through this one gate.
+function debugActive(feature) {
+  return debugTools.unlocked && !!debugTools[feature];
+}
+
+let debugCodeBuffer = '';
+
+function feedDebugCodeDigit(digit) {
+  if (debugTools.unlocked) return;
+  debugCodeBuffer = (debugCodeBuffer + digit).slice(-DEBUG_CODE.length);
+  if (debugCodeBuffer === DEBUG_CODE) unlockDebug();
+}
+
+function tryDebugCode(value) {
+  if (debugTools.unlocked) return;
+  if (String(value || '').trim() === DEBUG_CODE) unlockDebug();
+  // Wrong codes do nothing — no error, no hint, no lockout.
+}
+
+function unlockDebug() {
+  if (debugTools.unlocked) { updateDebugUI(); return; }
+  debugTools.unlocked = true;
+  try {
+    localStorage.setItem(DEBUG_UNLOCK_KEY, '1');
+  } catch {
+    // Storage unavailable: the unlock lasts for this session.
+  }
+  enqueueRecordToast('デバッグ', 'デバッグメニューが解放されました');
+  updateDebugUI();
+}
+
+function updateDebugUI() {
+  if (debugOpenButton) debugOpenButton.hidden = !debugTools.unlocked;
+  if (debugOpenButtonHud) debugOpenButtonHud.hidden = !debugTools.unlocked;
+  if (debugCodeState) {
+    debugCodeState.textContent = debugTools.unlocked ? 'デバッグ解放済み' : '';
+  }
+  if (debugCodeInput) {
+    debugCodeInput.disabled = debugTools.unlocked;
+    if (debugTools.unlocked) debugCodeInput.value = '';
+  }
+}
+
+let debugMenuResume = false;
+
+function openDebugMenu() {
+  if (!debugTools.unlocked || !debugMenuPanel) return;
+  renderDebugMenu();
+  debugMenuPanel.classList.remove('hidden');
+  // Opening the menu mid-run freezes the action behind it; closing
+  // resumes only if the menu itself did the pausing.
+  if (state.started && state.running && !state.paused) {
+    state.paused = true;
+    debugMenuResume = true;
+  }
+}
+
+function closeDebugMenu() {
+  if (debugMenuPanel) debugMenuPanel.classList.add('hidden');
+  if (debugMenuResume) {
+    state.paused = false;
+    debugMenuResume = false;
+  }
+}
+
+function renderDebugMenu() {
+  if (dbgShowHpInput) dbgShowHpInput.checked = debugTools.showHp;
+  if (dbgInvincibleInput) dbgInvincibleInput.checked = debugTools.invincible;
+  if (dbgInfBombsInput) dbgInfBombsInput.checked = debugTools.infBombs;
+  if (dbgStageInput && (!dbgStageInput.value || document.activeElement !== dbgStageInput)) {
+    dbgStageInput.value = String(clamp(state.stage || 1, 1, 20));
+  }
+  if (dbgUpgradeList) {
+    dbgUpgradeList.innerHTML = '';
+    for (const def of UPGRADE_DEFS) {
+      const row = document.createElement('div');
+      row.className = 'debug-upgrade-row';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'debug-upgrade-name';
+      nameEl.textContent = def.name;
+      const minus = document.createElement('button');
+      minus.type = 'button';
+      minus.className = 'debug-step-btn';
+      minus.textContent = '−';
+      minus.setAttribute('aria-label', `${def.name} を下げる`);
+      minus.addEventListener('click', () => stepDebugUpgrade(def.id, -1));
+      const valEl = document.createElement('span');
+      valEl.className = 'debug-upgrade-val';
+      valEl.id = `dbgUpVal-${def.id}`;
+      valEl.textContent = `Lv ${upgradeLv(def.id)} / ${def.max}`;
+      const plus = document.createElement('button');
+      plus.type = 'button';
+      plus.className = 'debug-step-btn';
+      plus.textContent = '＋';
+      plus.setAttribute('aria-label', `${def.name} を上げる`);
+      plus.addEventListener('click', () => stepDebugUpgrade(def.id, 1));
+      row.appendChild(nameEl);
+      row.appendChild(minus);
+      row.appendChild(valEl);
+      row.appendChild(plus);
+      dbgUpgradeList.appendChild(row);
+    }
+  }
+}
+
+// Steppers write straight into state.upgrades — the same store the
+// computed stats read — so a change lands on the current run at
+// once, clamped to each upgrade's own max.
+function stepDebugUpgrade(id, delta) {
+  if (!debugTools.unlocked) return;
+  const def = UPGRADE_DEFS.find((d) => d.id === id);
+  if (!def) return;
+  state.upgrades[id] = clamp(upgradeLv(id) + delta, 0, def.max);
+  // Speed is baked into player.speed; the bomb cap feeds the HUD.
+  applyShipStats();
+  if (state.bombs > bombCap()) state.bombs = bombCap();
+  const valEl = document.getElementById(`dbgUpVal-${id}`);
+  if (valEl) valEl.textContent = `Lv ${upgradeLv(id)} / ${def.max}`;
+  updateHud();
+}
+
+// Stage jump: a fresh run at the chosen stage through the normal
+// setup path (resetGame -> setupGimmicksForStage + spawnWave, then
+// the stage briefing), so boss form, gimmicks and briefings all
+// match a natural arrival — stage 12 still ends the campaign when
+// cleared, 13+ follow endless rules. The panel-set build rides
+// across resetGame's zeroing and becomes the run's starting build.
+function startDebugStage() {
+  if (!debugTools.unlocked) return;
+  const stage = clamp(Math.floor(Number(dbgStageInput && dbgStageInput.value) || 1), 1, 20);
+  const build = { ...state.upgrades };
+  closeDebugMenu();
+  applySettingsFromUI();
+  ensureAudio();
+  state.started = true;
+  setInGame(true);
+  menuPanel.classList.add('hidden');
+  updateControlModeUI();
+  syncBgmPlayback();
+  resetGame(stage, 0, 3);
+  state.upgrades = build;
+  applyShipStats();
+  updateHud();
+  playScene(briefingLines(state.stage), null);
+}
+
+// Deepest stage ever entered — feeds the 無限の旅人 achievement.
+// Called wherever a run (re)starts at a stage.
+function noteStageReached() {
+  if (state.stage > (profile.stats.maxStageReached || 0)) {
+    profile.stats.maxStageReached = state.stage;
+    checkAchievements();
+  }
+}
+
+// Round 13 follow-up: small HP bars ride above every live boss
+// part at all times (not just in debug) — the same mini-bar language
+// as enemy HP bars, so a part's remaining health is always legible.
+function drawBossPartBars() {
+  const boss = state.boss;
+  if (!boss || !boss.parts) return;
+  for (const part of boss.parts) {
+    if (!part.alive) continue;
+    const box = bossPartBox(boss, part);
+    const w = Math.max(24, box.w);
+    const x = box.x - w / 2;
+    const y = box.y - box.h / 2 - 10;
+    const frac = Math.max(0, part.hp / part.maxHp);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(x - 1, y - 1, w + 2, 5);
+    ctx.fillStyle = '#3a0d18';
+    ctx.fillRect(x, y, w, 3);
+    ctx.fillStyle = frac > 0.4 ? '#62ffb0' : '#ff7b7b';
+    ctx.fillRect(x, y, w * frac, 3);
+  }
+}
+
+// Round 13 follow-up: the main boss HP readout lives on the canvas
+// now — a thick full-width bar across the top with the boss name
+// and numeric HP (current / max, whole-boss totals). Part bosses
+// get one segment per part plus a body segment, each filling from
+// its own pool, with dark boundary lines between segments. The
+// thin HUD bar stays as a secondary readout.
+function drawBossHealthBar() {
+  const boss = state.boss;
+  if (!boss) return;
+  const totalMax = bossTotalMaxHp(boss);
+  const totalCur = bossTotalHp(boss);
+  const pad = 6;
+  const x0 = pad;
+  const x1 = canvas.width - pad;
+  const w = x1 - x0;
+  const barY = 20;
+  const barH = 11;
+  ctx.save();
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.fillStyle = '#ffe96d';
+  ctx.textAlign = 'left';
+  ctx.fillText(boss.name, x0, 13);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`${Math.ceil(totalCur)} / ${totalMax}`, x1, 13);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(2, 6, 18, 0.72)';
+  ctx.fillRect(x0 - 2, barY - 2, w + 4, barH + 4);
+  ctx.fillStyle = '#3a0d18';
+  ctx.fillRect(x0, barY, w, barH);
+  const segments = [];
+  if (boss.parts) {
+    for (const part of boss.parts) {
+      segments.push({ max: part.maxHp, cur: Math.max(0, part.hp), color: '#ffa726' });
+    }
+  }
+  segments.push({ max: boss.maxHp, cur: Math.max(0, boss.hp), color: '#ff5b74' });
+  let cx = x0;
+  for (const seg of segments) {
+    const segW = (seg.max / totalMax) * w;
+    if (seg.cur > 0 && seg.max > 0) {
+      ctx.fillStyle = seg.color;
+      ctx.fillRect(cx, barY, segW * Math.min(1, seg.cur / seg.max), barH);
+    }
+    cx += segW;
+    if (cx < x1 - 0.5) {
+      ctx.fillStyle = 'rgba(0,0,0,0.85)';
+      ctx.fillRect(cx - 1, barY, 2, barH);
+    }
+  }
+  ctx.restore();
+}
+
+// Debug HP readout, drawn over the field (above the dark-sector
+// veil, so the numbers stay readable in dark sectors too). One pass
+// over enemies, the boss, and — for the mother core — every part
+// plus the shielded center.
+function drawDebugHpNumbers() {
+  if (!debugActive('showHp')) return;
+  ctx.save();
+  ctx.font = 'bold 12px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#aef3ff';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+  ctx.shadowBlur = 3;
+  for (const enemy of state.enemies) {
+    const top = enemy.y - (enemy.sprite.length * ENEMY_SCALE) / 2;
+    ctx.fillText(`${Math.max(0, Math.ceil(enemy.hp))}`, enemy.x, top - 6);
+  }
+  const boss = state.boss;
+  if (boss) {
+    if (boss.parts) {
+      // Every part boss (mother cannons/cores, guardian arms,
+      // cruiser pods): the part's own number over the part, the
+      // body pool's number at the body.
+      for (const part of boss.parts) {
+        if (!part.alive) continue;
+        const p = bossPartPos(boss, part);
+        ctx.fillText(`${Math.max(0, Math.ceil(part.hp))}`, p.x, p.y - 22);
+      }
+      ctx.fillText(`${Math.max(0, Math.ceil(boss.hp))}`, boss.x, boss.form === 'mother' ? boss.y + 46 : boss.y - 96);
+    } else {
+      ctx.fillText(`${Math.max(0, Math.ceil(boss.hp))}`, boss.x, boss.y - 96);
+    }
+  }
+  ctx.restore();
+  ctx.textAlign = 'left';
 }
 
 function saveProgress(stageOverride) {
@@ -1581,16 +1916,23 @@ function updateHud() {
   if (purifyPct) purifyPct.textContent = `${Math.floor(state.purification)}%`;
   if (bossLabel) bossLabel.textContent = state.boss ? state.boss.name : 'BOSS';
   if (state.boss) {
-    if (state.boss.form === 'mother') {
-      // The bar tracks the whole fortress: center core + live parts.
-      const partsHp = state.boss.parts.reduce((sum, p) => sum + (p.alive ? Math.max(0, p.hp) : 0), 0);
-      bossBar.max = state.boss.totalMaxHp || state.boss.maxHp;
-      bossBar.value = Math.max(0, state.boss.hp) + partsHp;
-    } else {
-      bossBar.value = Math.max(0, state.boss.hp);
-      bossBar.max = state.boss.maxHp;
-    }
+    // The bar tracks the whole boss: body pool + live parts (for
+    // part-less bosses, just the body pool).
+    bossBar.max = bossTotalMaxHp(state.boss);
+    bossBar.value = bossTotalHp(state.boss);
   } else { bossBar.value = 0; bossBar.max = 100; }
+  // Round 13: the debug HP readout adds the boss's numeric HP next
+  // to the bar (the same whole-boss total the bar tracks). Hidden
+  // unless the debug toggle is on, so the normal HUD is
+  // byte-for-byte the round-12 one.
+  if (bossHpText) {
+    if (debugActive('showHp') && state.boss) {
+      bossHpText.textContent = `${Math.ceil(bossTotalHp(state.boss))}/${bossTotalMaxHp(state.boss)}`;
+      bossHpText.classList.remove('hidden');
+    } else {
+      bossHpText.classList.add('hidden');
+    }
+  }
 }
 
 // ---------- Cutscenes (紙芝居) ----------
@@ -1929,6 +2271,8 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.waveInStage = 1;
   state.hitsTaken = 0;
   state.stageDamageTaken = false;
+  state.stageBombUsed = false;
+  state.stageLifeLost = false;
   state.bombs = 2;
   state.combo = 1;
   state.comboTimer = 0;
@@ -1994,6 +2338,9 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.purifiedStages = 0;
   state.playFrames = 0;
   if (endingPanel) endingPanel.classList.add('hidden');
+  // Round 13: entering a stage (new game, continue, endless, debug
+  // jump) is what "reaching" it means for the progress records.
+  noteStageReached();
   spawnWave();
   updateHud();
 }
@@ -2099,15 +2446,18 @@ function spawnWave() {
       spiralAngle: 0, blinkTimer: 140, pendingBurst: 0, driftPhase: 0,
     };
     if (form === 'mother') {
-      // Secret boss: total effective HP is ~0.7x a normal boss of
-      // this stage. (Rebalance: it launched at 7x, which players
-      // found far too tanky, so the total is now ~1/10 of that —
-      // stage 4: 581 -> 58.) Each of the 4 parts holds 15% of the
-      // total; the center core holds the remaining 40% and is
-      // shielded until every part is destroyed.
-      const total = Math.round(baseHp * 0.7);
-      const partHp = Math.round(total * 0.15);
-      const centerHp = total - partHp * 4;
+      // Secret boss: total effective HP is ~0.2x a normal boss of
+      // this stage. (Rebalance history: launched at 7x, cut to 0.7x
+      // in fix v7 — stage 4: 581 -> 58 — and players still found the
+      // fight a slog, so round 13 cuts it again to 0.2x: stage 4
+      // total 58 -> 17, stage 8 total 92 -> 26.) Each of the 4 parts
+      // holds 18% of the total (72% across all four; min 1, so a
+      // part can never be stillborn at low totals); the center core
+      // holds the remainder (~28%) and is shielded until every part
+      // is destroyed.
+      const total = Math.round(baseHp * 0.2);
+      const partHp = Math.max(1, Math.round(total * 0.18));
+      const centerHp = Math.max(1, total - partHp * 4);
       state.boss.hp = centerHp;
       state.boss.maxHp = centerHp;
       state.boss.totalMaxHp = total;
@@ -2126,6 +2476,41 @@ function spawnWave() {
       // the HP fraction in updateNoiseCoreBoss; phase starts at 1.
       state.boss.phase = 1;
       state.boss.scoreBonus = 100000;
+    }
+    if (form === 'guardian') {
+      // Round 13 follow-up: the claw arms are real parts with their
+      // own HP pools — 30% of the total each, the body keeps the
+      // remaining ~40%. While either arm lives the body takes NO
+      // damage (the mother core's shield rule, applied to every
+      // part boss); a destroyed arm stops firing from that hand.
+      const total = maxHp;
+      const armHp = Math.max(1, Math.round(total * 0.3));
+      const bodyHp = Math.max(1, total - armHp * 2);
+      state.boss.hp = bodyHp;
+      state.boss.maxHp = bodyHp;
+      state.boss.totalMaxHp = total;
+      state.boss.parts = [
+        { kind: 'arm', side: -1, hp: armHp, maxHp: armHp, alive: true, flash: 0 },
+        { kind: 'arm', side: 1, hp: armHp, maxHp: armHp, alive: true, flash: 0 },
+      ];
+    }
+    if (form === 'cruiser') {
+      // Round 13 follow-up: the twin pods are parts too — 25% of
+      // the total each, the hull keeps ~50%. Same shield rule as
+      // the guardian: the hull is invulnerable until both pods are
+      // destroyed, and a dead pod stops its spiral / volley /
+      // launches (the hull falls back to a simple aimed shot once
+      // both pods are gone).
+      const total = maxHp;
+      const podHp = Math.max(1, Math.round(total * 0.25));
+      const bodyHp = Math.max(1, total - podHp * 2);
+      state.boss.hp = bodyHp;
+      state.boss.maxHp = bodyHp;
+      state.boss.totalMaxHp = total;
+      state.boss.parts = [
+        { kind: 'pod', side: -1, hp: podHp, maxHp: podHp, alive: true, flash: 0 },
+        { kind: 'pod', side: 1, hp: podHp, maxHp: podHp, alive: true, flash: 0 },
+      ];
     }
     playScene(
       form === 'noiseCore' ? SCENES.finalBossIntro : bossSceneLines(formDef.name, form, state.stage),
@@ -2289,20 +2674,24 @@ function detonateBomb() {
   state.debrisBlocks = state.debrisBlocks.filter((b) => !b.dead);
   if (state.boss) {
     const boss = state.boss;
-    if (boss.form === 'mother' && !boss.centerOpen) {
-      // Mother core, center locked: the bomb cannot reach the core,
+    if (boss.parts && bossPartsAlive(boss)) {
+      // Part bosses, parts still up: the bomb cannot reach the body,
       // so the blast chews on the remaining parts instead — ~15% of
       // each part's max HP (min 2). Scaled to the part so it stays
-      // proportional after the HP rebalance: the old flat
-      // BOMB_ENEMY_DAMAGE x2 = 12 would nearly one-shot a ~9 HP part.
-      // See the note at BOSS_FORMS.
+      // proportional after the HP rebalances: a flat damage number
+      // would nearly one-shot a small part. (This is the mother
+      // core's original locked-center rule, now shared by the
+      // guardian's arms and the cruiser's pods.)
       let hitAny = false;
       for (const part of boss.parts) {
         if (!part.alive) continue;
         hitAny = true;
         part.hp -= Math.max(2, Math.round(part.maxHp * 0.15));
         part.flash = 6;
-        if (part.hp <= 0) destroyMotherPart(boss, part);
+        if (part.hp <= 0) {
+          if (boss.form === 'mother') destroyMotherPart(boss, part);
+          else destroyBossPart(boss, part);
+        }
       }
       if (hitAny) {
         addPopup(boss.x, boss.y + 84, 'PART DAMAGE', '#ff9f80');
@@ -2321,8 +2710,18 @@ function detonateBomb() {
 }
 
 function useBomb() {
-  if (!state.running || state.bombs <= 0 || state.cutscene || state.upgradeChoosing || state.bombFx) return;
-  state.bombs -= 1;
+  // Round 13: the debug infinite-bombs toggle bypasses the stock
+  // check and the decrement — and nothing else. With the toggle off
+  // (or the menu locked) this is exactly the round-12 behaviour.
+  const infBombs = debugActive('infBombs');
+  if (!state.running || state.cutscene || state.upgradeChoosing || state.bombFx) return;
+  if (!infBombs && state.bombs <= 0) return;
+  if (!infBombs) state.bombs -= 1;
+  // Round 13: lifetime bomb count + the per-stage bomb flag (the
+  // ノーボム主義 clear has to know a bomb went off this stage).
+  profile.stats.bombsUsed += 1;
+  state.stageBombUsed = true;
+  checkAchievements();
   // Round 12: bomb use feeds the daily missions.
   addMissionProgress('bombs', 1);
   // The presentation runs on a short timeline in updateEntities:
@@ -2453,6 +2852,11 @@ function onGraze(bullet) {
   addMissionProgress('graze', 1);
   state.grazeCount += 1;
   state.grazeChain = Math.min(GRAZE_CHAIN_CAP, state.grazeChain + 1);
+  // Round 13: the best chain of the player's career, for the
+  // グレイズの達人 progress record.
+  if (state.grazeChain > profile.stats.maxGrazeChain) {
+    profile.stats.maxGrazeChain = state.grazeChain;
+  }
   addPurification(PURIFY_GRAZE);
   state.comboTimer = Math.min(200, state.comboTimer + 20 + state.grazeChain * 3);
   if (state.grazeChain >= 3 && state.grazeCount % 5 === 0 && state.combo < 9) {
@@ -3040,6 +3444,9 @@ function onEnemyKilled(enemy) {
 }
 
 function playerHit() {
+  // Round 13: debug invincibility swallows the hit entirely — no
+  // damage flag, no chain break, no life loss, no death.
+  if (debugActive('invincible')) return;
   if (state.player.invincible > 0) return;
   state.overdrive = 0;
   // Round 8: a hit breaks the graze chain. (Fix v8b: the player-hit
@@ -3062,6 +3469,10 @@ function playerHit() {
       miraSaved = true;
     } else {
       state.lives -= 1;
+      // Round 13: a life actually left the stock — this stage can
+      // no longer count as a no-death clear. (A Mira save keeps the
+      // life, so it does not set this flag.)
+      state.stageLifeLost = true;
     }
   }
   state.player.invincible = miraSaved ? MIRA_SAVE_INVINCIBLE + 30 * upgradeLv('shield') : 120;
@@ -3101,6 +3512,9 @@ function applyPowerup(kind) {
     // expiry / death / leaving the run reverts cleanly by itself.
     state.overdrive = OVERDRIVE_FRAMES;
     addPopup(state.player.x, state.player.y - 46, 'OVERDRIVE!', '#ffd700');
+    // Round 13: core pickups are a lifetime stat now.
+    profile.stats.corePickups += 1;
+    checkAchievements();
   } else {
     state.player.weapon = 'TRIPLE';
     state.player.weaponTimer = 600;
@@ -3194,7 +3608,8 @@ function destroyMotherPart(boss, part) {
   const p = motherPartPos(boss, part);
   spawnExplosion(p.x, p.y, true);
   state.score += 3000;
-  addPopup(p.x, p.y - 20, 'PART DOWN', '#ffd700');
+  addPopup(p.x, p.y - 20, 'PART DESTROYED', '#ffd700');
+  state.shake = Math.max(state.shake, 6);
   playSfx('explosion');
   if (boss.parts.every((pt) => !pt.alive) && !boss.centerOpen) {
     boss.centerOpen = true;
@@ -3237,6 +3652,114 @@ function hitMotherWithBullet(boss, bullet, bulletBox) {
   }
 }
 
+// ---------- Boss parts (guardian arms / cruiser pods) ----------
+// Round 13 follow-up: the guardian's arms and the cruiser's pods
+// share the mother core's part rules — each part holds its own HP
+// pool, and while ANY part lives the body takes no damage at all
+// (bullets spark off the hull; bombs chew the parts instead). Only
+// once every part is destroyed does the body's own HP pool become
+// the fight. Part positions are derived per kind: arms track the
+// claw hands, pods sit at the cruiser's pod anchors, mother parts
+// ride their authored hull offsets.
+function bossPartsAlive(boss) {
+  return !!(boss.parts && boss.parts.some((p) => p.alive));
+}
+
+function bossTotalMaxHp(boss) {
+  return boss.totalMaxHp || boss.maxHp;
+}
+
+// Whole-boss current HP: body pool + every live part's pool. For
+// part-less bosses this is just boss.hp.
+function bossTotalHp(boss) {
+  let total = Math.max(0, boss.hp);
+  if (boss.parts) {
+    for (const part of boss.parts) {
+      if (part.alive) total += Math.max(0, part.hp);
+    }
+  }
+  return total;
+}
+
+function bossArmHandPos(boss, side) {
+  const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
+  const dx = BOSS_ARM.shoulderX + (pose.hand.x - pose.origin.x) * BOSS_ARM.scale;
+  const dy = BOSS_ARM.shoulderY + (pose.hand.y - pose.origin.y) * BOSS_ARM.scale + bossArmBob();
+  return { x: boss.x + side * dx, y: boss.y + dy };
+}
+
+function bossPartPos(boss, part) {
+  if (part.kind === 'arm') return bossArmHandPos(boss, part.side);
+  if (part.kind === 'pod') {
+    const def = BOSS_FORMS[boss.form] || {};
+    return { x: boss.x + part.side * (def.podDx || 40), y: boss.y + (def.podDy || 10) };
+  }
+  return motherPartPos(boss, part);
+}
+
+function bossArmBox(boss, side) {
+  const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
+  const spr = sprites[pose.sprite];
+  const w = spr[0].length * BOSS_ARM.scale;
+  const h = spr.length * BOSS_ARM.scale;
+  const topX = BOSS_ARM.shoulderX - pose.origin.x * BOSS_ARM.scale;
+  const topY = BOSS_ARM.shoulderY - pose.origin.y * BOSS_ARM.scale + bossArmBob();
+  const cx = side > 0 ? boss.x + topX + w / 2 : boss.x - topX - w / 2;
+  return { x: cx, y: boss.y + topY + h / 2, w, h };
+}
+
+function bossPartBox(boss, part) {
+  if (part.kind === 'arm') return bossArmBox(boss, part.side);
+  if (part.kind === 'pod') {
+    const p = bossPartPos(boss, part);
+    return { x: p.x, y: p.y, w: 30, h: 30 };
+  }
+  return motherPartBox(boss, part);
+}
+
+function destroyBossPart(boss, part) {
+  part.alive = false;
+  part.hp = 0;
+  const p = bossPartPos(boss, part);
+  spawnExplosion(p.x, p.y, false);
+  state.score += 3000;
+  addPopup(p.x, p.y - 24, 'PART DESTROYED', '#ffd700');
+  state.shake = Math.max(state.shake, 6);
+  playSfx('explosion');
+  if (!bossPartsAlive(boss)) {
+    state.popups.push({ x: boss.x, y: boss.y + 64, text: 'CORE EXPOSED!', color: '#ff5b74', life: 60, maxLife: 60, big: true });
+    state.shake = Math.max(state.shake, 10);
+    playSfx('bossExplosion');
+  }
+}
+
+// Bullet routing for the part bosses (guardian / cruiser): parts
+// first, then the body — which is shielded while any part lives.
+function hitPartBossWithBullet(boss, bullet, bulletBox) {
+  for (const part of boss.parts || []) {
+    if (!part.alive) continue;
+    if (!collide(bulletBox, bossPartBox(boss, part))) continue;
+    bullet.y = -100;
+    part.hp -= bullet.power;
+    part.flash = 4;
+    const p = bossPartPos(boss, part);
+    spawnParticles(bullet.x, p.y, { count: 3, colors: ['#ffffff', '#ffe96d'], speed: 1.8, size: 1.4, gravity: 0.02 });
+    if (part.hp <= 0) destroyBossPart(boss, part);
+    return;
+  }
+  if (collide(bulletBox, bossBodyBox(boss))) {
+    bullet.y = -100;
+    if (bossPartsAlive(boss)) {
+      spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#6ee7ff', '#ffffff'], speed: 2, size: 1.4, gravity: 0 });
+    } else {
+      boss.hp -= bullet.power;
+      boss.flash = 4;
+      spawnParticles(bullet.x, boss.y + 30, { count: 4, colors: ['#ff6ea9', '#ffffff', '#ffe96d'], speed: 2.2, size: 1.6, gravity: 0.03 });
+      playSfx('bossHit');
+    }
+  }
+}
+
 function updateMotherBoss(boss) {
   boss.driftPhase = (boss.driftPhase || 0) + 0.006;
   boss.x = canvas.width / 2 + Math.sin(boss.driftPhase) * 36;
@@ -3271,9 +3794,11 @@ function updateMotherBoss(boss) {
 
 // ---------- Boss arms ----------
 // The boss has two clawed arms, authored as pixel sprites (right side
-// only; the left arm is drawn mirrored). Arms are visual + bullet
-// origins only — collisions stay body-only so an arm you cannot shoot
-// can never hurt you.
+// only; the left arm is drawn mirrored). Since the round-13 follow-up
+// the arms are also real parts (see the boss-parts section above):
+// they can be shot and destroyed, and each hand fires only while its
+// arm lives. Contact collisions stay body-only, so an arm can never
+// hurt the player by touch.
 // origin = shoulder joint position inside the arm sprite (pixels),
 // hand = claw centre inside the arm sprite (pixels).
 const BOSS_ARM = {
@@ -3315,18 +3840,27 @@ function bossHandPositions() {
 function drawBossArms() {
   const boss = state.boss;
   const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
-  const sprite = sprites[pose.sprite];
   const bob = bossArmBob();
   for (const side of [-1, 1]) {
+    // Round 13 follow-up: a destroyed arm hangs dead — forced to
+    // the down pose, dropped lower, dimmed. (Its sparks are spawned
+    // from the boss update tick, not from drawing.)
+    const part = (boss.parts || []).find((p) => p.kind === 'arm' && p.side === side);
+    const destroyed = !!(part && !part.alive);
+    const usePose = destroyed ? BOSS_ARM.poses.down : pose;
+    const sprite = sprites[usePose.sprite];
+    const drawX = BOSS_ARM.shoulderX - usePose.origin.x * BOSS_ARM.scale;
+    const drawY = BOSS_ARM.shoulderY - usePose.origin.y * BOSS_ARM.scale + bob + (destroyed ? 12 : 0);
     ctx.save();
     ctx.translate(boss.x, boss.y);
     ctx.scale(side, 1);
-    drawSprite(
-      sprite,
-      BOSS_ARM.shoulderX - pose.origin.x * BOSS_ARM.scale,
-      BOSS_ARM.shoulderY - pose.origin.y * BOSS_ARM.scale + bob,
-      BOSS_ARM.scale,
-    );
+    if (destroyed) ctx.globalAlpha = 0.72;
+    drawSprite(sprite, drawX, drawY, BOSS_ARM.scale);
+    if (part && part.flash > 0) {
+      const w = sprite[0].length * BOSS_ARM.scale;
+      const h = sprite.length * BOSS_ARM.scale;
+      drawFlashSprite(sprite, drawX + w / 2, drawY + h / 2, BOSS_ARM.scale);
+    }
     ctx.restore();
   }
 }
@@ -3340,7 +3874,13 @@ function spawnBossPattern() {
   if (boss.form === 'noiseCore') { spawnNoiseCorePattern(boss); return; }
   // Guardian (form 1): fan / aimed / radial with claw shots.
   const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
-  const hands = bossHandPositions();
+  // Round 13 follow-up: a hand fires only while its arm lives.
+  // bossHandPositions()[0] is the left hand (side -1), [1] the
+  // right — the same order the parts were created in.
+  const hands = bossHandPositions().filter((_, i) => {
+    const part = (boss.parts || [])[i];
+    return !part || part.alive;
+  });
 
   if (boss.attackPhase === 0) {
     // Fan spread from the body; the centre and widest shots are
@@ -3387,27 +3927,37 @@ function bossPodPositions(boss) {
 // Twin cruiser (form 2): spiral streams alternating from the pods,
 // aimed pod volleys, and periodic scout launches from the pods.
 // Phase cycle is 6 long so launches stay occasional.
+// Round 13 follow-up: every pod attack is gated on that pod being
+// alive (bossPodPositions()[0] is the left pod, matching the parts
+// order). With both pods destroyed the hull falls back to a simple
+// aimed 3-way from the body, so the body phase still fights back.
 function spawnCruiserPattern(boss) {
   const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
-  const pods = bossPodPositions(boss);
+  const podEntries = bossPodPositions(boss).map((pos, i) => ({ pos, i, part: (boss.parts || [])[i] }));
+  const livePods = podEntries.filter((e) => !e.part || e.part.alive);
   const phase = boss.attackPhase % 6;
   if (phase === 5) {
     if (state.enemies.length < 6) {
-      for (const pod of pods) spawnEnemy('scout', pod.x, pod.y + 18);
+      for (const e of livePods) spawnEnemy('scout', e.pos.x, e.pos.y + 18);
+    }
+  } else if (livePods.length === 0) {
+    const ang = Math.atan2(state.player.y - boss.y, state.player.x - boss.x);
+    for (let i = -1; i <= 1; i += 1) {
+      state.enemyBullets.push({ x: boss.x, y: boss.y + 20, vx: Math.cos(ang + i * 0.16) * 3.1 * speedMul, vy: Math.sin(ang + i * 0.16) * 3.1 * speedMul });
     }
   } else if (phase === 2 || phase === 4) {
-    for (const pod of pods) {
-      const ang = Math.atan2(state.player.y - pod.y, state.player.x - pod.x);
+    for (const e of livePods) {
+      const ang = Math.atan2(state.player.y - e.pos.y, state.player.x - e.pos.x);
       for (let i = -1; i <= 1; i += 1) {
-        state.enemyBullets.push({ x: pod.x, y: pod.y, vx: Math.cos(ang + i * 0.16) * 3.1 * speedMul, vy: Math.sin(ang + i * 0.16) * 3.1 * speedMul });
+        state.enemyBullets.push({ x: e.pos.x, y: e.pos.y, vx: Math.cos(ang + i * 0.16) * 3.1 * speedMul, vy: Math.sin(ang + i * 0.16) * 3.1 * speedMul });
       }
     }
   } else {
     boss.spiralAngle = (boss.spiralAngle || 0) + 0.42;
-    pods.forEach((pod, pi) => {
+    livePods.forEach((e) => {
       for (let k = 0; k < 2; k += 1) {
-        const a = boss.spiralAngle + pi * 0.5 + k * Math.PI;
-        state.enemyBullets.push({ x: pod.x, y: pod.y, vx: Math.cos(a) * 2.1 * speedMul, vy: (Math.sin(a) * 2.1 + 1.1) * speedMul });
+        const a = boss.spiralAngle + e.i * 0.5 + k * Math.PI;
+        state.enemyBullets.push({ x: e.pos.x, y: e.pos.y, vx: Math.cos(a) * 2.1 * speedMul, vy: (Math.sin(a) * 2.1 + 1.1) * speedMul });
       }
     });
   }
@@ -3791,6 +4341,19 @@ function updateEntities() {
   if (state.boss) {
     const boss = state.boss;
     if (boss.flash > 0) boss.flash -= 1;
+    // Round 13 follow-up: guardian / cruiser part upkeep — hit flash
+    // decay, and a destroyed part keeps spitting the odd spark so
+    // the wreck reads as wreckage, not scenery. (The mother core
+    // ticks its own parts inside updateMotherBoss.)
+    if ((boss.form === 'guardian' || boss.form === 'cruiser') && boss.parts) {
+      for (const part of boss.parts) {
+        if (part.flash > 0) part.flash -= 1;
+        if (!part.alive && Math.random() < 0.07) {
+          const p = bossPartPos(boss, part);
+          spawnParticles(p.x, p.y, { count: 2, colors: ['#ffb35c', '#8d99ae', '#ffffff'], speed: 1.2, size: 1.4, gravity: 0.05 });
+        }
+      }
+    }
     boss.corePulse = (boss.corePulse || 0) + 0.12;
     if (boss.entering > 0) {
       boss.entering -= 1;
@@ -3882,8 +4445,14 @@ function advanceAfterWaveClear() {
   profile.stats.stagesCleared += 1;
   if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
   state.stageDamageTaken = false;
+  // Round 13: the clear-style stats ride the same flags lifecycle.
+  if (!state.stageBombUsed) profile.stats.noBombStageClears += 1;
+  state.stageBombUsed = false;
+  if (!state.stageLifeLost) profile.stats.noDeathStageClears += 1;
+  state.stageLifeLost = false;
   checkAchievements();
   state.stage += 1;
+  noteStageReached();
   state.waveInStage = 1;
   state.score += 3000;
   state.bombs = Math.min(bombCap(), state.bombs + 1);
@@ -3917,6 +4486,11 @@ function startCampaignEnding() {
   profile.stats.stagesCleared += 1;
   if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
   state.stageDamageTaken = false;
+  // Round 13: the finale counts for the clear-style stats too.
+  if (!state.stageBombUsed) profile.stats.noBombStageClears += 1;
+  state.stageBombUsed = false;
+  if (!state.stageLifeLost) profile.stats.noDeathStageClears += 1;
+  state.stageLifeLost = false;
   profile.stats.campaignClears += 1;
   checkAchievements();
   state.stage = CAMPAIGN_FINAL_STAGE + 1;
@@ -3990,6 +4564,8 @@ function resolveCollisions() {
     if (state.boss) {
       if (state.boss.form === 'mother') {
         hitMotherWithBullet(state.boss, bullet, bulletBox);
+      } else if (state.boss.form === 'guardian' || state.boss.form === 'cruiser') {
+        hitPartBossWithBullet(state.boss, bullet, bulletBox);
       } else {
         const bossBox = bossBodyBox(state.boss);
         if (collide(bulletBox, bossBox)) {
@@ -4587,13 +5163,34 @@ function drawCruiserBoss(boss) {
   spriteCenterDraw(sprites.bossCruiser, boss.x, boss.y, BOSS_SCALE);
   if (boss.flash > 0) drawFlashSprite(sprites.bossCruiser, boss.x, boss.y, BOSS_SCALE);
   // Pod glow: the twin pods throb orange as they charge their streams.
-  for (const pod of bossPodPositions(boss)) {
+  // Round 13 follow-up: a destroyed pod goes dark — a scorched shell
+  // with a dying ember flicker instead of the charge glow.
+  bossPodPositions(boss).forEach((pod, i) => {
+    const part = (boss.parts || [])[i];
+    if (part && !part.alive) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(22, 16, 28, 0.92)';
+      ctx.beginPath(); ctx.arc(pod.x, pod.y, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(120, 110, 130, 0.8)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(pod.x, pod.y, 8, 0, Math.PI * 2); ctx.stroke();
+      if (Math.floor(state.time / 9) % 3 === 0) {
+        ctx.fillStyle = '#ff7b4d';
+        ctx.beginPath(); ctx.arc(pod.x + 2, pod.y + 1, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
     const pr = 5 + Math.sin(state.time * 0.2) * 1.6;
     ctx.save(); ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 12;
     ctx.fillStyle = '#ffb35c';
     ctx.beginPath(); ctx.arc(pod.x, pod.y, pr, 0, Math.PI * 2); ctx.fill();
+    if (part && part.flash > 0) {
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath(); ctx.arc(pod.x, pod.y, pr + 1.5, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
-  }
+  });
   // Central core pulse, warmer than the guardian's.
   const coreR = 9 + Math.sin(boss.corePulse || 0) * 2.6;
   ctx.save(); ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 16;
@@ -5164,6 +5761,13 @@ function frame() {
   drawNearDebris();
   drawDust();
   drawDarkSector();
+  // Round 13 follow-up: part bars and the big canvas boss bar sit
+  // above the dark-sector veil with the other readouts.
+  drawBossPartBars();
+  drawBossHealthBar();
+  // Round 13: debug HP numbers sit above the dark-sector veil but
+  // under the screen texts (and draw nothing unless toggled on).
+  drawDebugHpNumbers();
   drawScreenTexts();
   updateHud();
   updateDebugPanel();
@@ -5514,6 +6118,20 @@ if (helpPanel) helpPanel.addEventListener('click', (e) => { if (e.target === hel
 if (recordsButton && recordsPanel) recordsButton.addEventListener('click', openRecordsPanel);
 if (recordsClose && recordsPanel) recordsClose.addEventListener('click', () => recordsPanel.classList.add('hidden'));
 if (recordsPanel) recordsPanel.addEventListener('click', (e) => { if (e.target === recordsPanel) recordsPanel.classList.add('hidden'); });
+// Round 13: debug menu wiring. The open buttons stay hidden until
+// the code unlocks them; the toggles write straight into debugTools.
+if (debugOpenButton) debugOpenButton.addEventListener('click', openDebugMenu);
+if (debugOpenButtonHud) debugOpenButtonHud.addEventListener('click', openDebugMenu);
+if (debugMenuClose) debugMenuClose.addEventListener('click', closeDebugMenu);
+if (debugMenuPanel) debugMenuPanel.addEventListener('click', (e) => { if (e.target === debugMenuPanel) closeDebugMenu(); });
+if (debugCodeInput) {
+  debugCodeInput.addEventListener('input', () => tryDebugCode(debugCodeInput.value));
+  debugCodeInput.addEventListener('change', () => tryDebugCode(debugCodeInput.value));
+}
+if (dbgShowHpInput) dbgShowHpInput.addEventListener('change', () => { debugTools.showHp = dbgShowHpInput.checked; updateHud(); });
+if (dbgInvincibleInput) dbgInvincibleInput.addEventListener('change', () => { debugTools.invincible = dbgInvincibleInput.checked; });
+if (dbgInfBombsInput) dbgInfBombsInput.addEventListener('change', () => { debugTools.infBombs = dbgInfBombsInput.checked; });
+if (dbgStageStart) dbgStageStart.addEventListener('click', startDebugStage);
 backToTitleButton.addEventListener('click', backToTitle);
 if (endlessButton) endlessButton.addEventListener('click', startFromEndless);
 if (endingTitleButton) {
@@ -5548,6 +6166,18 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
+  if (debugMenuPanel && !debugMenuPanel.classList.contains('hidden')) {
+    // Round 13: the debug menu swallows keys while open — except
+    // typing inside its own form fields (the stage number input),
+    // which must reach the field untouched.
+    const tag = event.target && event.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (event.code === 'Escape') {
+      event.preventDefault();
+      closeDebugMenu();
+    }
+    return;
+  }
   if (state.cutscene) {
     // During a cutscene only advance / skip keys work; everything else is
     // swallowed so gameplay input and Escape-to-title cannot leak through.
@@ -5563,6 +6193,16 @@ window.addEventListener('keydown', (event) => {
     else if (event.code === 'Digit2') chooseUpgrade(1);
     else if (event.code === 'Digit3') chooseUpgrade(2);
     return;
+  }
+  // Round 13: on the title screen, digit keys feed the debug-code
+  // buffer (8039 unlocks the debug menu). Typing into a form field
+  // never counts — the code field has its own submit path.
+  if (!state.started) {
+    const tag = event.target && event.target.tagName;
+    if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA') {
+      const digitMatch = /^Digit([0-9])$/.exec(event.code) || /^Numpad([0-9])$/.exec(event.code);
+      if (digitMatch) feedDebugCodeDigit(digitMatch[1]);
+    }
   }
   if (event.code === 'Escape') { backToTitle(); return; }
   if (event.code === 'KeyP') { state.paused = !state.paused; if (!state.paused) startBgm(); return; }
@@ -5653,6 +6293,8 @@ applyShipStats();
 }
 renderPaintSelector();
 ensureDaily();
+// Round 13: reflect a persisted debug unlock (buttons, code row).
+updateDebugUI();
 renderShipPreviews();
 renderShipBars();
 updateShipCards();

@@ -44,6 +44,7 @@
         <div class="meters">
           <label for="bossBar" id="bossLabel">BOSS</label>
           <progress id="bossBar" value="0" max="100"></progress>
+          <span id="bossHpText" class="boss-hp-text hidden" aria-label="boss-hp-numeric"></span>
           <div id="bombMeter" class="bomb-meter" aria-label="bomb-remaining"></div>
           <div id="lifeMeter" class="life-meter" aria-label="lives-remaining"></div>
           <label for="purifyBar" id="purifyLabel">浄化</label>
@@ -52,6 +53,7 @@
           <span id="miraSupport" class="mira-support" aria-label="mira-support-charge">MIRA: READY</span>
         </div>
         <div class="hud-actions">
+          <button id="debugOpenButtonHud" type="button" class="ghost-btn" hidden>DEBUG</button>
           <button id="backToTitleButton" type="button" class="ghost-btn">タイトルに戻る</button>
         </div>
       </header>
@@ -196,8 +198,14 @@
         <div class="menu-sub-actions">
           <button id="helpButton" type="button" class="ghost-btn">遊び方</button>
           <button id="recordsButton" type="button" class="ghost-btn">ミッション／実績</button>
+          <button id="debugOpenButton" type="button" class="ghost-btn" hidden>DEBUG</button>
           <button id="replayOpening" type="button" class="ghost-btn" hidden>OPを再生</button>
           <button id="endlessButton" type="button" class="ghost-btn" hidden>無限セクター（STAGE 13〜）</button>
+        </div>
+        <div class="debug-code-row">
+          <label for="debugCodeInput">コード入力</label>
+          <input id="debugCodeInput" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="4桁コード" />
+          <span id="debugCodeState" class="debug-code-state" aria-live="polite"></span>
         </div>
       </section>
 
@@ -241,6 +249,29 @@
           <div id="achievementGrid" class="achievement-grid"></div>
         </div>
         <button id="recordsClose" type="button" class="primary-btn help-close">閉じる</button>
+      </div>
+    </div>
+    <div id="debugMenuPanel" class="help-panel debug-menu-panel hidden" role="dialog" aria-modal="true" aria-label="デバッグメニュー">
+      <div class="help-card debug-menu-card">
+        <h3 class="help-title">DEBUG MENU</h3>
+        <div class="help-section">
+          <h4>表示・チート</h4>
+          <label class="debug-toggle"><input id="dbgShowHp" type="checkbox" /> 敵HP表示</label>
+          <label class="debug-toggle"><input id="dbgInvincible" type="checkbox" /> 無敵</label>
+          <label class="debug-toggle"><input id="dbgInfBombs" type="checkbox" /> ボム無限</label>
+        </div>
+        <div class="help-section">
+          <h4>ステージ選択</h4>
+          <div class="debug-stage-row">
+            <input id="dbgStageInput" type="number" min="1" max="20" step="1" value="1" aria-label="ステージ番号" />
+            <button id="dbgStageStart" type="button" class="ghost-btn">このステージから開始</button>
+          </div>
+        </div>
+        <div class="help-section">
+          <h4>強化レベル</h4>
+          <div id="dbgUpgradeList" class="debug-upgrade-list"></div>
+        </div>
+        <button id="debugMenuClose" type="button" class="primary-btn help-close">閉じる</button>
       </div>
     </div>
     <script src="portraits.js"></script>
