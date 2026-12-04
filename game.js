@@ -1139,6 +1139,12 @@ function playSfx(type) {
     // Round 8: a short rising tick — the "that was close" reward sound.
     osc.type = 'sine'; osc.frequency.setValueAtTime(1250, t); osc.frequency.exponentialRampToValueAtTime(1900, t + 0.06);
     gain.gain.setValueAtTime(0.05, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07); osc.start(t); osc.stop(t + 0.08);
+  } else if (type === 'shield') {
+    // Fix v13b: a short metallic ping for a bullet dying on a locked
+    // boss's shield — distinct from the soft 'hit' thud so a locked
+    // hit sounds different from a damaging one.
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(1560, t); osc.frequency.exponentialRampToValueAtTime(880, t + 0.07);
+    gain.gain.setValueAtTime(0.06, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08); osc.start(t); osc.stop(t + 0.09);
   } else if (type === 'achievement') {
     // Round 12: a two-note chime for achievement / mission unlocks —
     // distinct from every combat sound so it reads as "record" news.
@@ -3619,10 +3625,68 @@ function destroyMotherPart(boss, part) {
   }
 }
 
+// Fix v13b: bullet routing boxes for boss parts and the mother
+// core's center. Collision is tested per frame at the bullet's
+// current position and the bullet dies on the FIRST box it overlaps.
+// Parts mounted on a hull — the mother core's cannons (drawn at
+// dy +18..+42) and its center — sit deep INSIDE the 322x112 hull
+// box (dy -56..+56), so the hull's absorb branch ate every bullet
+// at the hull's bottom edge before it could travel in to the part:
+// the cannons could never be shot at all, and even the EXPOSED
+// center was unreachable — the mother core was unkillable by normal
+// fire (bombs, which ignore geometry, still worked). The two
+// sub-cores escaped only because their boxes happen to end exactly
+// at the hull's bottom edge. So for bullet routing, each part's box
+// is extended downward (the side every player bullet comes from)
+// to the hull's bottom edge + 2px and widened by 2px a side: a
+// bullet travelling up a part's column registers on the part first,
+// which is also what the player sees (the part flashes, its bar
+// drops). The plain boxes (bossPartBox) still drive the drawn part
+// HP bars, so visuals are unchanged. For the guardian's arms and
+// the cruiser's pods — whose boxes already protrude past the body
+// box — the extension is a no-op.
+function bossPartBulletBox(boss, part) {
+  const box = bossPartBox(boss, part);
+  const body = bossBodyBox(boss);
+  const top = box.y - box.h / 2;
+  const bottom = Math.max(box.y + box.h / 2, body.y + body.h / 2 + 2);
+  return { x: box.x, y: (top + bottom) / 2, w: box.w + 4, h: bottom - top };
+}
+
+function motherCenterBulletBox(boss) {
+  const body = bossBodyBox(boss);
+  const top = boss.y + 4 - 26;
+  const bottom = Math.max(boss.y + 4 + 26, body.y + body.h / 2 + 2);
+  return { x: boss.x, y: (top + bottom) / 2, w: 56, h: bottom - top };
+}
+
+// Fix v13b: feedback for a bullet dying on a LOCKED boss (parts
+// still up). This used to be three faint sparks and nothing else —
+// a player aiming at the locked center saw their shots vanish with
+// the HP bar perfectly still, and reasonably concluded the bullets
+// were not registering at all. Now the hit point gets an expanding
+// shield ripple, a bright spark burst, a metallic ping, and a
+// throttled LOCKED popup; the first shielded hit of a mother-core
+// fight also draws Mira's one-time explanation, through the shared
+// support-toast gate so it never talks over another callout (if the
+// gate is busy the toast simply retries on the next shielded hit).
+function bossShieldedHit(boss, bullet) {
+  state.effects.push({ x: bullet.x, y: bullet.y, life: 14, maxLife: 14, color: '#6ee7ff', radius: 5, type: 'ring' });
+  spawnParticles(bullet.x, bullet.y, { count: 5, colors: ['#6ee7ff', '#ffffff'], speed: 2.4, size: 1.6, gravity: 0 });
+  playSfx('shield');
+  if (state.time - (boss.lockPopupAt ?? -999) >= 55) {
+    boss.lockPopupAt = state.time;
+    addPopup(bullet.x, bullet.y - 16, 'LOCKED', '#6ee7ff');
+  }
+  if (boss.form === 'mother' && !boss.lockToastDone) {
+    if (miraSupportToast('中心はロックされてる！ 先に部位を壊して！')) boss.lockToastDone = true;
+  }
+}
+
 function hitMotherWithBullet(boss, bullet, bulletBox) {
   for (const part of boss.parts) {
     if (!part.alive) continue;
-    if (!collide(bulletBox, motherPartBox(boss, part))) continue;
+    if (!collide(bulletBox, bossPartBulletBox(boss, part))) continue;
     bullet.y = -100;
     part.hp -= bullet.power;
     part.flash = 4;
@@ -3632,11 +3696,10 @@ function hitMotherWithBullet(boss, bullet, bulletBox) {
     return;
   }
   // Center core: shielded while parts remain — bullets spark off.
-  const centerBox = { x: boss.x, y: boss.y + 4, w: 52, h: 52 };
-  if (collide(bulletBox, centerBox)) {
+  if (collide(bulletBox, motherCenterBulletBox(boss))) {
     bullet.y = -100;
     if (!boss.centerOpen) {
-      spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#6ee7ff', '#ffffff'], speed: 2, size: 1.4, gravity: 0 });
+      bossShieldedHit(boss, bullet);
     } else {
       boss.hp -= bullet.power;
       boss.flash = 4;
@@ -3645,10 +3708,16 @@ function hitMotherWithBullet(boss, bullet, bulletBox) {
     }
     return;
   }
-  // The rest of the hull absorbs shots harmlessly.
+  // The rest of the hull absorbs shots harmlessly — but while parts
+  // remain the hull is locked armour too, so the hit must read as a
+  // shielded hit, not as a shot that did nothing.
   if (collide(bulletBox, bossBodyBox(boss))) {
     bullet.y = -100;
-    spawnParticles(bullet.x, bullet.y, { count: 2, colors: ['#cfd8ff', '#ffffff'], speed: 1.4, size: 1.2, gravity: 0.02 });
+    if (bossPartsAlive(boss)) {
+      bossShieldedHit(boss, bullet);
+    } else {
+      spawnParticles(bullet.x, bullet.y, { count: 2, colors: ['#cfd8ff', '#ffffff'], speed: 1.4, size: 1.2, gravity: 0.02 });
+    }
   }
 }
 
@@ -3734,11 +3803,13 @@ function destroyBossPart(boss, part) {
 }
 
 // Bullet routing for the part bosses (guardian / cruiser): parts
-// first, then the body — which is shielded while any part lives.
+// first (via the fix-v13b routing boxes), then the body — which is
+// shielded while any part lives, with the same unmistakable
+// shielded-hit feedback as the mother core.
 function hitPartBossWithBullet(boss, bullet, bulletBox) {
   for (const part of boss.parts || []) {
     if (!part.alive) continue;
-    if (!collide(bulletBox, bossPartBox(boss, part))) continue;
+    if (!collide(bulletBox, bossPartBulletBox(boss, part))) continue;
     bullet.y = -100;
     part.hp -= bullet.power;
     part.flash = 4;
@@ -3750,7 +3821,7 @@ function hitPartBossWithBullet(boss, bullet, bulletBox) {
   if (collide(bulletBox, bossBodyBox(boss))) {
     bullet.y = -100;
     if (bossPartsAlive(boss)) {
-      spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#6ee7ff', '#ffffff'], speed: 2, size: 1.4, gravity: 0 });
+      bossShieldedHit(boss, bullet);
     } else {
       boss.hp -= bullet.power;
       boss.flash = 4;
