@@ -112,7 +112,7 @@ const BOMB_TANK_DAMAGE = 3;
 // Each stage starts at 0% purification; kills and grazes restore the
 // sector, the boss kill completes it, and the world visibly sharpens
 // across 5 tiers (see drawPurifiedBackground).
-const PURIFY_BY_TYPE = { tank: 4, splitter: 4, mortar: 4, gold: 10 };
+const PURIFY_BY_TYPE = { tank: 4, splitter: 4, mortar: 4, gold: 10, crystalMoth: 4, prismTurret: 4, crabWalker: 4, crystalSerpent: 4, tornado: 4, mineLayer: 4 };
 const PURIFY_DEFAULT = 2;
 const PURIFY_GRAZE = 1;
 const PURIFY_BONUS_SCORE = 5000;
@@ -696,6 +696,20 @@ const sprites = {
     '00ii77ii00',
     '000i77i000',
   ],
+  // mine: hazard dropped by the mine layer (round 14) — a spiked
+  // orb with a blinking red heart, drawn at scale 3 (30x30).
+  mine: [
+    '0000ll0000',
+    '0l00ii00l0',
+    '00iijjii00',
+    '00ijeeji00',
+    'l0ieeeei0l',
+    '00ijeeji00',
+    '00iijjii00',
+    '0l00ii00l0',
+    '0000ll0000',
+    '0000000000',
+  ],
   // mortar: tank variant with three mortar tubes (stage 3+), 3-way spread.
   mortar: [
     '00000660066006600000',
@@ -847,6 +861,253 @@ const palette = {
   t: '#2dd4bf',
 };
 const playerSpriteMap = { falcon: sprites.playerFalcon, raptor: sprites.playerRaptor, nova: sprites.playerNova };
+
+// ---------- Round 14: pre-rendered sprite pipeline ----------
+// Every sprite is rendered to an offscreen canvas ONCE at load;
+// the frame loop only ever drawImages those canvases (no per-pixel
+// fillRect passes for sprites). Two families share the registry
+// shape { cv, flash, w, h } (flash = white-silhouette variant for
+// hit feedback):
+//  - legacy char-map sprites (bosses, minis, mother parts, arms of
+//    the old guardian — anything still drawn from `sprites`), keyed
+//    by array identity in a WeakMap;
+//  - the new 2x art from sprites2.js (extracted from the sprite
+//    lab): 1x maps are rebuilt into shaded 2x pixel grids by
+//    spr2Build2x (the lab's own builder, ported verbatim) and then
+//    rasterised. The 2x grids are drawn at SPR2_SCALE = 1.5, so a
+//    44x40 ship occupies the same 66x60 screen footprint the old
+//    22x20 map had at scale 3 — double the detail, same size.
+const SPR2_SCALE = 1.5;
+
+function spr2Shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const lift = f > 1 ? (f - 1) * 30 : 0;
+  r = Math.max(0, Math.min(255, Math.round(r * f + lift)));
+  g = Math.max(0, Math.min(255, Math.round(g * f + lift)));
+  b = Math.max(0, Math.min(255, Math.round(b * f + lift)));
+  return `rgb(${r},${g},${b})`;
+}
+
+// The sprite-lab's 2x builder: each 1x pixel becomes a 2x2 block
+// with top-lit bevel shading, edge light/shadow from neighbour
+// transparency, a vertical gradient, wear dither and crystal facet
+// variation; literal detail overlays are stamped last, then ships
+// are mirrored for perfect symmetry. palOverride swaps base palette
+// colours first (that is how ship paints are made — see below).
+function spr2Build2x(src, palOverride) {
+  const pal = palOverride ? Object.assign({}, src.pal, palOverride) : src.pal;
+  const spr = { map: src.map, pal, glow: src.glow || '', facet: src.facet || '' };
+  const glow = spr.glow, facet = spr.facet;
+  const h = spr.map.length, w = spr.map[0].length;
+  const W = w * 2, H = h * 2;
+  const px = new Array(H);
+  for (let y = 0; y < H; y++) px[y] = new Array(W).fill(null);
+  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? '.' : spr.map[y][x];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const c = spr.map[y][x];
+      if (c === '.' || !spr.pal[c]) continue;
+      const base = spr.pal[c];
+      const isGlow = glow.indexOf(c) >= 0, isFacet = facet.indexOf(c) >= 0;
+      const aT = at(x, y - 1) === '.', aB = at(x, y + 1) === '.', aL = at(x - 1, y) === '.', aR = at(x + 1, y) === '.';
+      const f = [1.14, 1.04, 0.93, 0.82];
+      if (aT) { f[0] *= 1.22; f[1] *= 1.22; }
+      if (aB) { f[2] *= 0.70; f[3] *= 0.70; }
+      if (aL) { f[0] *= 1.10; f[2] *= 1.10; }
+      if (aR) { f[1] *= 0.85; f[3] *= 0.85; }
+      const grad = 1 + (0.5 - (h > 1 ? y / (h - 1) : 0.5)) * 0.14;
+      const hash = (x * 31 + y * 17 + c.charCodeAt(0) * 7) % 13;
+      let wear = 1;
+      if (hash === 0) wear = 1.30; else if (hash === 5) wear = 0.74;
+      let facetF = 1;
+      if (isFacet) { const cl = ((x >> 1) * 3 + (y >> 1) * 7) % 3; facetF = [0.84, 1.0, 1.20][cl]; }
+      for (let s = 0; s < 4; s++) {
+        let ff = f[s] * grad * facetF;
+        if (s === 0 || s === 3) ff *= wear;
+        if (isGlow) ff = Math.max(ff, 0.95);
+        if (c === 'K') ff = Math.min(ff, 1.06);
+        if (c === 'O') { const o = parseInt((spr.pal.O || '#ffffff').slice(1), 16); if (((o >> 16) & 255) + ((o >> 8) & 255) + (o & 255) < 96) ff = Math.min(ff, 0.9); }
+        px[y * 2 + (s >> 1)][x * 2 + (s & 1)] = spr2Shade(base, ff);
+      }
+    }
+  }
+  const ov = src.overlays || [];
+  for (const [ox, oy, ow, oh, col] of ov) {
+    for (let yy = oy; yy < oy + oh; yy++) for (let xx = ox; xx < ox + ow; xx++) {
+      if (px[yy] && xx >= 0 && xx < W) px[yy][xx] = col;
+    }
+  }
+  if (src.mirror) {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W / 2; x++) px[y][W - 1 - x] = px[y][x];
+  }
+  return { w: W, h: H, px };
+}
+
+function spr2FlashOf(cv, w, h) {
+  const flash = document.createElement('canvas');
+  flash.width = w; flash.height = h;
+  const f2 = flash.getContext('2d');
+  f2.drawImage(cv, 0, 0);
+  f2.globalCompositeOperation = 'source-in';
+  f2.fillStyle = '#ffffff';
+  f2.fillRect(0, 0, w, h);
+  return flash;
+}
+
+function spr2RenderEntry(built) {
+  const { w, h, px } = built;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const c2 = cv.getContext('2d');
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const col = px[y][x];
+      if (!col) continue;
+      c2.fillStyle = col;
+      c2.fillRect(x, y, 1, 1);
+    }
+  }
+  return { cv, flash: spr2FlashOf(cv, w, h), w, h };
+}
+
+function spr2Crop(entry, x, y, w, h) {
+  const crop = (srcCv) => {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').drawImage(srcCv, x, y, w, h, 0, 0, w, h);
+    return c;
+  };
+  return { cv: crop(entry.cv), flash: crop(entry.flash), w, h };
+}
+
+// Darkened variant used for wrecked machine-god arms.
+function spr2DarkOf(entry) {
+  const c = document.createElement('canvas');
+  c.width = entry.w; c.height = entry.h;
+  const c2 = c.getContext('2d');
+  c2.drawImage(entry.cv, 0, 0);
+  c2.globalCompositeOperation = 'source-atop';
+  c2.fillStyle = 'rgba(14,10,22,0.52)';
+  c2.fillRect(0, 0, entry.w, entry.h);
+  return c;
+}
+
+const SPR2 = {};
+// Player paints by palette ROLE: each lab palette char is one role
+// (outline / hull shades / accent / canopy / glow), and a paint is a
+// per-char base-colour swap applied BEFORE the 2x shading build, so
+// every paint keeps the full bevel/gradient shading. The literal
+// detail overlays (seams, rivets, highlights) are paint-neutral and
+// shared by all variants.
+const SHIP_SPR2_KEYS = { falcon: 'dart', raptor: 'speed', nova: 'heavy' };
+const SHIP_PAINT_REMAPS = {
+  dart: {
+    gold: { K: '#241a05', D: '#8a6d1f', M: '#c9962e', E: '#ffd700', L: '#fff3b0', C: '#fff7cc' },
+    sakura: { K: '#2b1220', D: '#a05a80', M: '#e88bb0', E: '#ff6ea9', L: '#fff0f6', C: '#ffd7e6' },
+    mono: { K: '#101010', D: '#565656', M: '#9a9a9a', E: '#cfcfcf', L: '#ffffff', C: '#e8e8e8' },
+  },
+  speed: {
+    gold: { K: '#241a05', W: '#fff7cc', H: '#ffe066', M: '#c9962e', S: '#8a6d1f', T: '#ffd700', E: '#c9962e', U: '#8a6d1f', C: '#fff3b0', B: '#ffd700', N: '#8a6d1f', G: '#fff3b0', O: '#241a05' },
+    sakura: { K: '#2b1220', W: '#fff0f6', H: '#ffd7e6', M: '#e88bb0', S: '#a05a80', T: '#ff6ea9', E: '#e0528f', U: '#a05a80', C: '#fff0f6', B: '#ff8fb8', N: '#a05a80', G: '#ffd7e6', O: '#2b1220' },
+    mono: { K: '#101010', W: '#ffffff', H: '#e8e8e8', M: '#9a9a9a', S: '#565656', T: '#cfcfcf', E: '#9a9a9a', U: '#565656', C: '#e8e8e8', B: '#9a9a9a', N: '#3a3a3a', G: '#ffffff', O: '#101010' },
+  },
+  heavy: {
+    gold: { K: '#241a05', W: '#fff7cc', H: '#ffe066', M: '#c9962e', S: '#8a6d1f', D: '#6e5410', R: '#fff3b0', O: '#ffd700', U: '#c9962e', L: '#fff7cc', B: '#241a05', F: '#8a6d1f' },
+    sakura: { K: '#2b1220', W: '#fff0f6', H: '#ffd7e6', M: '#e88bb0', S: '#a05a80', D: '#7a4462', R: '#ffd7e6', O: '#ff6ea9', U: '#c24d84', L: '#fff0f6', B: '#2b1220', F: '#a05a80' },
+    mono: { K: '#101010', W: '#ffffff', H: '#e8e8e8', M: '#9a9a9a', S: '#565656', D: '#3a3a3a', R: '#e8e8e8', O: '#cfcfcf', U: '#7a7a7a', L: '#ffffff', B: '#101010', F: '#565656' },
+  },
+};
+const SHIP_SPR2 = {}; // skin -> { paintId -> entry }
+
+function spr2Draw(entry, cx, cy, scale = SPR2_SCALE, opts = {}) {
+  if (!entry) return;
+  const w = entry.w * scale, h = entry.h * scale;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
+  if (opts.rot) {
+    ctx.translate(cx, cy);
+    ctx.rotate(opts.rot);
+    ctx.drawImage(entry.cv, -w / 2, -h / 2, w, h);
+  } else {
+    ctx.drawImage(entry.cv, cx - w / 2, cy - h / 2, w, h);
+  }
+  ctx.restore();
+}
+
+function spr2Flash(entry, cx, cy, scale = SPR2_SCALE) {
+  if (!entry) return;
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(entry.flash, cx - (entry.w * scale) / 2, cy - (entry.h * scale) / 2, entry.w * scale, entry.h * scale);
+  ctx.restore();
+}
+
+function shipSprEntry(skin) {
+  const per = SHIP_SPR2[skin || state.settings.playerSkin];
+  if (!per) return null;
+  return per[state.settings.shipPaint] || per.standard;
+}
+
+// Legacy char-map sprites get the same treatment: rasterised once
+// (base palette), then only drawImage. Keyed by array identity.
+const legacySprCache = new WeakMap();
+function legacySprEntry(sprite) {
+  let e = legacySprCache.get(sprite);
+  if (e) return e;
+  const w = sprite[0].length, h = sprite.length;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const c2 = cv.getContext('2d');
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const col = palette[sprite[y][x]];
+      if (!col) continue;
+      c2.fillStyle = col;
+      c2.fillRect(x, y, 1, 1);
+    }
+  }
+  e = { cv, flash: spr2FlashOf(cv, w, h), w, h };
+  legacySprCache.set(sprite, e);
+  return e;
+}
+
+function initSpritePipeline() {
+  for (const key of Object.keys(SPRITES2_SRC)) {
+    SPR2[key] = spr2RenderEntry(spr2Build2x(SPRITES2_SRC[key]));
+  }
+  // Insect flap frame B: the same canvas drawn squashed toward the
+  // body centre — the wings read as raised mid-flap.
+  {
+    const ins = SPR2.insect;
+    const c = document.createElement('canvas');
+    c.width = ins.w; c.height = ins.h;
+    const c2 = c.getContext('2d');
+    c2.drawImage(ins.cv, 0, ins.h * 0.08, ins.w, ins.h * 0.84);
+    ins.alt = { cv: c, flash: spr2FlashOf(c, ins.w, ins.h), w: ins.w, h: ins.h };
+  }
+  // Machine god split: the lab sprite is one 92x60 sheet — the
+  // centre 52px are the face/body, the outer 20px columns are the
+  // claw arms (parts, see MG_ARM). Crops come from the finished
+  // shaded canvas, so the bevel shading stays continuous.
+  SPR2.mgBody = spr2Crop(SPR2.machineGod, 20, 0, 52, 60);
+  SPR2.mgArmL = spr2Crop(SPR2.machineGod, 0, 0, 20, 60);
+  SPR2.mgArmR = spr2Crop(SPR2.machineGod, 72, 0, 20, 60);
+  SPR2.mgArmL.dark = spr2DarkOf(SPR2.mgArmL);
+  SPR2.mgArmR.dark = spr2DarkOf(SPR2.mgArmR);
+  // Player ships x paints.
+  for (const [skin, key] of Object.entries(SHIP_SPR2_KEYS)) {
+    SHIP_SPR2[skin] = {};
+    for (const paint of PAINTS) {
+      const remap = (SHIP_PAINT_REMAPS[key] || {})[paint.id] || null;
+      SHIP_SPR2[skin][paint.id] = spr2RenderEntry(spr2Build2x(SPRITES2_SRC[key], remap));
+    }
+  }
+  // Warm the legacy cache so no first-frame rasterisation happens.
+  for (const spr of Object.values(sprites)) legacySprEntry(spr);
+}
 const difficultyTable = {
   easy: { enemyHpMul: 0.8, enemySpeedMul: 0.85, enemyFireMul: 1.15, bossHpMul: 0.8, bossBulletSpeedMul: 0.72 },
   normal: { enemyHpMul: 1, enemySpeedMul: 1, enemyFireMul: 1, bossHpMul: 1, bossBulletSpeedMul: 1 },
@@ -965,6 +1226,10 @@ const state = {
   debrisBlocks: [],
   debrisTimer: 0,
   gimmickSeen: {},
+  // Round 14: mines laid by the mine-layer zako. Like the debris
+  // blocks they live OUTSIDE the enemies array: a mine is a hazard,
+  // never a wave member, so it can never block a wave clear.
+  mines: [],
   // Round 11 state. campaignCleared is persistent (mirrored into
   // every save) and unlocks the endless sectors; ending freezes the
   // world while the ending scenes / results are up. purifySuppress
@@ -1791,7 +2056,7 @@ function drawDebugHpNumbers() {
   ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
   ctx.shadowBlur = 3;
   for (const enemy of state.enemies) {
-    const top = enemy.y - (enemy.sprite.length * ENEMY_SCALE) / 2;
+    const top = enemy.y - enemyDispH(enemy) / 2;
     ctx.fillText(`${Math.max(0, Math.ceil(enemy.hp))}`, enemy.x, top - 6);
   }
   const boss = state.boss;
@@ -1862,7 +2127,17 @@ function updateContinueButton() {
 }
 
 function drawSprite(sprite, x, y, scale = 4, pal = null) {
-  const colors = pal || palette;
+  // Round 14: sprites are pre-rendered canvases — the base-palette
+  // path is a single drawImage. A custom palette (the old paint
+  // path) keeps the per-pixel loop as a fallback; nothing in the
+  // frame loop uses it any more (paints are pre-rendered variants).
+  if (!pal || pal === palette) {
+    const e = legacySprEntry(sprite);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(e.cv, x, y, e.w * scale, e.h * scale);
+    return;
+  }
+  const colors = pal;
   for (let row = 0; row < sprite.length; row += 1) {
     for (let col = 0; col < sprite[0].length; col += 1) {
       const color = colors[sprite[row][col]];
@@ -2329,6 +2604,7 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   // build so no upgrade — speed above all — leaks into the new run.
   applyShipStats();
   pendingEnemySpawns.length = 0;
+  state.mines = [];
   state.powerSpawnTimer = 260;
   state.gameOverSceneShown = false;
   state.rareToastStage = 0;
@@ -2355,15 +2631,33 @@ function resetGame(stage = 1, score = 0, lives = 3) {
 // cast keeps changing as the player descends. `noFire` types never use
 // the generic aimed-shot block (diver dives instead; mini just darts).
 const ENEMY_DEFS = {
-  scout: { hp: 1, speedX: 1.6, speedY: 1.05, fire: 130, score: 130, sprite: 'scout' },
-  tank: { hp: 4, speedX: 0.8, speedY: 0.7, fire: 180, score: 250, sprite: 'tank' },
-  zig: { hp: 2, speedX: 2.2, speedY: 0.95, fire: 120, score: 180, sprite: 'zig' },
-  gold: { hp: 3, speedX: 2.4, speedY: 1.6, fire: 200, score: 5000, sprite: 'gold' },
-  weaver: { hp: 2, speedX: 1.4, speedY: 0.8, fire: 150, score: 200, sprite: 'weaver' },
-  diver: { hp: 2, speedX: 0.6, speedY: 0.55, fire: 9999, score: 220, sprite: 'diver', noFire: true },
-  splitter: { hp: 5, speedX: 0.9, speedY: 0.6, fire: 170, score: 300, sprite: 'splitter' },
+  scout: { hp: 1, speedX: 1.6, speedY: 1.05, fire: 130, score: 130, sprite: 'scout', spr2: 'eyeScout' },
+  tank: { hp: 4, speedX: 0.8, speedY: 0.7, fire: 180, score: 250, sprite: 'tank', spr2: 'turretTank' },
+  zig: { hp: 2, speedX: 2.2, speedY: 0.95, fire: 120, score: 180, sprite: 'zig', spr2: 'insect' },
+  gold: { hp: 3, speedX: 2.4, speedY: 1.6, fire: 200, score: 5000, sprite: 'gold', spr2: 'goldPod' },
+  weaver: { hp: 2, speedX: 1.4, speedY: 0.8, fire: 150, score: 200, sprite: 'weaver', spr2: 'weaver' },
+  diver: { hp: 2, speedX: 0.6, speedY: 0.55, fire: 9999, score: 220, sprite: 'diver', spr2: 'diver', noFire: true },
+  splitter: { hp: 5, speedX: 0.9, speedY: 0.6, fire: 170, score: 300, sprite: 'splitter', spr2: 'splitter' },
   mini: { hp: 1, speedX: 2.6, speedY: 2.3, fire: 9999, score: 60, sprite: 'mini', noFire: true },
-  mortar: { hp: 5, speedX: 0.7, speedY: 0.65, fire: 210, score: 320, sprite: 'mortar' },
+  mortar: { hp: 5, speedX: 0.7, speedY: 0.65, fire: 210, score: 320, sprite: 'mortar', spr2: 'mortar' },
+  // ---- Round 14 zako: the sprite-lab cast joins the roster ----
+  // HP/score stay in the zako band; each has a bespoke updater (see
+  // ZAKO_UPDATERS) and most never use the generic aimed shot.
+  kamikaze: { hp: 1, speedX: 0.8, speedY: 1.1, fire: 9999, score: 150, sprite: 'diver', spr2: 'kamikaze', noFire: true },
+  bat: { hp: 2, speedX: 1.8, speedY: 0.9, fire: 9999, score: 160, sprite: 'zig', spr2: 'bat', noFire: true },
+  hopper: { hp: 2, speedX: 2.4, speedY: 0.5, fire: 9999, score: 170, sprite: 'zig', spr2: 'hopper', noFire: true },
+  orbiter: { hp: 2, speedX: 0, speedY: 0.85, fire: 9999, score: 180, sprite: 'scout', spr2: 'orbiterKai', noFire: true },
+  mineLayer: { hp: 4, speedX: 0.7, speedY: 0.55, fire: 9999, score: 260, sprite: 'splitter', spr2: 'mineLayer', noFire: true },
+  tornado: { hp: 4, speedX: 1.2, speedY: 1.0, fire: 9999, score: 300, sprite: 'weaver', spr2: 'tornado', noFire: true },
+  shieldMite: { hp: 2, speedX: 0.9, speedY: 0.8, fire: 9999, score: 280, sprite: 'tank', spr2: 'shieldMite', noFire: true },
+  jellyfish: { hp: 3, speedX: 1.0, speedY: 0.6, fire: 150, score: 240, sprite: 'weaver', spr2: 'jellyfish' },
+  // ---- Round 14 elites: crystal family, rare from stage 8 ----
+  // Tanky (several times a zako's effective HP after stage scaling)
+  // with real patterns; they purify like mid-size enemies.
+  crystalMoth: { hp: 6, speedX: 1.6, speedY: 0.9, fire: 170, score: 600, sprite: 'weaver', spr2: 'crystalMoth' },
+  prismTurret: { hp: 8, speedX: 0.5, speedY: 0.8, fire: 9999, score: 700, sprite: 'mortar', spr2: 'prismTurret', noFire: true },
+  crabWalker: { hp: 11, speedX: 1.1, speedY: 0.5, fire: 9999, score: 800, sprite: 'tank', spr2: 'crabWalker', noFire: true },
+  crystalSerpent: { hp: 8, speedX: 1.5, speedY: 0.75, fire: 9999, score: 750, sprite: 'weaver', spr2: 'crystalSerpent', noFire: true },
 };
 
 // Enemies spawned as a side effect of a kill (splitter -> minis) are
@@ -2389,9 +2683,25 @@ function spawnEnemy(type, x, y) {
     modeTimer: type === 'diver' ? 90 + Math.floor(Math.random() * 70) : 0,
     score: Math.floor(base.score * stageMul),
     sprite: sprites[base.sprite],
+    sprKey: base.spr2 || null,
     flash: 0, hitShake: 0,
     phase: Math.random() * Math.PI * 2,
   });
+  // Round 14: bespoke movers carry their own little state machines.
+  const e = state.enemies[state.enemies.length - 1];
+  if (type === 'kamikaze') { e.mode = 'approach'; e.modeTimer = 0; }
+  if (type === 'bat') { e.mode = 'glide'; e.modeTimer = 60 + Math.floor(Math.random() * 60); }
+  if (type === 'hopper') { e.mode = 'pause'; e.modeTimer = 40 + Math.floor(Math.random() * 40); }
+  if (type === 'orbiter') { e.ax = x; e.ay = y; }
+  if (type === 'mineLayer') { e.dropTimer = 90 + Math.floor(Math.random() * 60); e.minesDropped = 0; }
+  if (type === 'prismTurret') { e.mode = 'advance'; e.modeTimer = 70; e.burstTimer = 0; }
+  if (type === 'shieldMite') { e.shieldHp = 6; e.shieldMax = 6; }
+  // The bespoke-pattern types carry fire: 9999 in their def (it
+  // disables the generic shot), but their updaters count down
+  // fireCooldown themselves — seed a sane first-shot delay.
+  if (type === 'tornado') e.fireCooldown = 130;
+  if (type === 'crabWalker') e.fireCooldown = 100;
+  if (type === 'crystalSerpent') e.fireCooldown = 120;
 }
 
 function setBanner(text, sub = '', life = 110, color = '#ffe760') {
@@ -2407,6 +2717,13 @@ function wavePool(stage) {
   ];
   if (stage >= 2) pool.push({ type: 'weaver', w: 16 }, { type: 'diver', w: 12 });
   if (stage >= 3) pool.push({ type: 'splitter', w: 12 }, { type: 'mortar', w: 10 });
+  // Round 14: the new zako join in small weights so the classics
+  // stay the common sight; elites are rare spice from stage 8.
+  if (stage >= 2) pool.push({ type: 'kamikaze', w: 7 }, { type: 'bat', w: 7 });
+  if (stage >= 3) pool.push({ type: 'hopper', w: 7 }, { type: 'orbiter', w: 7 });
+  if (stage >= 4) pool.push({ type: 'mineLayer', w: 6 }, { type: 'tornado', w: 6 });
+  if (stage >= 5) pool.push({ type: 'shieldMite', w: 6 }, { type: 'jellyfish', w: 6 });
+  if (stage >= 8) pool.push({ type: 'crystalMoth', w: 4 }, { type: 'prismTurret', w: 3 }, { type: 'crabWalker', w: 3 }, { type: 'crystalSerpent', w: 3 });
   return pool;
 }
 
@@ -2426,6 +2743,7 @@ function spawnWave() {
     // Round 10: the boss arena is clean — wreckage is swept away and
     // every gimmick stays off for the whole boss wave.
     state.debrisBlocks = [];
+    state.mines = [];
     const form = bossFormForStage(state.stage);
     const formDef = BOSS_FORMS[form];
     state.warningTimer = 150;
@@ -2678,6 +2996,10 @@ function detonateBomb() {
     if (block.hp <= 0) destroyDebrisBlock(block);
   }
   state.debrisBlocks = state.debrisBlocks.filter((b) => !b.dead);
+  // Round 14: the blast sweeps laid mines too (no score — the
+  // bomb is a broom, not a harvest).
+  for (const mine of state.mines) destroyMine(mine, false);
+  state.mines = state.mines.filter((m) => !m.dead);
   if (state.boss) {
     const boss = state.boss;
     if (boss.parts && bossPartsAlive(boss)) {
@@ -2740,8 +3062,19 @@ function collide(a, b) {
   return Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 }
 
+// Round 14: an enemy's on-screen size comes from its new 2x art
+// when it has some (drawn at SPR2_SCALE), else from the legacy map.
+function enemyDispW(enemy) {
+  const e = enemy.sprKey ? SPR2[enemy.sprKey] : null;
+  return e ? e.w * SPR2_SCALE : enemy.sprite[0].length * ENEMY_SCALE;
+}
+function enemyDispH(enemy) {
+  const e = enemy.sprKey ? SPR2[enemy.sprKey] : null;
+  return e ? e.h * SPR2_SCALE : enemy.sprite.length * ENEMY_SCALE;
+}
+
 function getEnemyBounds(enemy) {
-  return { x: enemy.x, y: enemy.y, w: enemy.sprite[0].length * ENEMY_SCALE, h: enemy.sprite.length * ENEMY_SCALE };
+  return { x: enemy.x, y: enemy.y, w: enemyDispW(enemy), h: enemyDispH(enemy) };
 }
 
 // The zig insect drone flaps: two frames alternate every ~10 frames.
@@ -3372,6 +3705,62 @@ function drawGravityWell() {
 // Wreckage rendering: chunky dark hull fragments with a lit rim —
 // visibly heavier than the background silhouettes, because these
 // ones are solid. A hit flash and a thin HP bar when damaged.
+// Round 14: the shield mite's frontal plate — a translucent hex
+// shield across the sprite's lower face (the side every player
+// bullet arrives from). Its alpha tracks the remaining shield HP
+// and crack lines appear once it is half gone.
+function drawShieldPlate(enemy) {
+  const frac = Math.max(0, enemy.shieldHp / (enemy.shieldMax || 6));
+  const w = 46, h = 15;
+  const cx = enemy.x;
+  const cy = enemy.y + enemyDispH(enemy) / 2 - 7;
+  ctx.save();
+  ctx.globalAlpha = 0.35 + 0.45 * frac;
+  ctx.fillStyle = '#1d5f74';
+  ctx.strokeStyle = '#6ee7ff';
+  ctx.lineWidth = 1.6;
+  ctx.shadowColor = '#6ee7ff';
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2, cy - h / 2 + 3);
+  ctx.lineTo(cx - w / 2 + 6, cy - h / 2);
+  ctx.lineTo(cx + w / 2 - 6, cy - h / 2);
+  ctx.lineTo(cx + w / 2, cy - h / 2 + 3);
+  ctx.lineTo(cx + w / 2 - 6, cy + h / 2);
+  ctx.lineTo(cx - w / 2 + 6, cy + h / 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  if (frac <= 0.5) {
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(230, 250, 255, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 12, cy - h / 2 + 1);
+    ctx.lineTo(cx - 4, cy + 1);
+    ctx.lineTo(cx - 10, cy + h / 2 - 1);
+    ctx.moveTo(cx + 14, cy - h / 2 + 2);
+    ctx.lineTo(cx + 6, cy + 2);
+    ctx.lineTo(cx + 12, cy + h / 2 - 1);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Round 14: laid mines — spiked orbs with a blinking heart light.
+function drawMines() {
+  for (const mine of state.mines) {
+    spriteCenterDraw(sprites.mine, mine.x, mine.y, 3);
+    const blinkOn = Math.floor(state.time / 14 + mine.phase) % 2 === 0;
+    ctx.save();
+    ctx.shadowColor = blinkOn ? '#ff2e4d' : '#6ee7ff';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = blinkOn ? '#ff2e4d' : '#ffd7e6';
+    ctx.beginPath(); ctx.arc(mine.x, mine.y, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
 function drawDebrisBlocks() {
   for (const b of state.debrisBlocks) {
     ctx.save();
@@ -3556,7 +3945,10 @@ function handleInputMovement() {
 // and every 4th stage the cycle is replaced by the secret boss
 // マザーコア, a screen-filling fortress with destructible parts.
 const BOSS_FORMS = {
-  guardian: { name: 'ガーディアン', sprite: 'boss', scale: 3, hpMul: 1, homeY: 130 },
+  // Round 14: the guardian wears the machine god's face — its
+  // body box is the lab sheet's centre crop (52x60 at SPR2_SCALE),
+  // not the old char map, so bossBodyBox takes boxW/boxH here.
+  guardian: { name: 'ガーディアン', sprite: 'boss', scale: 3, hpMul: 1, homeY: 130, boxW: 78, boxH: 90 },
   cruiser: { name: 'ツインクルーザー', sprite: 'bossCruiser', scale: 3, hpMul: 1.15, homeY: 120, podDx: 40, podDy: 10 },
   avatar: { name: 'NOISEアバター', sprite: 'bossAvatar', scale: 3, hpMul: 0.9, homeY: 120 },
   mother: { name: 'マザーコア', sprite: 'motherHull', scale: 7, hpMul: 1, homeY: 86 },
@@ -3577,6 +3969,7 @@ function bossFormForStage(stage) {
 
 function bossBodyBox(boss) {
   const def = BOSS_FORMS[boss.form] || BOSS_FORMS.guardian;
+  if (def.boxW) return { x: boss.x, y: boss.y, w: def.boxW, h: def.boxH };
   const spr = sprites[def.sprite];
   return { x: boss.x, y: boss.y, w: spr[0].length * def.scale, h: spr.length * def.scale };
 }
@@ -3751,10 +4144,11 @@ function bossTotalHp(boss) {
 }
 
 function bossArmHandPos(boss, side) {
-  const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
-  const dx = BOSS_ARM.shoulderX + (pose.hand.x - pose.origin.x) * BOSS_ARM.scale;
-  const dy = BOSS_ARM.shoulderY + (pose.hand.y - pose.origin.y) * BOSS_ARM.scale + bossArmBob();
-  return { x: boss.x + side * dx, y: boss.y + dy };
+  const part = (boss.parts || []).find((p) => p.kind === 'arm' && p.side === side);
+  const destroyed = !!(part && !part.alive);
+  const o = mgArmOrigin(boss, side, destroyed);
+  const hand = MG_ARM.hand[side];
+  return { x: o.x + hand.x * MG_ARM.scale, y: o.y + hand.y * MG_ARM.scale };
 }
 
 function bossPartPos(boss, part) {
@@ -3767,14 +4161,13 @@ function bossPartPos(boss, part) {
 }
 
 function bossArmBox(boss, side) {
-  const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
-  const spr = sprites[pose.sprite];
-  const w = spr[0].length * BOSS_ARM.scale;
-  const h = spr.length * BOSS_ARM.scale;
-  const topX = BOSS_ARM.shoulderX - pose.origin.x * BOSS_ARM.scale;
-  const topY = BOSS_ARM.shoulderY - pose.origin.y * BOSS_ARM.scale + bossArmBob();
-  const cx = side > 0 ? boss.x + topX + w / 2 : boss.x - topX - w / 2;
-  return { x: cx, y: boss.y + topY + h / 2, w, h };
+  const part = (boss.parts || []).find((p) => p.kind === 'arm' && p.side === side);
+  const destroyed = !!(part && !part.alive);
+  const o = mgArmOrigin(boss, side, destroyed);
+  const entry = side < 0 ? SPR2.mgArmL : SPR2.mgArmR;
+  const w = entry.w * MG_ARM.scale;
+  const h = entry.h * MG_ARM.scale;
+  return { x: o.x + w / 2, y: o.y + h / 2, w, h };
 }
 
 function bossPartBox(boss, part) {
@@ -3863,25 +4256,42 @@ function updateMotherBoss(boss) {
   }
 }
 
-// ---------- Boss arms ----------
-// The boss has two clawed arms, authored as pixel sprites (right side
-// only; the left arm is drawn mirrored). Since the round-13 follow-up
-// the arms are also real parts (see the boss-parts section above):
-// they can be shot and destroyed, and each hand fires only while its
-// arm lives. Contact collisions stay body-only, so an arm can never
-// hurt the player by touch.
-// origin = shoulder joint position inside the arm sprite (pixels),
-// hand = claw centre inside the arm sprite (pixels).
-const BOSS_ARM = {
-  scale: 3,
-  shoulderX: 40,
-  shoulderY: -6,
+// ---------- Boss arms (machine god, round 14) ----------
+// The guardian's arms are the machine-god sheet's outer columns,
+// cropped into their own pre-rendered canvases (SPR2.mgArmL /
+// mgArmR). Since the round-13 follow-up the arms are also real
+// parts: they can be shot and destroyed, and each hand fires only
+// while its arm lives. Contact collisions stay body-only, so an
+// arm can never hurt the player by touch.
+// The lab arm is a single tall pillar pose, so the three attack
+// poses are anchor offsets of the whole pillar: down = hanging,
+// raised = lifted, fire = thrust down and inward toward the
+// player. A destroyed arm uses the darkened canvas and droops.
+const MG_ARM = {
+  scale: SPR2_SCALE,
+  // Arm canvas (20x60) top-left corner relative to the boss centre.
+  anchorX: { '-1': -69, 1: 39 },
+  anchorY: -45,
+  // Claw position inside the arm canvas (sprite pixels) — the
+  // magenta GG claws of the sheet; bullets leave from here.
+  hand: { '-1': { x: 2, y: 37 }, 1: { x: 18, y: 40 } },
   poses: {
-    down: { sprite: 'bossArmDown', origin: { x: 1, y: 0 }, hand: { x: 6, y: 13 } },
-    raised: { sprite: 'bossArmRaised', origin: { x: 1, y: 13 }, hand: { x: 6, y: 1 } },
-    fire: { sprite: 'bossArmFire', origin: { x: 1, y: 0 }, hand: { x: 4, y: 13 } },
+    down: { dx: 0, dy: 5 },
+    raised: { dx: 0, dy: -13 },
+    fire: { dx: -6, dy: 11 },
   },
+  destroyedDy: 15,
 };
+
+function mgArmOrigin(boss, side, destroyed) {
+  const pose = destroyed
+    ? { dx: 0, dy: MG_ARM.destroyedDy }
+    : (MG_ARM.poses[boss.armPose || 'down'] || MG_ARM.poses.down);
+  return {
+    x: boss.x + MG_ARM.anchorX[side] + pose.dx * side,
+    y: boss.y + MG_ARM.anchorY + pose.dy + bossArmBob(),
+  };
+}
 
 function bossArmBob() {
   return Math.sin(state.time * 0.07) * 2.5;
@@ -3899,40 +4309,34 @@ function bossArmPose(boss) {
 function bossHandPositions() {
   const boss = state.boss;
   if (!boss) return [];
-  const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
-  const dx = BOSS_ARM.shoulderX + (pose.hand.x - pose.origin.x) * BOSS_ARM.scale;
-  const dy = BOSS_ARM.shoulderY + (pose.hand.y - pose.origin.y) * BOSS_ARM.scale + bossArmBob();
-  return [
-    { x: boss.x - dx, y: boss.y + dy },
-    { x: boss.x + dx, y: boss.y + dy },
-  ];
+  return [bossArmHandPos(boss, -1), bossArmHandPos(boss, 1)];
 }
 
 function drawBossArms() {
   const boss = state.boss;
-  const pose = BOSS_ARM.poses[boss.armPose || 'down'] || BOSS_ARM.poses.down;
-  const bob = bossArmBob();
   for (const side of [-1, 1]) {
-    // Round 13 follow-up: a destroyed arm hangs dead — forced to
-    // the down pose, dropped lower, dimmed. (Its sparks are spawned
-    // from the boss update tick, not from drawing.)
+    // Round 13 follow-up + 14: a destroyed arm hangs dead — the
+    // darkened canvas, dropped lower. (Its sparks are spawned from
+    // the boss update tick, not from drawing.)
     const part = (boss.parts || []).find((p) => p.kind === 'arm' && p.side === side);
     const destroyed = !!(part && !part.alive);
-    const usePose = destroyed ? BOSS_ARM.poses.down : pose;
-    const sprite = sprites[usePose.sprite];
-    const drawX = BOSS_ARM.shoulderX - usePose.origin.x * BOSS_ARM.scale;
-    const drawY = BOSS_ARM.shoulderY - usePose.origin.y * BOSS_ARM.scale + bob + (destroyed ? 12 : 0);
-    ctx.save();
-    ctx.translate(boss.x, boss.y);
-    ctx.scale(side, 1);
-    if (destroyed) ctx.globalAlpha = 0.72;
-    drawSprite(sprite, drawX, drawY, BOSS_ARM.scale);
-    if (part && part.flash > 0) {
-      const w = sprite[0].length * BOSS_ARM.scale;
-      const h = sprite.length * BOSS_ARM.scale;
-      drawFlashSprite(sprite, drawX + w / 2, drawY + h / 2, BOSS_ARM.scale);
+    const entry = side < 0 ? SPR2.mgArmL : SPR2.mgArmR;
+    const o = mgArmOrigin(boss, side, destroyed);
+    const w = entry.w * MG_ARM.scale;
+    const h = entry.h * MG_ARM.scale;
+    if (destroyed) {
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(entry.dark, o.x, o.y, w, h);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(entry.cv, o.x, o.y, w, h);
+      ctx.restore();
     }
-    ctx.restore();
+    if (part && part.flash > 0) spr2Flash(entry, o.x + w / 2, o.y + h / 2, MG_ARM.scale);
   }
 }
 
@@ -4255,6 +4659,253 @@ function updateDiver(enemy) {
   }
 }
 
+// ---------- Round 14: zako & elite movers ----------
+// Each new type owns a small state machine. Types with noFire set
+// either never shoot (kamikaze, bat, hopper, orbiter, mineLayer,
+// shieldMite) or fire their bespoke patterns from inside the
+// updater (tornado spiral, prism bursts, crab side shots, serpent
+// fan). Jellyfish and the crystal moth use the generic aimed-shot
+// block (the moth gets the mortar-style 3-way there).
+function enemyShot(x, y, angle, speed) {
+  state.enemyBullets.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
+}
+
+function marginBounce(enemy, margin = 18) {
+  if (enemy.x < margin || enemy.x > canvas.width - margin) {
+    enemy.speedX *= -1;
+    enemy.x = clamp(enemy.x, margin, canvas.width - margin);
+  }
+}
+
+function updateKamikaze(enemy) {
+  const dx = state.player.x - enemy.x;
+  const dy = state.player.y - enemy.y;
+  const dist = Math.hypot(dx, dy);
+  if (enemy.mode === 'approach') {
+    enemy.y += enemy.speedY;
+    enemy.x += clamp(dx, -0.7, 0.7);
+    if (dist < 130 || enemy.y > state.player.y - 180) {
+      enemy.mode = 'chase';
+      const a = Math.atan2(dy, dx);
+      enemy.vx = Math.cos(a) * 3.3;
+      enemy.vy = Math.sin(a) * 3.3;
+    }
+    return;
+  }
+  if (enemy.mode === 'chase') {
+    // Weak homing: the velocity vector bends a little toward the
+    // ship each frame, so a sidestep still dodges it.
+    const want = Math.atan2(dy, dx);
+    const cur = Math.atan2(enemy.vy, enemy.vx);
+    let diff = want - cur;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    const na = cur + clamp(diff, -0.035, 0.035);
+    enemy.vx = Math.cos(na) * 3.3;
+    enemy.vy = Math.sin(na) * 3.3;
+    enemy.x += enemy.vx;
+    enemy.y += enemy.vy;
+    if (dist < 82) {
+      enemy.mode = 'fuse';
+      enemy.modeTimer = 32;
+      playSfx('shield');
+    }
+    return;
+  }
+  // fuse: lit and drifting — the blink in the draw pass is the
+  // telegraph; the blast itself is checked against the player when
+  // it goes off, so backing away in time genuinely saves you.
+  enemy.vx *= 0.92; enemy.vy *= 0.92;
+  enemy.x += enemy.vx;
+  enemy.y += enemy.vy;
+  enemy.modeTimer -= 1;
+  if (enemy.modeTimer <= 0) explodeKamikaze(enemy);
+}
+
+// Self-destruct: no score and no combo feed (shooting it down is
+// the rewarded play), but the sector still purifies a slice — the
+// threat is gone either way. A shot-down kamikaze takes the normal
+// onEnemyKilled path instead and never reaches this function.
+function explodeKamikaze(enemy) {
+  if (enemy.detonated) return;
+  enemy.detonated = true;
+  spawnExplosion(enemy.x, enemy.y, true);
+  state.effects.push({ x: enemy.x, y: enemy.y, life: 22, maxLife: 22, color: '#ff9f43', radius: 8, type: 'shockwave' });
+  playSfx('explosion');
+  const dist = Math.hypot(state.player.x - enemy.x, state.player.y - enemy.y);
+  if (dist < 74) playerHit();
+  addPurification(PURIFY_DEFAULT);
+  enemy.hp = 0;
+  enemy.y = canvas.height + 120;
+}
+
+function updateBat(enemy) {
+  enemy.modeTimer -= 1;
+  if (enemy.mode === 'dart') {
+    enemy.x += enemy.vx;
+    enemy.y += enemy.vy;
+    enemy.vx *= 0.96;
+    if (enemy.modeTimer <= 0) { enemy.mode = 'glide'; enemy.modeTimer = 60 + Math.floor(Math.random() * 50); }
+    return;
+  }
+  enemy.x += Math.sin(enemy.phase * 3.1) * 2.6 + enemy.speedX * 0.2;
+  enemy.y += enemy.speedY * 0.8;
+  marginBounce(enemy);
+  if (enemy.modeTimer <= 0 && enemy.y > 60) {
+    enemy.mode = 'dart';
+    enemy.modeTimer = 24;
+    enemy.vx = (state.player.x >= enemy.x ? 1 : -1) * 3.4;
+    enemy.vy = 2.2;
+  }
+}
+
+function updateHopper(enemy) {
+  enemy.modeTimer -= 1;
+  if (enemy.mode === 'hop') {
+    enemy.x += enemy.vx;
+    enemy.y += 2.7;
+    if (enemy.x < 18 || enemy.x > canvas.width - 18) {
+      enemy.vx = -enemy.vx;
+      enemy.x = clamp(enemy.x, 18, canvas.width - 18);
+    }
+    if (enemy.modeTimer <= 0) { enemy.mode = 'pause'; enemy.modeTimer = 45 + Math.floor(Math.random() * 40); }
+    return;
+  }
+  enemy.y += 0.35;
+  if (enemy.modeTimer <= 0 && enemy.y > 40) {
+    enemy.mode = 'hop';
+    enemy.modeTimer = 30;
+    const dir = state.player.x >= enemy.x ? 1 : -1;
+    enemy.vx = dir * (2.0 + Math.random() * 1.2);
+  }
+}
+
+function updateOrbiter(enemy) {
+  enemy.ay += enemy.speedY;
+  if (enemy.ay > canvas.height + 50) enemy.ay = -50;
+  enemy.orbitA = (enemy.orbitA || 0) + 0.085;
+  enemy.x = enemy.ax + Math.cos(enemy.orbitA) * 26;
+  enemy.y = enemy.ay + Math.sin(enemy.orbitA) * 26;
+}
+
+function updateMineLayer(enemy) {
+  enemy.y += enemy.speedY;
+  enemy.x += Math.sin(enemy.phase * 1.7) * 0.8;
+  enemy.dropTimer -= 1;
+  if (enemy.dropTimer <= 0) {
+    if (enemy.minesDropped < 3 && state.mines.length < 9 && enemy.y > 30 && enemy.y < state.player.y - 220) {
+      state.mines.push({ x: enemy.x, y: enemy.y + 24, hp: 1, phase: Math.random() * Math.PI * 2, dead: false });
+      enemy.minesDropped += 1;
+      addPopup(enemy.x, enemy.y + 26, 'MINE', '#ff9fb0');
+    }
+    enemy.dropTimer = 150 + Math.floor(Math.random() * 60);
+  }
+}
+
+function updateTornado(enemy) {
+  enemy.y += enemy.speedY;
+  enemy.x += Math.sin(enemy.phase * 3.4) * 2.4 + enemy.speedX * 0.15;
+  marginBounce(enemy, 26);
+  enemy.fireCooldown -= 1;
+  if (enemy.fireCooldown <= 0 && enemy.y > 10 && enemy.y < state.player.y - 150) {
+    const base = enemy.phase * 2;
+    for (let i = 0; i < 6; i += 1) enemyShot(enemy.x, enemy.y, base + (i * Math.PI) / 3, 2.2);
+    enemy.fireCooldown = 200 * difficultyTable[state.settings.difficulty].enemyFireMul;
+    playSfx('enemyShot');
+  }
+}
+
+function updateShieldMite(enemy) {
+  enemy.y += enemy.speedY;
+  enemy.x += Math.sin(enemy.phase * 2) * 0.9 + enemy.speedX * 0.2;
+  marginBounce(enemy);
+}
+
+function updateJellyfish(enemy) {
+  enemy.y += enemy.speedY;
+  enemy.x += Math.sin(enemy.phase * 1.3) * 1.15;
+  enemy.x = clamp(enemy.x, 24, canvas.width - 24);
+}
+
+function updateCrystalMoth(enemy) {
+  enemy.x += Math.sin(enemy.phase * 3.2) * 3.4 + enemy.speedX * 0.3;
+  enemy.y += enemy.speedY;
+  marginBounce(enemy);
+}
+
+function updatePrismTurret(enemy) {
+  enemy.modeTimer -= 1;
+  if (enemy.mode === 'hold') {
+    enemy.y += 0.06;
+    enemy.burstTimer -= 1;
+    if (enemy.burstTimer <= 0) {
+      const a = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
+      for (const off of [-0.3, 0, 0.3]) enemyShot(enemy.x, enemy.y + 14, a + off, 2.9);
+      enemy.burstTimer = 45;
+      playSfx('enemyShot');
+    }
+    if (enemy.modeTimer <= 0) { enemy.mode = 'advance'; enemy.modeTimer = 80; }
+    return;
+  }
+  enemy.y += enemy.speedY;
+  if (enemy.modeTimer <= 0 && enemy.y > 70) { enemy.mode = 'hold'; enemy.modeTimer = 95; enemy.burstTimer = 18; }
+}
+
+function updateCrabWalker(enemy) {
+  enemy.y += enemy.speedY * 0.8;
+  enemy.x += Math.sin(enemy.phase * 1.1) * 1.7;
+  enemy.x = clamp(enemy.x, 30, canvas.width - 30);
+  enemy.fireCooldown -= 1;
+  if (enemy.fireCooldown <= 0 && enemy.y > 10) {
+    enemyShot(enemy.x - 20, enemy.y + 8, Math.PI / 2 + 0.55, 2.6);
+    enemyShot(enemy.x + 20, enemy.y + 8, Math.PI / 2 - 0.55, 2.6);
+    enemy.fireCooldown = 170 * difficultyTable[state.settings.difficulty].enemyFireMul;
+    playSfx('enemyShot');
+  }
+}
+
+function updateCrystalSerpent(enemy) {
+  enemy.x += Math.sin(enemy.phase * 2.2) * 3.0 + enemy.speedX * 0.3;
+  enemy.y += enemy.speedY;
+  marginBounce(enemy);
+  enemy.fireCooldown -= 1;
+  if (enemy.fireCooldown <= 0 && enemy.y > 10) {
+    const a = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
+    for (const off of [-0.5, -0.25, 0, 0.25, 0.5]) enemyShot(enemy.x, enemy.y + 12, a + off, 2.7);
+    enemy.fireCooldown = 190 * difficultyTable[state.settings.difficulty].enemyFireMul;
+    playSfx('enemyShot');
+  }
+}
+
+const CUSTOM_UPDATERS = {
+  kamikaze: updateKamikaze, bat: updateBat, hopper: updateHopper,
+  orbiter: updateOrbiter, mineLayer: updateMineLayer, tornado: updateTornado,
+  shieldMite: updateShieldMite, jellyfish: updateJellyfish,
+  crystalMoth: updateCrystalMoth, prismTurret: updatePrismTurret,
+  crabWalker: updateCrabWalker, crystalSerpent: updateCrystalSerpent,
+};
+
+// Mines drift down slowly and blink; they are swept once they pass
+// the bottom edge, so they can never linger and block anything.
+function updateMines() {
+  for (const mine of state.mines) {
+    mine.y += 0.55;
+    mine.x += Math.sin(state.time * 0.03 + mine.phase) * 0.25;
+  }
+  state.mines = state.mines.filter((m) => !m.dead && m.y < canvas.height + 40);
+}
+
+function destroyMine(mine, reward = true) {
+  if (mine.dead) return;
+  mine.dead = true;
+  spawnExplosion(mine.x, mine.y, false);
+  playSfx('explosion');
+  if (reward) {
+    state.score += 50;
+    addPopup(mine.x, mine.y - 12, '+50', '#ff9fb0');
+  }
+}
+
 function updateEntities() {
   state.time += 1;
   // Round 11: run clock for the campaign results screen. Lives
@@ -4344,6 +4995,9 @@ function updateEntities() {
   // active-play tick, so cutscenes and the upgrade choice freeze the
   // hazards exactly like everything else.
   updateGimmicks();
+  // Round 14: laid mines drift on the same frozen-with-the-world
+  // terms.
+  updateMines();
 
   for (const enemy of state.enemies) {
     // Bomb-killed enemies hang frozen until their staggered death lands.
@@ -4378,6 +5032,8 @@ function updateEntities() {
       enemy.x += Math.sin(enemy.phase * 2.4) * 2.6 + enemy.speedX * 0.3;
       enemy.y += enemy.speedY;
       if (enemy.x < 18 || enemy.x > canvas.width - 18) enemy.speedX *= -1;
+    } else if (CUSTOM_UPDATERS[enemy.type]) {
+      CUSTOM_UPDATERS[enemy.type](enemy);
     } else {
       enemy.x += enemy.type === 'zig' ? Math.sin(enemy.phase * 2) * 2 + enemy.speedX * 0.25 : enemy.speedX;
       enemy.y += enemy.speedY;
@@ -4389,8 +5045,9 @@ function updateEntities() {
       if (enemy.fireCooldown <= 0) {
         const angle = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
         const speed = enemy.type === 'tank' || enemy.type === 'mortar' ? 2.6 : 3.2;
-        if (enemy.type === 'mortar') {
+        if (enemy.type === 'mortar' || enemy.type === 'crystalMoth') {
           // Mortar tank: lobbed 3-way spread instead of a single shot.
+          // The crystal moth (round 14 elite) sprays the same fan.
           for (const off of [-0.28, 0, 0.28]) {
             state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle + off) * speed, vy: Math.sin(angle + off) * speed });
           }
@@ -4398,7 +5055,7 @@ function updateEntities() {
           state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
           if (enemy.type === 'zig') state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle + 0.3) * speed, vy: Math.sin(angle + 0.3) * speed });
         }
-        const resetBase = enemy.type === 'tank' ? 165 : enemy.type === 'mortar' ? 240 : 125;
+        const resetBase = enemy.type === 'tank' ? 165 : enemy.type === 'mortar' ? 240 : enemy.type === 'jellyfish' ? 150 : enemy.type === 'crystalMoth' ? 175 : 125;
         enemy.fireCooldown = resetBase * difficultyTable[state.settings.difficulty].enemyFireMul * (0.7 + Math.random() * 0.9);
         playSfx('enemyShot');
       }
@@ -4617,10 +5274,39 @@ function resolveCollisions() {
       break;
     }
     if (bulletSpent) continue;
+    // Round 14: laid mines can be shot down (1 HP) — clearing a
+    // path through the field is always an option.
+    for (const mine of state.mines) {
+      if (mine.dead) continue;
+      if (!collide(bulletBox, { x: mine.x, y: mine.y, w: 26, h: 26 })) continue;
+      bullet.y = -100;
+      bulletSpent = true;
+      mine.hp -= bullet.power;
+      spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#ffffff', '#ff9fb0'], speed: 1.8, size: 1.4, gravity: 0.02 });
+      if (mine.hp <= 0) destroyMine(mine);
+      break;
+    }
+    if (bulletSpent) continue;
     for (const enemy of state.enemies) {
       if (enemy.dying !== undefined) continue;
       if (!collide(bulletBox, getEnemyBounds(enemy))) continue;
       bullet.y = -100;
+      // Round 14: the shield mite's frontal plate eats player fire
+      // while it lasts (player bullets all arrive from below, which
+      // is exactly where the plate faces). The body only takes
+      // damage once the plate cracks — bombs ignore the plate.
+      if (enemy.type === 'shieldMite' && enemy.shieldHp > 0) {
+        enemy.shieldHp -= bullet.power;
+        enemy.flash = 3; enemy.hitShake = 2;
+        spawnParticles(bullet.x, bullet.y, { count: 4, colors: ['#6ee7ff', '#ffffff'], speed: 2.2, size: 1.5, gravity: 0 });
+        playSfx('shield');
+        if (enemy.shieldHp <= 0) {
+          state.effects.push({ x: enemy.x, y: enemy.y + 16, life: 16, maxLife: 16, color: '#6ee7ff', radius: 6, type: 'ring' });
+          spawnParticles(enemy.x, enemy.y + 16, { count: 10, colors: ['#6ee7ff', '#aefcff', '#ffffff'], speed: 2.6, size: 1.8, gravity: 0.05 });
+          addPopup(enemy.x, enemy.y + 28, 'SHIELD BREAK', '#6ee7ff');
+        }
+        continue;
+      }
       enemy.hp -= bullet.power;
       enemy.flash = 5; enemy.hitShake = 4;
       spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#ffffff', '#ffe96d'], speed: 1.8, size: 1.4, gravity: 0.02 });
@@ -4695,8 +5381,26 @@ function resolveCollisions() {
   for (const enemy of state.enemies) {
     if (enemy.dying !== undefined) continue;
     if (!collide(playerBox, getEnemyBounds(enemy))) continue;
+    // Round 14: a kamikaze that reaches the ship goes off in its
+    // face (the blast visual; the hit itself is the contact hit).
+    if (enemy.type === 'kamikaze' && !enemy.detonated) {
+      enemy.detonated = true;
+      spawnExplosion(enemy.x, enemy.y, true);
+      playSfx('explosion');
+    }
     enemy.y = canvas.height + 120;
     playerHit();
+  }
+
+  // Round 14: touching a laid mine sets it off.
+  for (const mine of state.mines) {
+    if (mine.dead) continue;
+    if (!collide(playerBox, { x: mine.x, y: mine.y, w: 26, h: 26 })) continue;
+    destroyMine(mine, false);
+    playerHit();
+  }
+  if (state.mines.some((m) => m.dead)) {
+    state.mines = state.mines.filter((m) => !m.dead);
   }
 
   // Round 10: flying into wreckage wrecks the block and the ship
@@ -4884,11 +5588,106 @@ function drawFarMoon(x, y, r, tint) {
   ctx.restore();
 }
 
+// ---------- Round 14: AEGIS ring far layer ----------
+// The sector's anchor, hanging in the upper area of every stage:
+// a ringed planet with the AEGIS orbital defense ring around it
+// (the sprite-lab composition). Pre-rendered once per stage hue;
+// drawn with a slow sinusoidal drift — the far layers' own trick —
+// so it lingers instead of flowing away (its effective scroll is
+// ~0.05x the near starfield). It is drawn inside the theme
+// backgrounds, so the purification pixelation pass transforms it
+// with everything else: chunky and grey at 0%, vivid at 100%.
+const AEGIS_HUES = [
+  { planet: '#34619f', planetHi: '#3f74c9', planetLo: '#1d3163', ring: '#5a3d99', glow: 'rgba(143,168,255,' },
+  { planet: '#1f7a72', planetHi: '#2fa398', planetLo: '#0f3d3a', ring: '#2a6e5a', glow: 'rgba(120,255,220,' },
+  { planet: '#8a5a20', planetHi: '#b57e2e', planetLo: '#4a2f0e', ring: '#7a4a2b', glow: 'rgba(255,210,140,' },
+  { planet: '#7a2a5e', planetHi: '#a03a7e', planetLo: '#40102f', ring: '#5e2a6e', glow: 'rgba(255,150,220,' },
+];
+let aegisCache = null;
+function getAegisLayer() {
+  const hueIdx = ((state.stage - 1) % AEGIS_HUES.length + AEGIS_HUES.length) % AEGIS_HUES.length;
+  const key = `aegis:${hueIdx}`;
+  if (aegisCache && aegisCache.key === key) return aegisCache.canvas;
+  const hue = AEGIS_HUES[hueIdx];
+  const off = document.createElement('canvas');
+  off.width = 480; off.height = 360;
+  const g = off.getContext('2d');
+  const cx = 240, cy = 158, r = 92;
+  // halo
+  const halo = g.createRadialGradient(cx, cy, r * 0.4, cx, cy, r * 2.3);
+  halo.addColorStop(0, `${hue.glow}0.28)`); halo.addColorStop(1, `${hue.glow}0)`);
+  g.fillStyle = halo;
+  g.fillRect(0, 0, off.width, off.height);
+  // back ring (behind the planet)
+  g.strokeStyle = hue.ring; g.lineWidth = 9; g.globalAlpha = 0.8;
+  g.beginPath(); g.ellipse(cx, cy, r * 1.9, 26, -0.32, 0, Math.PI * 2); g.stroke();
+  g.globalAlpha = 1;
+  // planet body
+  const pg = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.15, cx, cy, r);
+  pg.addColorStop(0, hue.planetHi); pg.addColorStop(0.55, hue.planet); pg.addColorStop(1, hue.planetLo);
+  g.fillStyle = pg;
+  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  // surface shading bands, clipped to the disc
+  g.save();
+  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
+  g.fillStyle = hue.planetLo; g.globalAlpha = 0.35;
+  g.beginPath(); g.ellipse(cx + r * 0.3, cy + r * 0.45, r * 0.62, r * 0.3, 0.3, 0, Math.PI * 2); g.fill();
+  g.globalAlpha = 0.22; g.fillStyle = hue.planetHi;
+  g.beginPath(); g.ellipse(cx - r * 0.4, cy - r * 0.5, r * 0.5, r * 0.24, 0.3, 0, Math.PI * 2); g.fill();
+  g.globalAlpha = 1;
+  g.restore();
+  // front ring (over the planet's lower face)
+  g.strokeStyle = 'rgba(190,220,255,0.55)'; g.lineWidth = 5;
+  g.beginPath(); g.ellipse(cx, cy, r * 1.9, 26, -0.32, Math.PI * 0.95, Math.PI * 1.95); g.stroke();
+  g.strokeStyle = 'rgba(120,220,255,0.25)'; g.lineWidth = 2;
+  g.beginPath(); g.ellipse(cx, cy, r * 2.05, 31, -0.32, Math.PI * 0.95, Math.PI * 1.95); g.stroke();
+  // the AEGIS defense ring: a wide thin orbit with station nodes
+  g.strokeStyle = 'rgba(160,200,255,0.35)'; g.lineWidth = 1.6;
+  g.beginPath(); g.ellipse(cx, cy, 218, 54, -0.32, 0, Math.PI * 2); g.stroke();
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2 + 0.4;
+    const ex = Math.cos(a) * 218, ey = Math.sin(a) * 54;
+    const nx = cx + ex * Math.cos(-0.32) - ey * Math.sin(-0.32);
+    const ny = cy + ex * Math.sin(-0.32) + ey * Math.cos(-0.32);
+    g.fillStyle = '#1c2a4a';
+    g.fillRect(nx - 5, ny - 3, 10, 6);
+    g.fillStyle = '#cfe9ff';
+    g.fillRect(nx - 5, ny - 3, 10, 1.6);
+    g.fillStyle = i % 2 ? '#ff5b74' : '#6ee7ff';
+    g.fillRect(nx - 1, ny + 1, 2, 2);
+  }
+  // a lone station mast, lower-left of the composition
+  g.fillStyle = '#1c2a4a';
+  g.fillRect(52, 306, 30, 4);
+  g.fillRect(65, 296, 4, 24);
+  g.fillStyle = '#8fb6e8';
+  g.fillRect(52, 306, 30, 1.4);
+  g.fillStyle = '#ff5b74';
+  g.fillRect(66, 293, 2, 2);
+  aegisCache = { key, canvas: off };
+  return off;
+}
+
+function drawAegisLayer(alpha = 0.92) {
+  const img = getAegisLayer();
+  const now = performance.now();
+  const cx = 428 + Math.sin(now * 0.00005) * 6;
+  const cy = 148 + Math.sin(now * 0.00007) * 8;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(cx, cy);
+  ctx.rotate(Math.sin(now * 0.00003) * 0.02);
+  ctx.drawImage(img, -240, -180);
+  ctx.restore();
+}
+
 function drawNebulaBackground() {
   const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
   g.addColorStop(0, '#1a2a70'); g.addColorStop(1, '#080b1f');
   ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  drawNebulaPlanet();
+  // Round 14: the AEGIS ring planet anchors every sector's sky
+  // (it replaces this theme's old procedural ringed planet).
+  drawAegisLayer(0.92);
   drawFarMoon(96, 92, 15, '#cfd8ff');
   const far = getNebulaLayerFar();
   const oyFar = (state.time * 0.05) % canvas.height;
@@ -4926,7 +5725,8 @@ function drawGridBackground() {
   const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
   g.addColorStop(0, '#02101c'); g.addColorStop(0.45, '#032230'); g.addColorStop(1, '#050a18');
   ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  drawGridMoon();
+  // Round 14: AEGIS ring instead of the wireframe moon.
+  drawAegisLayer(0.85);
   drawFarMoon(540, 128, 12, '#9adcff');
   drawStarLayers(0.35);
   const horizon = 150; const cx = canvas.width / 2; const t = (performance.now() * 0.05) % 1;
@@ -4973,6 +5773,9 @@ function drawSunsetBackground() {
     gap += 1.7;
   }
   ctx.restore();
+  // Round 14: the AEGIS ring hangs over the sunset too, dimmed by
+  // the glare (lower alpha than in the darker themes).
+  drawAegisLayer(0.55);
   drawFarMoon(92, 118, 14, '#ffe9c9');
   drawStarLayers(0.55);
 }
@@ -5167,14 +5970,12 @@ function drawDust() {
 }
 
 function drawFlashSprite(sprite, cx, cy, scale) {
-  const w = sprite[0].length * scale; const h = sprite.length * scale;
-  ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = '#ffffff';
-  for (let row = 0; row < sprite.length; row += 1) {
-    for (let col = 0; col < sprite[0].length; col += 1) {
-      if (!palette[sprite[row][col]]) continue;
-      ctx.fillRect(cx - w / 2 + col * scale, cy - h / 2 + row * scale, scale, scale);
-    }
-  }
+  // Round 14: the flash is a pre-rendered white silhouette.
+  const e = legacySprEntry(sprite);
+  const w = e.w * scale; const h = e.h * scale;
+  ctx.save(); ctx.globalAlpha = 0.85;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(e.flash, cx - w / 2, cy - h / 2, w, h);
   ctx.restore();
 }
 const POWER_STYLE = {
@@ -5434,8 +6235,31 @@ function drawEntities() {
       ctx.beginPath(); ctx.arc(enemy.x, enemy.y, glowR, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
-    const drawSpr = enemyDrawSprite(enemy);
-    spriteCenterDraw(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
+    // Round 14: enemies with new 2x art draw from the pre-rendered
+    // registry; legacy types (mini) keep the char-map path.
+    const dispH = enemyDispH(enemy);
+    if (enemy.sprKey) {
+      let entry = SPR2[enemy.sprKey];
+      // The insect flaps: frame B is the squashed variant.
+      if (enemy.type === 'zig' && entry.alt && Math.floor(state.time / 10 + enemy.phase * 5) % 2 === 1) entry = entry.alt;
+      const rot = enemy.type === 'tornado' ? Math.sin(state.time * 0.11 + enemy.phase) * 0.09 : 0;
+      spr2Draw(entry, enemy.x + shakeX, enemy.y, SPR2_SCALE, { rot });
+      // Kamikaze fuse telegraph: the hull strobes and the blast
+      // radius shows as a thin red ring while the fuse burns.
+      if (enemy.type === 'kamikaze' && enemy.mode === 'fuse') {
+        if (Math.floor(state.time / 3) % 2 === 0) spr2Flash(entry, enemy.x + shakeX, enemy.y);
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 80, 80, ${0.35 + 0.25 * Math.sin(state.time * 0.6)})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(enemy.x + shakeX, enemy.y, 74, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+      if (enemy.flash > 0) spr2Flash(entry, enemy.x + shakeX, enemy.y);
+    } else {
+      const drawSpr = enemyDrawSprite(enemy);
+      spriteCenterDraw(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
+      if (enemy.flash > 0) drawFlashSprite(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
+    }
     if (enemy.type === 'diver' && enemy.mode === 'telegraph' && Math.floor(state.time / 4) % 2 === 0) {
       // Dive telegraph: a blinking warning mark above the drone.
       ctx.save();
@@ -5443,7 +6267,7 @@ function drawEntities() {
       ctx.font = 'bold 17px "Courier New", monospace';
       ctx.textAlign = 'center';
       ctx.shadowColor = '#ff8460'; ctx.shadowBlur = 8;
-      ctx.fillText('!', enemy.x + shakeX, enemy.y - (drawSpr.length * ENEMY_SCALE) / 2 - 8);
+      ctx.fillText('!', enemy.x + shakeX, enemy.y - dispH / 2 - 8);
       ctx.restore();
       ctx.textAlign = 'left';
     }
@@ -5453,12 +6277,12 @@ function drawEntities() {
       ctx.save();
       ctx.shadowColor = blinkOn ? '#ff2e4d' : '#ffffff'; ctx.shadowBlur = 10;
       ctx.fillStyle = blinkOn ? '#ff2e4d' : '#ffffff';
-      ctx.beginPath(); ctx.arc(enemy.x + shakeX, enemy.y - (drawSpr.length * ENEMY_SCALE) / 2 - 5, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(enemy.x + shakeX, enemy.y - dispH / 2 - 5, 3, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
-    if (enemy.flash > 0) drawFlashSprite(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
+    if (enemy.type === 'shieldMite' && enemy.shieldHp > 0) drawShieldPlate(enemy);
     if (enemy.maxHp > 1) {
-      const barY = enemy.y + (enemy.sprite.length * ENEMY_SCALE) / 2 + 4;
+      const barY = enemy.y + dispH / 2 + 4;
       ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(enemy.x - 15, barY - 1, 30, 5);
       ctx.fillStyle = '#3a0d18'; ctx.fillRect(enemy.x - 14, barY, 28, 3);
       ctx.fillStyle = enemy.hp / enemy.maxHp > 0.4 ? '#62ffb0' : '#ff7b7b'; ctx.fillRect(enemy.x - 14, barY, (28 * enemy.hp) / enemy.maxHp, 3);
@@ -5472,15 +6296,17 @@ function drawEntities() {
     else if (boss.form === 'avatar') drawAvatarBoss(boss);
     else if (boss.form === 'noiseCore') drawNoiseCoreBoss(boss);
     else {
+      // Round 14: the guardian IS the machine god — face/body from
+      // the lab sheet's centre crop, claw arms as its parts.
       drawBossArms();
-      spriteCenterDraw(sprites.boss, boss.x, boss.y, BOSS_SCALE);
-      if (boss.flash > 0) drawFlashSprite(sprites.boss, boss.x, boss.y, BOSS_SCALE);
-      // pulsing core
+      spr2Draw(SPR2.mgBody, boss.x, boss.y, SPR2_SCALE);
+      if (boss.flash > 0) spr2Flash(SPR2.mgBody, boss.x, boss.y, SPR2_SCALE);
+      // pulsing core — the god's forehead jewel, violet like the art
       const coreR = 11 + Math.sin(boss.corePulse || 0) * 3.5;
-      ctx.save(); ctx.shadowColor = '#ff4f6d'; ctx.shadowBlur = 18;
-      const cg = ctx.createRadialGradient(boss.x, boss.y, 0, boss.x, boss.y, coreR * 1.9);
-      cg.addColorStop(0, 'rgba(255,255,255,0.95)'); cg.addColorStop(0.35, 'rgba(255,79,109,0.85)'); cg.addColorStop(1, 'rgba(255,79,109,0)');
-      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(boss.x, boss.y, coreR * 1.9, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.shadowColor = '#8b46ff'; ctx.shadowBlur = 18;
+      const cg = ctx.createRadialGradient(boss.x, boss.y - 12, 0, boss.x, boss.y - 12, coreR * 1.9);
+      cg.addColorStop(0, 'rgba(255,255,255,0.95)'); cg.addColorStop(0.35, 'rgba(139,70,255,0.85)'); cg.addColorStop(1, 'rgba(139,70,255,0)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(boss.x, boss.y - 12, coreR * 1.9, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
       ctx.fillStyle = '#ffe96d'; ctx.font = 'bold 11px "Courier New", monospace'; ctx.textAlign = 'center';
       ctx.fillText('BOSS CORE', boss.x, boss.y - 78);
@@ -5491,6 +6317,8 @@ function drawEntities() {
   // Round 10: solid wreckage sits in the play plane, over the enemy
   // layer and under the pickups.
   drawDebrisBlocks();
+  // Round 14: laid mines sit in the same plane.
+  drawMines();
 
   for (const power of state.powerups) drawPowerup(power);
 
@@ -5510,10 +6338,11 @@ function drawEntities() {
     ctx.closePath(); ctx.fill(); ctx.restore();
   }
   if (!blinkOff) {
-    const sprite = playerSpriteMap[state.settings.playerSkin] || sprites.playerFalcon;
-    // Round 12: the ship is drawn through the selected paint's
-    // remapped palette; everything else keeps the base palette.
-    spriteCenterDraw(sprite, state.player.x, state.player.y, PLAYER_SCALE, playerPalette());
+    // Round 14: the ship is a pre-rendered canvas in the selected
+    // paint (round-12 paints are palette-role remaps of the lab
+    // art, baked into variants at load).
+    const entry = shipSprEntry();
+    if (entry) spr2Draw(entry, state.player.x, state.player.y, SPR2_SCALE);
     if (state.muzzle > 0) {
       ctx.save(); ctx.shadowColor = '#52ffd9'; ctx.shadowBlur = 10; ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(state.player.x, state.player.y - state.player.height / 2 - 4, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
@@ -5698,11 +6527,11 @@ function drawScreenTexts() {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     // Hero presentation: the selected ship, large, hovering over a
     // glow ring with its engine flame lit. Swaps with ship selection.
-    const heroSprite = playerSpriteMap[state.settings.playerSkin] || sprites.playerFalcon;
+    const heroEntry = shipSprEntry();
     const hx = canvas.width / 2;
     const hy = 262 + Math.sin(performance.now() * 0.0016) * 8;
-    const heroScale = PLAYER_SCALE * 2;
-    const heroHalfH = (heroSprite.length * heroScale) / 2;
+    const heroScale = SPR2_SCALE * 2;
+    const heroHalfH = heroEntry ? (heroEntry.h * heroScale) / 2 : 60;
     ctx.save();
     const hg = ctx.createRadialGradient(hx, hy, 10, hx, hy, 130);
     hg.addColorStop(0, 'rgba(56,225,255,0.30)'); hg.addColorStop(1, 'rgba(56,225,255,0)');
@@ -5721,8 +6550,8 @@ function drawScreenTexts() {
     ctx.lineTo(hx, flameY + flame + 14);
     ctx.closePath(); ctx.fill();
     ctx.shadowBlur = 0;
-    // Round 12: the title hero wears the selected paint too.
-    spriteCenterDraw(heroSprite, hx, hy, heroScale, playerPalette());
+    // Round 12/14: the title hero wears the selected paint too.
+    if (heroEntry) spr2Draw(heroEntry, hx, hy, heroScale);
     // glow ring platform under the ship
     ctx.strokeStyle = 'rgba(56,225,255,0.65)'; ctx.lineWidth = 2.5;
     ctx.shadowColor = '#38e1ff'; ctx.shadowBlur = 12;
@@ -5847,11 +6676,20 @@ function frame() {
 
 function applyShipStats() {
   const ship = currentShip();
-  const sprite = playerSpriteMap[state.settings.playerSkin] || sprites.playerFalcon;
   // Round 9: the speed upgrade scales the ship's base thrust.
   state.player.speed = ship.speed * (1 + 0.08 * upgradeLv('speed'));
-  state.player.width = sprite[0].length * PLAYER_SCALE;
-  state.player.height = sprite.length * PLAYER_SCALE;
+  // Round 14: the ship's footprint comes from its 2x art at
+  // SPR2_SCALE (the dart's 44x40 lands on the same 66x60 the old
+  // map had; the heavy's 48x44 is a touch broader, as it should be).
+  const entry = shipSprEntry();
+  if (entry) {
+    state.player.width = entry.w * SPR2_SCALE;
+    state.player.height = entry.h * SPR2_SCALE;
+  } else {
+    const sprite = playerSpriteMap[state.settings.playerSkin] || sprites.playerFalcon;
+    state.player.width = sprite[0].length * PLAYER_SCALE;
+    state.player.height = sprite.length * PLAYER_SCALE;
+  }
 }
 
 function updateShipCards() {
@@ -5874,22 +6712,16 @@ function renderShipPreviews() {
     if (!preview) return;
     const pctx = preview.getContext('2d');
     if (!pctx) return;
-    const sprite = playerSpriteMap[card.dataset.ship];
-    if (!sprite) return;
-    const scale = Math.max(1, Math.floor(Math.min(preview.width / sprite[0].length, preview.height / sprite.length)));
-    const ox = Math.floor((preview.width - sprite[0].length * scale) / 2);
-    const oy = Math.floor((preview.height - sprite.length * scale) / 2);
+    // Round 14: card previews blit the pre-rendered ship canvas in
+    // the selected paint (round-12 behaviour, new art).
+    const per = SHIP_SPR2[card.dataset.ship];
+    if (!per) return;
+    const entry = per[state.settings.shipPaint] || per.standard;
+    const scale = Math.min(preview.width / entry.w, preview.height / entry.h);
+    const dw = entry.w * scale, dh = entry.h * scale;
     pctx.clearRect(0, 0, preview.width, preview.height);
-    // Round 12: card previews render in the selected paint.
-    const pal = playerPalette();
-    for (let row = 0; row < sprite.length; row += 1) {
-      for (let col = 0; col < sprite[0].length; col += 1) {
-        const color = pal[sprite[row][col]];
-        if (!color) continue;
-        pctx.fillStyle = color;
-        pctx.fillRect(ox + col * scale, oy + row * scale, scale, scale);
-      }
-    }
+    pctx.imageSmoothingEnabled = false;
+    pctx.drawImage(entry.cv, Math.floor((preview.width - dw) / 2), Math.floor((preview.height - dh) / 2), dw, dh);
   });
 }
 
@@ -6354,6 +7186,9 @@ if (save) {
 
 updateContinueButton();
 updateControlModeUI();
+// Round 14: build every pre-rendered sprite canvas before the
+// first stats application / preview render needs them.
+initSpritePipeline();
 applyShipStats();
 // Round 12: restore the saved paint (only if its unlock still
 // holds — a hand-edited profile falls back to the standard paint),
