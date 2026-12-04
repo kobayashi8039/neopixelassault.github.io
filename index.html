@@ -113,7 +113,6 @@
       </section>
 
       <section class="menu" id="menuPanel">
-        <h2>SETTINGS</h2>
         <div class="ship-select">
           <p class="ship-select-title">機体選択</p>
           <div class="ship-cards">
@@ -138,12 +137,83 @@
               <span class="ship-stats">重装・高火力：ツインショット / 速度は遅め</span>
               <span class="ship-bars"></span>
             </button>
+            <button type="button" class="ship-card" data-ship="phantom">
+              <canvas class="ship-preview" width="60" height="54" aria-hidden="true"></canvas>
+              <span class="ship-name">PHANTOM</span>
+              <span class="ship-trait">試作幻影機</span>
+              <span class="ship-stats">特殊武装：追尾プラズマ弾＋ウェーブボルト / ノヴァボム</span>
+              <span class="ship-bars"></span>
+            </button>
           </div>
           <div class="paint-select">
             <p class="paint-select-title">カラー（実績で解放）</p>
             <div id="paintRow" class="paint-row"></div>
           </div>
         </div>
+        <button id="startButton" type="button" class="primary-btn start-main">ゲームスタート</button>
+        <div class="menu-actions">
+          <button id="continueButton" type="button" class="ghost-btn" hidden>つづきから</button>
+          <button id="endlessButton" type="button" class="ghost-btn" hidden>無限セクター（STAGE 13〜）</button>
+        </div>
+        <div class="menu-sub-actions">
+          <button id="settingsButton" type="button" class="ghost-btn">設定</button>
+          <button id="helpButton" type="button" class="ghost-btn">遊び方</button>
+          <button id="recordsButton" type="button" class="ghost-btn">ミッション／実績</button>
+          <button id="debugOpenButton" type="button" class="ghost-btn" hidden>DEBUG</button>
+          <button id="replayOpening" type="button" class="ghost-btn" hidden>OPを再生</button>
+        </div>
+      </section>
+
+      <p class="controls">PC: ← ↑ ↓ → / W A S D ・ SPACE ・ SHIFT ・ P ・ M ・ ESC: タイトルへ / MOBILE: 仮想スティック + SHOT/BOMB/PAUSE</p>
+    </main>
+    <div id="helpPanel" class="help-panel hidden" role="dialog" aria-modal="true" aria-label="遊び方">
+      <div class="help-card">
+        <h3 class="help-title">遊び方</h3>
+        <div class="help-section">
+          <h4>操作</h4>
+          <ul class="help-list">
+            <li><span class="help-key">移動</span>左スティック ／ 矢印キー・WASD</li>
+            <li><span class="help-key">ショット</span>SHOTボタン ／ SPACEキー（設定で「自動射撃」も選べます）</li>
+            <li><span class="help-key">ボム</span>BOMBボタン ／ SHIFTキー</li>
+            <li><span class="help-key">ポーズ</span>PAUSEボタン ／ Pキー</li>
+          </ul>
+        </div>
+        <div class="help-section">
+          <h4>システム</h4>
+          <ul class="help-list">
+            <li><span class="help-key">浄化</span>敵を倒すほど浄化メーターが溜まり、世界の解像度が戻っていきます</li>
+            <li><span class="help-key">グレイズ</span>敵弾にかすめると浄化とコンボが伸びます。当たり判定は機体中心の小さいコアだけです</li>
+            <li><span class="help-key">強化</span>ウェーブクリア時に3つの強化から1つ選べます（そのラン中だけ有効）</li>
+            <li><span class="help-key">ミラ</span>ミラサポートがREADYのとき、ピンチで一度だけ身代わりシールドが発動します</li>
+            <li><span class="help-key">機体</span>FALCON＝バランス型／RAPTOR＝高速・連射／NOVA＝重装・高火力。タイトルのカードで選べます</li>
+            <li><span class="help-key">隠し機体</span>実績を12個解除すると試作機 PHANTOM が解放されます。追尾プラズマ弾とウェーブボルトの特殊武装機です</li>
+          </ul>
+        </div>
+        <button id="helpClose" type="button" class="primary-btn help-close">閉じる</button>
+      </div>
+    </div>
+    <div id="recordsPanel" class="help-panel records-panel hidden" role="dialog" aria-modal="true" aria-label="ミッションと実績">
+      <div class="help-card records-card">
+        <h3 class="help-title">ミッション／実績</h3>
+        <div class="help-section">
+          <h4>デイリーミッション（<span id="missionDate"></span>）</h4>
+          <div id="missionList" class="mission-list"></div>
+          <p class="records-note">達成で +5,000 スコア（プレイ中に達成するとそのランに加算）</p>
+        </div>
+        <div class="help-section">
+          <h4>実績（<span id="achievementCount"></span>）</h4>
+          <div id="achievementGrid" class="achievement-grid"></div>
+        </div>
+        <div class="help-section">
+          <h4>隠し機体</h4>
+          <p id="phantomReward" class="phantom-reward"></p>
+        </div>
+        <button id="recordsClose" type="button" class="primary-btn help-close">閉じる</button>
+      </div>
+    </div>
+    <div id="settingsPanel" class="help-panel settings-panel hidden" role="dialog" aria-modal="true" aria-label="設定">
+      <div class="help-card settings-card">
+        <h3 class="help-title">設定</h3>
         <div class="menu-grid">
           <label>難易度
             <select id="difficulty">
@@ -174,73 +244,13 @@
           <label>無敵モード
             <input id="invincibleMode" type="checkbox" />
           </label>
-          <label>プレイヤー機体
-            <select id="playerSkin">
-              <option value="falcon" selected>FALCON</option>
-              <option value="raptor">RAPTOR</option>
-              <option value="nova">NOVA</option>
-            </select>
-          </label>
-        </div>
-        <p class="press-start">PRESS START<span>ボタンを押して開始</span></p>
-        <div class="menu-actions">
-          <button id="startButton" type="button" class="primary-btn">新規ゲーム開始</button>
-          <button id="continueButton" type="button" class="ghost-btn">セーブから再開</button>
-        </div>
-        <div class="menu-sub-actions">
-          <button id="helpButton" type="button" class="ghost-btn">遊び方</button>
-          <button id="recordsButton" type="button" class="ghost-btn">ミッション／実績</button>
-          <button id="debugOpenButton" type="button" class="ghost-btn" hidden>DEBUG</button>
-          <button id="replayOpening" type="button" class="ghost-btn" hidden>OPを再生</button>
-          <button id="endlessButton" type="button" class="ghost-btn" hidden>無限セクター（STAGE 13〜）</button>
         </div>
         <div class="debug-code-row">
           <label for="debugCodeInput">コード入力</label>
           <input id="debugCodeInput" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="4桁コード" />
           <span id="debugCodeState" class="debug-code-state" aria-live="polite"></span>
         </div>
-      </section>
-
-      <p class="controls">PC: ← ↑ ↓ → / W A S D ・ SPACE ・ SHIFT ・ P ・ M ・ ESC: タイトルへ / MOBILE: 仮想スティック + SHOT/BOMB/PAUSE</p>
-    </main>
-    <div id="helpPanel" class="help-panel hidden" role="dialog" aria-modal="true" aria-label="遊び方">
-      <div class="help-card">
-        <h3 class="help-title">遊び方</h3>
-        <div class="help-section">
-          <h4>操作</h4>
-          <ul class="help-list">
-            <li><span class="help-key">移動</span>左スティック ／ 矢印キー・WASD</li>
-            <li><span class="help-key">ショット</span>SHOTボタン ／ SPACEキー（設定で「自動射撃」も選べます）</li>
-            <li><span class="help-key">ボム</span>BOMBボタン ／ SHIFTキー</li>
-            <li><span class="help-key">ポーズ</span>PAUSEボタン ／ Pキー</li>
-          </ul>
-        </div>
-        <div class="help-section">
-          <h4>システム</h4>
-          <ul class="help-list">
-            <li><span class="help-key">浄化</span>敵を倒すほど浄化メーターが溜まり、世界の解像度が戻っていきます</li>
-            <li><span class="help-key">グレイズ</span>敵弾にかすめると浄化とコンボが伸びます。当たり判定は機体中心の小さいコアだけです</li>
-            <li><span class="help-key">強化</span>ウェーブクリア時に3つの強化から1つ選べます（そのラン中だけ有効）</li>
-            <li><span class="help-key">ミラ</span>ミラサポートがREADYのとき、ピンチで一度だけ身代わりシールドが発動します</li>
-            <li><span class="help-key">機体</span>FALCON＝バランス型／RAPTOR＝高速・連射／NOVA＝重装・高火力。タイトルのカードで選べます</li>
-          </ul>
-        </div>
-        <button id="helpClose" type="button" class="primary-btn help-close">閉じる</button>
-      </div>
-    </div>
-    <div id="recordsPanel" class="help-panel records-panel hidden" role="dialog" aria-modal="true" aria-label="ミッションと実績">
-      <div class="help-card records-card">
-        <h3 class="help-title">ミッション／実績</h3>
-        <div class="help-section">
-          <h4>デイリーミッション（<span id="missionDate"></span>）</h4>
-          <div id="missionList" class="mission-list"></div>
-          <p class="records-note">達成で +5,000 スコア（プレイ中に達成するとそのランに加算）</p>
-        </div>
-        <div class="help-section">
-          <h4>実績（<span id="achievementCount"></span>）</h4>
-          <div id="achievementGrid" class="achievement-grid"></div>
-        </div>
-        <button id="recordsClose" type="button" class="primary-btn help-close">閉じる</button>
+        <button id="settingsClose" type="button" class="primary-btn help-close">閉じる</button>
       </div>
     </div>
     <div id="debugMenuPanel" class="help-panel debug-menu-panel hidden" role="dialog" aria-modal="true" aria-label="デバッグメニュー">

@@ -56,6 +56,9 @@ const endingPanel = document.getElementById('endingPanel');
 const endingStatsEl = document.getElementById('endingStats');
 const endingTitleButton = document.getElementById('endingTitleButton');
 const endlessButton = document.getElementById('endlessButton');
+const settingsButton = document.getElementById('settingsButton');
+const settingsPanel = document.getElementById('settingsPanel');
+const settingsClose = document.getElementById('settingsClose');
 const helpButton = document.getElementById('helpButton');
 const helpPanel = document.getElementById('helpPanel');
 const helpClose = document.getElementById('helpClose');
@@ -67,6 +70,7 @@ const missionListEl = document.getElementById('missionList');
 const achievementGridEl = document.getElementById('achievementGrid');
 const achievementCountEl = document.getElementById('achievementCount');
 const paintRowEl = document.getElementById('paintRow');
+const phantomRewardEl = document.getElementById('phantomReward');
 const achievementToastEl = document.getElementById('achievementToast');
 const achievementToastTitleEl = document.getElementById('achievementToastTitle');
 const achievementToastTextEl = document.getElementById('achievementToastText');
@@ -106,12 +110,15 @@ const SPAWN_INTERVAL_MAX = 68;
 const SPAWN_CONCURRENT_CAP = 26; // release pauses at/above this many live enemies
 const ENEMY_FIRE_CROWD_START = 14; // crowd size where fire intervals start stretching
 const ENEMY_FIRE_CROWD_MAX = 1.7; // interval multiplier at a full field
-// Round 15: every boss form's TOTAL HP is multiplied by 100 (the
-// part splits — guardian 30/30/40, cruiser 25/25/50, mother
-// 18x4/28 — are percentages of the total, so they scale with it,
-// and the bomb rules are %-of-pool, so they stay proportional).
-// Player damage numbers are unchanged.
-const BOSS_HP_MUL = 100;
+// Round 15: every boss form's TOTAL HP is multiplied (the part
+// splits — guardian 30/30/40, cruiser 25/25/50, mother 18x4/28 —
+// are percentages of the total, so they scale with it, and the
+// bomb rules are %-of-pool, so they stay proportional). Player
+// damage numbers are unchanged.
+// Round 16: the multiplier drops from 100 to 50 — at x100 the
+// fights outstayed their welcome; x50 keeps them epic (guardian
+// stage 1: 47 -> 2350) without the slog.
+const BOSS_HP_MUL = 50;
 // Round 15: the stage background is no longer a player setting —
 // it rotates automatically with the stage number across five
 // themes (the old three plus the crystal field and the abyss).
@@ -1130,6 +1137,40 @@ function initSpritePipeline() {
       SHIP_SPR2[skin][paint.id] = spr2RenderEntry(spr2Build2x(SPRITES2_SRC[key], remap));
     }
   }
+  // Round 16: PHANTOM wears the dart's airframe in its own fixed
+  // livery — deep violet-black hull, magenta/violet glow. It is a
+  // dedicated palette (base colours AND the literal overlay
+  // colours are swapped), NOT one of the unlockable paints: every
+  // paint slot maps to the same entry, so selecting a paint can
+  // never repaint the phantom. The locked title card also gets a
+  // flat silhouette of the same canvas.
+  {
+    const OVERLAY_SWAPS = {
+      '#0e3a75': '#2a0a4a', '#46b1ff': '#c44dff', '#dff6ff': '#ffe3fb',
+      '#0a1428': '#0d0518', '#bfe6ff': '#e9c6ff', '#141d33': '#150a26',
+      '#17e0ff': '#ff4fd8', '#8fa8cc': '#9a7bc0',
+    };
+    const src = SPRITES2_SRC.dart;
+    const phantomSrc = {
+      map: src.map,
+      pal: { K: '#07030f', D: '#1c0f33', M: '#3b2166', E: '#b04dff', L: '#eec9ff', C: '#ff4fd8' },
+      glow: src.glow,
+      facet: src.facet,
+      mirror: src.mirror,
+      overlays: (src.overlays || []).map(([x, y, w, h, col]) => [x, y, w, h, OVERLAY_SWAPS[col] || col]),
+    };
+    const entry = spr2RenderEntry(spr2Build2x(phantomSrc));
+    SHIP_SPR2.phantom = {};
+    for (const paint of PAINTS) SHIP_SPR2.phantom[paint.id] = entry;
+    const sil = document.createElement('canvas');
+    sil.width = entry.w; sil.height = entry.h;
+    const s2 = sil.getContext('2d');
+    s2.drawImage(entry.cv, 0, 0);
+    s2.globalCompositeOperation = 'source-in';
+    s2.fillStyle = '#04050d';
+    s2.fillRect(0, 0, sil.width, sil.height);
+    SHIP_SPR2.phantomSilhouette = { cv: sil, w: entry.w, h: entry.h };
+  }
   // Warm the legacy cache so no first-frame rasterisation happens.
   for (const spr of Object.values(sprites)) legacySprEntry(spr);
 }
@@ -1144,7 +1185,62 @@ const SHIPS = {
   falcon: { name: 'FALCON', trait: '制式戦闘機', speed: 6, cooldown: 10, bulletPower: 1, twin: false },
   raptor: { name: 'RAPTOR', trait: '高速迎撃機', speed: 7.5, cooldown: 5, bulletPower: 0.8, twin: false },
   nova: { name: 'NOVA', trait: '重装砲撃機', speed: 5, cooldown: 12, bulletPower: 1, twin: true },
+  // Round 16: the hidden ship. Speed sits between FALCON and
+  // RAPTOR; its stats row is nominal — the real identity is the
+  // weapon set in firePlayerBullets (homing plasma + sine bolts),
+  // which ignores the twin / TRIPLE patterns entirely.
+  phantom: { name: 'PHANTOM', trait: '試作幻影機', speed: 6.8, cooldown: 10, bulletPower: 1, twin: false, phantom: true },
 };
+
+// ---------- Round 16: PHANTOM weapon tuning ----------
+// Per-projectile power is a fraction of the composed volley power
+// (ship base + power upgrades, x2 under OVERDRIVE): each homing
+// orb hits softer than one FALCON bullet, each sine bolt softer
+// still — the set wins on tracking and coverage, not raw numbers.
+// Volley at base stats: 2 orbs x 0.5 + 2 bolts x 0.4 = 1.8 power
+// per 10f cooldown, against FALCON's 1.0 per 10f — strong (it is
+// an achievement reward) without melting bosses. The spread
+// upgrade adds +1 homing orb per level (4 orbs max).
+const PHANTOM_ORB_POWER_MUL = 0.5;
+const PHANTOM_BOLT_POWER_MUL = 0.4;
+const PHANTOM_ORB_TURN = 0.055; // rad/frame — bends, never snaps
+const PHANTOM_ORB_SPEED = 8.6;
+const PHANTOM_ORB_LIFE = 210; // frames before an orb burns out
+// The nova bomb: the stock bomb is already screen-wide, so
+// PHANTOM's "wider, heavier" expresses as damage — 10/5 against
+// hulls/tanks instead of 6/3 — with the boss % rules untouched.
+const PHANTOM_BOMB_ENEMY_DAMAGE = 10;
+const PHANTOM_BOMB_TANK_DAMAGE = 5;
+
+// The two option bits orbit the ship on a flat ellipse; firing
+// and rendering share this one function of state.time so the
+// bolts always leave from exactly where the bits are drawn.
+function phantomBitPos(i) {
+  const a = state.time * 0.055 + i * Math.PI;
+  return {
+    x: state.player.x + Math.cos(a) * 30,
+    y: state.player.y + Math.sin(a) * 12 + 2,
+  };
+}
+
+// Nearest living hostile to a point (enemies first, then the
+// boss) — the homing plasma's steering target. Returns null over
+// an empty field, in which case orbs simply fly straight.
+function nearestHostile(x, y) {
+  let best = null;
+  let bestD = Infinity;
+  for (const e of state.enemies) {
+    if (e.dying !== undefined) continue;
+    const d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  if (state.boss) {
+    const b = state.boss;
+    const d = (b.x - x) * (b.x - x) + (b.y - y) * (b.y - y);
+    if (d < bestD) { bestD = d; best = b; }
+  }
+  return best;
+}
 
 function currentShip() {
   return SHIPS[state.settings.playerSkin] || SHIPS.falcon;
@@ -1472,7 +1568,9 @@ const STAT_DEFAULTS = {
 };
 
 function defaultProfile() {
-  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', daily: null };
+  // Round 16: `ship` persists the selected hull (same treatment
+  // the paint already got) — the run save keeps its own shape.
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null };
 }
 
 function loadProfile() {
@@ -1485,6 +1583,7 @@ function loadProfile() {
     base.stats = { ...STAT_DEFAULTS, ...(data.stats || {}) };
     if (data.achievements && typeof data.achievements === 'object') base.achievements = data.achievements;
     if (typeof data.paint === 'string') base.paint = data.paint;
+    if (typeof data.ship === 'string') base.ship = data.ship;
     if (data.daily && typeof data.daily === 'object') base.daily = data.daily;
     return base;
   } catch {
@@ -1550,7 +1649,34 @@ function checkAchievements() {
       renderPaintSelector();
     }
   }
+  // Round 16: crossing the PHANTOM threshold is announced on the
+  // same gold channel, once — the flag is seeded from the profile
+  // at load, so a veteran never gets a stale "first unlock" toast.
+  if (!phantomWasUnlocked && phantomUnlocked()) {
+    phantomWasUnlocked = true;
+    enqueueRecordToast('隠し機体解放', 'PHANTOM が使用可能になった！');
+    updateShipCards();
+    renderShipPreviews();
+    renderShipBars();
+  }
 }
+
+// ---------- Round 16: the hidden ship's unlock ----------
+// PHANTOM is earned, not found: 12 of the 24 achievements. The
+// state derives entirely from profile.achievements — no new save
+// key — so the unlock can never drift out of sync with the
+// records panel that advertises it.
+const PHANTOM_ACHIEVEMENTS_REQUIRED = 12;
+
+function unlockedAchievementCount() {
+  return ACHIEVEMENTS.reduce((n, def) => n + (profile.achievements[def.id] ? 1 : 0), 0);
+}
+
+function phantomUnlocked() {
+  return unlockedAchievementCount() >= PHANTOM_ACHIEVEMENTS_REQUIRED;
+}
+
+let phantomWasUnlocked = phantomUnlocked();
 
 // Achievement / mission toasts get their own lightweight channel:
 // the comms toast is gated for dialogue (4.5s shared gate) and would
@@ -1816,6 +1942,16 @@ function renderRecordsPanel() {
       achievementGridEl.appendChild(card);
     }
     if (achievementCountEl) achievementCountEl.textContent = `${unlockedCount} / ${ACHIEVEMENTS.length}`;
+  }
+  // Round 16: the records panel advertises the hidden-ship
+  // reward — progress while locked, a gold confirmation once
+  // PHANTOM is earned.
+  if (phantomRewardEl) {
+    const unlocked = phantomUnlocked();
+    phantomRewardEl.className = `phantom-reward${unlocked ? ' unlocked' : ''}`;
+    phantomRewardEl.textContent = unlocked
+      ? '★ 隠し機体 PHANTOM 解放済み — タイトルの機体カードから選択できます'
+      : `隠し機体 PHANTOM：実績を ${PHANTOM_ACHIEVEMENTS_REQUIRED} 個解除で解放（現在 ${unlockedAchievementCount()} / ${PHANTOM_ACHIEVEMENTS_REQUIRED}）`;
   }
 }
 
@@ -2146,12 +2282,15 @@ function loadProgress() {
 
 function updateContinueButton() {
   const save = loadProgress();
+  // Round 16: the title carries no score information at all, and
+  // つづきから simply does not exist until there is a save to
+  // continue from (hidden, not greyed-out).
   if (save) {
-    continueButton.disabled = false;
-    continueButton.textContent = `セーブから再開（STAGE ${save.stage} / SCORE ${String(save.score).padStart(6, '0')}）`;
+    continueButton.hidden = false;
+    continueButton.textContent = `つづきから（STAGE ${save.stage}）`;
   } else {
-    continueButton.disabled = true;
-    continueButton.textContent = 'セーブから再開';
+    continueButton.hidden = true;
+    continueButton.textContent = 'つづきから';
   }
   // Round 11: the endless entry appears once the campaign has been
   // cleared (flag lives in state and is mirrored into every save).
@@ -2802,9 +2941,9 @@ function spawnWave() {
     setBanner('WARNING', formDef.name, 150, '#ff4f6d');
     const diff = difficultyTable[state.settings.difficulty];
     const baseHp = Math.max(40, Math.floor((350 + state.stage * 120) * diff.bossHpMul * 0.1));
-    // Round 15: boss totals are x100 (guardian stage 1: 47 -> 4700;
-    // the NOISE本体 at stage 12: 251 -> 25100). Part splits below
-    // are percentages of this total, so they scale along.
+    // Round 15/16: boss totals are x50 (guardian stage 1: 47 ->
+    // 2350; the NOISE本体 at stage 12: 251 -> 12550). Part splits
+    // below are percentages of this total, so they scale along.
     const maxHp = Math.round(baseHp * (formDef.hpMul || 1)) * BOSS_HP_MUL;
     state.boss = {
       form,
@@ -2833,8 +2972,8 @@ function spawnWave() {
       // part can never be stillborn at low totals); the center core
       // holds the remainder (~28%) and is shielded until every part
       // is destroyed.
-      // Round 15: the x100 boss multiplier applies to the mother
-      // too (stage 4: 17 -> 1700; parts 18% each, centre ~28%).
+      // Round 15/16: the x50 boss multiplier applies to the mother
+      // too (stage 4: 17 -> 850; parts 18% each, centre ~28%).
       const total = Math.round(baseHp * 0.2) * BOSS_HP_MUL;
       const partHp = Math.max(1, Math.round(total * 0.18));
       const centerHp = Math.max(1, total - partHp * 4);
@@ -2985,7 +3124,33 @@ function firePlayerBullets() {
   const noseY = state.player.y - state.player.height / 2;
   const bullets = [];
   let baseCooldown = ship.cooldown;
-  if (state.player.weapon === 'TRIPLE') {
+  if (ship.phantom) {
+    // Round 16: PHANTOM's volley is nothing like a straight shot.
+    // Twin homing plasma orbs leave the nose and bend toward the
+    // nearest hostile (the spread upgrade widens the set, +1 orb
+    // per level); the two orbiting option bits each loose a
+    // sine-wave bolt that sways as it climbs. The TRIPLE pickup
+    // and the standard spread shots do not apply — this set IS
+    // the ship.
+    const orbCount = 2 + upgradeLv('spread');
+    for (let i = 0; i < orbCount; i += 1) {
+      const off = (i - (orbCount - 1) / 2) * 11;
+      bullets.push({
+        x: state.player.x + off, y: noseY - 4,
+        vx: off * 0.05, vy: -PHANTOM_ORB_SPEED,
+        power: power * PHANTOM_ORB_POWER_MUL,
+        homing: true, turn: PHANTOM_ORB_TURN, orb: true, life: PHANTOM_ORB_LIFE,
+      });
+    }
+    for (let i = 0; i < 2; i += 1) {
+      const bp = phantomBitPos(i);
+      bullets.push({
+        x: bp.x, y: bp.y - 6, vx: 0, vy: -8.8,
+        power: power * PHANTOM_BOLT_POWER_MUL,
+        sine: true, anchorX: bp.x, age: 0, phase: i * Math.PI,
+      });
+    }
+  } else if (state.player.weapon === 'TRIPLE') {
     bullets.push({ x: state.player.x, y: noseY - 4, vx: 0, vy: -9.4, power });
     bullets.push({ x: state.player.x - 12, y: noseY - 1, vx: -0.7, vy: -8.9, power });
     bullets.push({ x: state.player.x + 12, y: noseY - 1, vx: 0.7, vy: -8.9, power });
@@ -2998,13 +3163,14 @@ function firePlayerBullets() {
   }
   // Round 9 spread upgrade: angled side shots layered over whatever
   // pattern the ship / weapon produced. Tier 1 adds a narrow pair,
-  // tier 2 a wider pair on top of that.
+  // tier 2 a wider pair on top of that. (PHANTOM folds the spread
+  // levels into its orb count instead — see its branch above.)
   const spreadLv = upgradeLv('spread');
-  if (spreadLv >= 1) {
+  if (!ship.phantom && spreadLv >= 1) {
     bullets.push({ x: state.player.x - 8, y: noseY - 1, vx: -0.45, vy: -9.2, power });
     bullets.push({ x: state.player.x + 8, y: noseY - 1, vx: 0.45, vy: -9.2, power });
   }
-  if (spreadLv >= 2) {
+  if (!ship.phantom && spreadLv >= 2) {
     bullets.push({ x: state.player.x - 14, y: noseY + 2, vx: -0.95, vy: -8.8, power });
     bullets.push({ x: state.player.x + 14, y: noseY + 2, vx: 0.95, vy: -8.8, power });
   }
@@ -3054,15 +3220,24 @@ function detonateBomb() {
   if (!fx || fx.detonated) return;
   fx.detonated = true;
   state.enemyBullets = [];
-  state.flashTimer = 12;
-  state.shake = Math.max(state.shake, 16);
+  // Round 16: PHANTOM's nova — same timeline, heavier payload
+  // against ordinary hulls and a violet presentation. The boss
+  // branches below are untouched: % rules stay % rules.
+  const phantomNova = currentShip().phantom;
+  state.flashTimer = phantomNova ? 16 : 12;
+  state.shake = Math.max(state.shake, phantomNova ? 20 : 16);
   // Shockwave ring 1 of 3; rings 2 and 3 follow on the timeline.
-  state.effects.push({ x: state.player.x, y: state.player.y, life: 30, maxLife: 30, color: '#8ff5ff', radius: 10, type: 'shockwave' });
-  spawnParticles(state.player.x, state.player.y, { count: 34, colors: ['#8ff5ff', '#ffe96d', '#ffffff'], speed: 5.4, size: 2.4, gravity: 0 });
-  state.popups.push({ x: canvas.width / 2, y: canvas.height / 2 - 70, text: 'BOMB!', color: '#ffe96d', life: 52, maxLife: 52, big: true });
+  state.effects.push({ x: state.player.x, y: state.player.y, life: 30, maxLife: 30, color: phantomNova ? '#e9c6ff' : '#8ff5ff', radius: 10, type: 'shockwave' });
+  if (phantomNova) {
+    state.effects.push({ x: state.player.x, y: state.player.y, life: 10, maxLife: 10, color: '#e9c6ff', radius: 64, type: 'flash' });
+  }
+  spawnParticles(state.player.x, state.player.y, { count: phantomNova ? 48 : 34, colors: phantomNova ? ['#e9c6ff', '#c44dff', '#ffffff'] : ['#8ff5ff', '#ffe96d', '#ffffff'], speed: 5.4, size: 2.4, gravity: 0 });
+  state.popups.push({ x: canvas.width / 2, y: canvas.height / 2 - 70, text: phantomNova ? 'NOVA BOMB!' : 'BOMB!', color: phantomNova ? '#e9c6ff' : '#ffe96d', life: 52, maxLife: 52, big: true });
+  const foeDamage = phantomNova ? PHANTOM_BOMB_ENEMY_DAMAGE : BOMB_ENEMY_DAMAGE;
+  const tankDamage = phantomNova ? PHANTOM_BOMB_TANK_DAMAGE : BOMB_TANK_DAMAGE;
   for (const enemy of state.enemies) {
     if (enemy.dying !== undefined) continue;
-    enemy.hp -= (enemy.type === 'tank' || enemy.type === 'mortar') ? BOMB_TANK_DAMAGE : BOMB_ENEMY_DAMAGE;
+    enemy.hp -= (enemy.type === 'tank' || enemy.type === 'mortar') ? tankDamage : foeDamage;
     enemy.flash = 6;
     if (enemy.hp <= 0) {
       const dist = Math.hypot(enemy.x - state.player.x, enemy.y - state.player.y);
@@ -4752,8 +4927,36 @@ function updateDiver(enemy) {
 // updater (tornado spiral, prism bursts, crab side shots, serpent
 // fan). Jellyfish and the crystal moth use the generic aimed-shot
 // block (the moth gets the mortar-style 3-way there).
-function enemyShot(x, y, angle, speed) {
-  state.enemyBullets.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
+// ---------- Round 16: enemy bullet kinds ----------
+// Every enemy bullet carries a `kind`; the kind drives its speed
+// factor at birth, its hitbox size and its rendering. orb is the
+// classic red shot everything shipped with; big is a larger,
+// slower orange orb (a heavier read for a heavier threat that is
+// actually EASIER to dodge — size is paid for with speed, never
+// with density); needle is a thin cyan bolt that flies faster but
+// is only ever fired by sparser patterns; homing is the round-15
+// violet seeker. Kinds are cosmetic-plus-speed only: the gravity
+// well bends every entry in state.enemyBullets by velocity, and
+// the dark sector re-draws the whole array, so all four kinds
+// inherit both behaviours for free.
+const EB_KINDS = {
+  orb: { speedMul: 1, hit: 8 },
+  big: { speedMul: 0.75, hit: 13 },
+  needle: { speedMul: 1.35, hit: 6 },
+  homing: { speedMul: 1, hit: 10 },
+};
+
+function enemyBulletKind(b) {
+  return b.kind || (b.orb ? 'homing' : 'orb');
+}
+
+function enemyBulletHitSize(b) {
+  return (EB_KINDS[enemyBulletKind(b)] || EB_KINDS.orb).hit;
+}
+
+function enemyShot(x, y, angle, speed, kind = 'orb') {
+  const mul = (EB_KINDS[kind] || EB_KINDS.orb).speedMul;
+  state.enemyBullets.push({ x, y, vx: Math.cos(angle) * speed * mul, vy: Math.sin(angle) * speed * mul, kind });
 }
 
 // ---------- Round 15: enemy attack-pattern library ----------
@@ -4775,17 +4978,20 @@ function aimedAngle(e) {
 }
 
 // n-way fan centred on `base` (radians), `spread` apart per step.
-function fireFan(e, count, spread, speed, base) {
+// `kind` is a bullet kind name, or a function (i, count) -> kind
+// for fans that mix kinds (the mortar's heavy centre shell).
+function fireFan(e, count, spread, speed, base, kind = 'orb') {
   const mid = (count - 1) / 2;
   for (let i = 0; i < count; i += 1) {
-    enemyShot(e.x, e.y, base + (i - mid) * spread, speed);
+    const k = typeof kind === 'function' ? kind(i, count) : kind;
+    enemyShot(e.x, e.y, base + (i - mid) * spread, speed, k);
   }
 }
 
 // Full ring of `count` bullets; `phaseOff` rotates the whole ring.
-function fireRing(e, count, speed, phaseOff = 0) {
+function fireRing(e, count, speed, phaseOff = 0, kind = 'orb') {
   for (let i = 0; i < count; i += 1) {
-    enemyShot(e.x, e.y, phaseOff + (i * Math.PI * 2) / count, speed);
+    enemyShot(e.x, e.y, phaseOff + (i * Math.PI * 2) / count, speed, kind);
   }
 }
 
@@ -4795,16 +5001,16 @@ function fireHomingOrb(e, speed = 1.7) {
   const a = aimedAngle(e);
   state.enemyBullets.push({
     x: e.x, y: e.y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
-    homing: true, orb: true, turn: 0.021, life: 250,
+    homing: true, orb: true, kind: 'homing', turn: 0.021, life: 250,
   });
 }
 
 // Two shots leaving at opposite ends of a slowly rotating axis —
 // a spiral-stream accent layered onto a type's normal volley.
-function fireSpiralPair(e, speed = 2.4) {
+function fireSpiralPair(e, speed = 2.4, kind = 'orb') {
   e.spiralA = (e.spiralA || 0) + 0.55;
-  enemyShot(e.x, e.y, e.spiralA, speed);
-  enemyShot(e.x, e.y, e.spiralA + Math.PI, speed);
+  enemyShot(e.x, e.y, e.spiralA, speed, kind);
+  enemyShot(e.x, e.y, e.spiralA + Math.PI, speed, kind);
 }
 
 // Multi-frame bursts: the generic volley starts one (first shot
@@ -5003,7 +5209,10 @@ function updatePrismTurret(enemy) {
     enemy.burstTimer -= 1;
     if (enemy.burstTimer <= 0) {
       const a = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
-      for (const off of [-0.3, 0, 0.3]) enemyShot(enemy.x, enemy.y + 14, a + off, 2.9);
+      // Round 16: the prism fires cyan needles — a lower base
+      // speed than the old orbs, since the kind multiplies it
+      // back up (2.4 x 1.35 ≈ the old 2.9, but thinner to dodge).
+      for (const off of [-0.3, 0, 0.3]) enemyShot(enemy.x, enemy.y + 14, a + off, 2.4, 'needle');
       enemy.volley += 1;
       // Round 15 (elite extra): every fourth burst also lobs a
       // homing orb out of the prism's core.
@@ -5028,8 +5237,9 @@ function updateCrabWalker(enemy) {
     enemyShot(enemy.x + 20, enemy.y + 8, Math.PI / 2 - 0.55, 2.6);
     enemy.volley += 1;
     // Round 15 (elite extra): every third cycle the crab also
-    // lobs a 3-shell mortar volley from its centre.
-    if (enemy.volley % 3 === 0) fireFan(enemy, 3, 0.28, 2.6, aimedAngle(enemy));
+    // lobs a 3-shell mortar volley from its centre. Round 16:
+    // like the mortar's own volley, the centre shell is 'big'.
+    if (enemy.volley % 3 === 0) fireFan(enemy, 3, 0.28, 2.6, aimedAngle(enemy), (i, n) => (i === (n - 1) / 2 ? 'big' : 'orb'));
     enemy.fireCooldown = 170 * difficultyTable[state.settings.difficulty].enemyFireMul * enemyFireDensityScale();
     playSfx('enemyShot');
   }
@@ -5044,8 +5254,10 @@ function updateCrystalSerpent(enemy) {
     const a = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
     for (const off of [-0.5, -0.25, 0, 0.25, 0.5]) enemyShot(enemy.x, enemy.y + 12, a + off, 2.7);
     // Round 15 (elite extra): a spiral-stream pair rides along
-    // with the fan, rotating a step each volley.
-    fireSpiralPair(enemy, 2.5);
+    // with the fan, rotating a step each volley. Round 16: the
+    // pair are needles — the serpent's accent stream reads as
+    // crystal shards, distinct from its orb fan.
+    fireSpiralPair(enemy, 2.5, 'needle');
     enemy.fireCooldown = 190 * difficultyTable[state.settings.difficulty].enemyFireMul * enemyFireDensityScale();
     playSfx('enemyShot');
   }
@@ -5155,8 +5367,38 @@ function updateEntities() {
   }
 
   for (const bullet of state.bullets) {
-    bullet.x += bullet.vx;
-    bullet.y += bullet.vy;
+    // Round 16: PHANTOM's plasma orbs steer like the enemy
+    // seekers do — capped turn, capped life — but hunt hostiles.
+    // An orb over an empty field just flies straight and burns
+    // out on schedule.
+    if (bullet.homing) {
+      if (bullet.life !== undefined) {
+        bullet.life -= 1;
+        if (bullet.life <= 0) { bullet.y = -200; continue; }
+      }
+      const target = nearestHostile(bullet.x, bullet.y);
+      if (target) {
+        const want = Math.atan2(target.y - bullet.y, target.x - bullet.x);
+        const cur = Math.atan2(bullet.vy, bullet.vx);
+        let diff = want - cur;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const sp = Math.hypot(bullet.vx, bullet.vy);
+        const na = cur + clamp(diff, -bullet.turn, bullet.turn);
+        bullet.vx = Math.cos(na) * sp;
+        bullet.vy = Math.sin(na) * sp;
+      }
+    }
+    if (bullet.sine) {
+      // Sine-wave bolt: the anchor climbs straight; the bolt
+      // itself sways around it on a fixed phase per option bit.
+      bullet.age += 1;
+      bullet.x = bullet.anchorX + Math.sin(bullet.age * 0.16 + bullet.phase) * 11;
+      bullet.y += bullet.vy;
+    } else {
+      bullet.x += bullet.vx;
+      bullet.y += bullet.vy;
+    }
   }
   state.bullets = state.bullets.filter((b) => b.y > -30 && b.x > -20 && b.x < canvas.width + 20);
 
@@ -5255,19 +5497,26 @@ function updateEntities() {
         switch (enemy.type) {
           case 'mortar':
             // Mortar volley: a 3-shell fan, then a second fan a
-            // beat later (the burst carries it).
-            fireFan(enemy, 3, 0.28, speed, angle);
+            // beat later (the burst carries it). Round 16: the
+            // centre shell of the fan is a heavy 'big' orb — the
+            // volley keeps its shape but one shell reads bigger
+            // (and flies slower, per the kind's speed factor).
+            fireFan(enemy, 3, 0.28, speed, angle, (i, n) => (i === (n - 1) / 2 ? 'big' : 'orb'));
             startBurst(enemy, 'fan', 1, 17);
             break;
           case 'crystalMoth':
             // The moth's fan, except every fifth volley, which
-            // sheds a full 12-way ring instead.
+            // sheds a full 12-way ring instead. Round 16: the fan
+            // is cyan needles (faster, thinner — and the fan is
+            // only 3-way, so the density stays fair).
             if (v % 5 === 0) fireRing(enemy, 12, 2.0, enemy.phase);
-            else fireFan(enemy, 3, 0.28, speed, angle);
+            else fireFan(enemy, 3, 0.28, 2.6, angle, 'needle');
             break;
           case 'tank':
             // Alternates single aimed shots with a 5-way fan.
-            if (v % 2 === 0) fireFan(enemy, 5, 0.22, 2.4, angle);
+            // Round 16: the fan is heavy 'big' orbs — larger and
+            // slower (x0.75), so the wall of shells stays dodgeable.
+            if (v % 2 === 0) fireFan(enemy, 5, 0.22, 2.4, angle, 'big');
             else enemyShot(enemy.x, enemy.y, angle, speed);
             break;
           case 'scout':
@@ -5508,7 +5757,7 @@ function showEndingResults() {
 
 function resolveCollisions() {
   for (const bullet of state.bullets) {
-    const bulletBox = { x: bullet.x, y: bullet.y, w: bullet.laser ? 8 : 6, h: bullet.laser ? 20 : 10 };
+    const bulletBox = { x: bullet.x, y: bullet.y, w: bullet.laser ? 8 : bullet.orb ? 11 : 6, h: bullet.laser ? 20 : bullet.orb ? 11 : 10 };
     // Round 10: wreckage is solid — player fire dies on it (which is
     // also what makes it useful as a shield against enemy fire).
     let bulletSpent = false;
@@ -5596,19 +5845,22 @@ function resolveCollisions() {
 
   const playerBox = getPlayerBounds();
   for (const bullet of state.enemyBullets) {
+    // Round 16: the collision box follows the bullet kind — big
+    // shells are genuinely bigger, needles genuinely thinner.
+    const bSize = enemyBulletHitSize(bullet);
     // Round 10: wreckage absorbs enemy fire too — a block between
     // you and a drone is genuine cover.
     let absorbed = false;
     for (const block of state.debrisBlocks) {
       if (block.dead) continue;
-      if (!collide({ x: bullet.x, y: bullet.y, w: 8, h: 8 }, debrisBlockBox(block))) continue;
+      if (!collide({ x: bullet.x, y: bullet.y, w: bSize, h: bSize }, debrisBlockBox(block))) continue;
       bullet.y = canvas.height + 999;
       absorbed = true;
       spawnParticles(bullet.x, bullet.y, { count: 2, colors: ['#ff9fb0', '#ffffff'], speed: 1.4, size: 1.2, gravity: 0.02 });
       break;
     }
     if (absorbed) continue;
-    if (collide(playerBox, { x: bullet.x, y: bullet.y, w: 8, h: 8 })) {
+    if (collide(playerBox, { x: bullet.x, y: bullet.y, w: bSize, h: bSize })) {
       bullet.y = canvas.height + 999;
       playerHit();
       continue;
@@ -6619,6 +6871,26 @@ function drawMotherBoss(boss) {
 // mask, so a bullet is never hidden by the dark.
 function drawPlayerBullets() {
   for (const bullet of state.bullets) {
+    if (bullet.orb) {
+      // Round 16: PHANTOM plasma — a magenta-violet orb with a
+      // pale core, pulsing as it hunts.
+      const pr = 5 + Math.sin(state.time * 0.4 + bullet.x * 0.05) * 1.1;
+      ctx.save(); ctx.shadowColor = '#ff4fd8'; ctx.shadowBlur = 12;
+      ctx.fillStyle = '#c44dff'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffe3fb'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr * 0.45, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      continue;
+    }
+    if (bullet.sine) {
+      // Round 16: the option bits' wave bolts — magenta tracers.
+      ctx.save();
+      ctx.shadowColor = '#ff4fd8'; ctx.shadowBlur = 8;
+      ctx.fillStyle = 'rgba(255,79,216,0.30)'; ctx.fillRect(bullet.x - 4, bullet.y - 12, 8, 20);
+      ctx.fillStyle = '#ff9df0'; ctx.fillRect(bullet.x - 2, bullet.y - 9, 4, 14);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(bullet.x - 1, bullet.y - 10, 2, 5);
+      ctx.restore();
+      continue;
+    }
     ctx.save();
     ctx.shadowColor = '#52ffd9'; ctx.shadowBlur = 8;
     ctx.fillStyle = 'rgba(82,255,217,0.28)'; ctx.fillRect(bullet.x - 4, bullet.y - 12, 8, 20);
@@ -6630,7 +6902,8 @@ function drawPlayerBullets() {
 
 function drawEnemyBullets() {
   for (const bullet of state.enemyBullets) {
-    if (bullet.orb) {
+    const kind = enemyBulletKind(bullet);
+    if (kind === 'homing') {
       // Round 15: homing orbs read differently on purpose — a
       // larger violet orb with a pulsing seeker ring, so a
       // tracking threat is never mistaken for a straight shot.
@@ -6640,6 +6913,39 @@ function drawEnemyBullets() {
       ctx.fillStyle = '#ecd9ff'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr * 0.45, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = 'rgba(178,107,255,0.7)'; ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr + 3.4, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+    if (kind === 'big') {
+      // Round 16: the heavy shell — a fat orange orb, radius ~7.
+      // It is the slowest kind in the air (x0.75 at birth), so
+      // the size reads as mass, not as an unfair hitbox (its
+      // collision box is 13px against the 14px player core).
+      const pr = 7 + Math.sin(state.time * 0.3 + bullet.x * 0.06) * 0.7;
+      ctx.save(); ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 13;
+      ctx.fillStyle = '#ff8b2e'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffe9c9'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr * 0.45, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,159,67,0.65)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr + 2.6, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+    if (kind === 'needle') {
+      // Round 16: a slim cyan shard aligned to its velocity —
+      // fast and thin, so it threads gaps the orbs cannot.
+      const ang = Math.atan2(bullet.vy, bullet.vx);
+      ctx.save();
+      ctx.translate(bullet.x, bullet.y);
+      ctx.rotate(ang);
+      ctx.shadowColor = '#37e0ff'; ctx.shadowBlur = 9;
+      ctx.fillStyle = '#37e0ff';
+      ctx.beginPath();
+      ctx.moveTo(9, 0); ctx.lineTo(0, -2.6); ctx.lineTo(-9, 0); ctx.lineTo(0, 2.6);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e8fbff';
+      ctx.beginPath();
+      ctx.moveTo(4.5, 0); ctx.lineTo(0, -1.2); ctx.lineTo(-4.5, 0); ctx.lineTo(0, 1.2);
+      ctx.closePath(); ctx.fill();
       ctx.restore();
       continue;
     }
@@ -6797,6 +7103,22 @@ function drawEntities() {
     // art, baked into variants at load).
     const entry = shipSprEntry();
     if (entry) spr2Draw(entry, state.player.x, state.player.y, SPR2_SCALE);
+    // Round 16: PHANTOM's option bits — two violet orbs riding
+    // the ellipse phantomBitPos defines (the same positions the
+    // sine bolts spawn from, so what you see is what fires).
+    if (currentShip().phantom && state.started) {
+      for (let i = 0; i < 2; i += 1) {
+        const bp = phantomBitPos(i);
+        ctx.save(); ctx.shadowColor = '#c44dff'; ctx.shadowBlur = 10;
+        ctx.fillStyle = '#2a1150';
+        ctx.beginPath(); ctx.arc(bp.x, bp.y, 6.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(196,77,255,0.9)'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(bp.x, bp.y, 6.5, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#ff4fd8';
+        ctx.beginPath(); ctx.arc(bp.x, bp.y, 2.4, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
     if (state.muzzle > 0) {
       ctx.save(); ctx.shadowColor = '#52ffd9'; ctx.shadowBlur = 10; ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(state.player.x, state.player.y - state.player.height / 2 - 4, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
@@ -7149,13 +7471,43 @@ function applyShipStats() {
 function updateShipCards() {
   shipCards.forEach((card) => {
     card.classList.toggle('selected', card.dataset.ship === state.settings.playerSkin);
+    if (card.dataset.ship === 'phantom') refreshPhantomCard(card);
   });
+}
+
+// Round 16: the PHANTOM card is two cards in one — a silhouetted
+// 「???」 with its unlock condition while the achievements are
+// short, and the real ship once 12 are earned. Text is rewritten
+// here (not in the HTML) so the card can never disagree with the
+// profile it derives from.
+function refreshPhantomCard(card) {
+  const unlocked = phantomUnlocked();
+  card.classList.toggle('locked', !unlocked);
+  const name = card.querySelector('.ship-name');
+  const trait = card.querySelector('.ship-trait');
+  const stats = card.querySelector('.ship-stats');
+  if (name) name.textContent = unlocked ? 'PHANTOM' : '???';
+  // The condition rides in the trait line, not the stats line:
+  // the stats line is display:none at phone widths, and the
+  // condition is the one thing a locked card must always say.
+  if (trait) trait.textContent = unlocked ? '試作幻影機' : `実績を${PHANTOM_ACHIEVEMENTS_REQUIRED}個解除せよ`;
+  if (stats) stats.textContent = unlocked
+    ? '特殊武装：追尾プラズマ弾＋ウェーブボルト / ノヴァボム'
+    : `隠し機体（現在 ${unlockedAchievementCount()} / ${PHANTOM_ACHIEVEMENTS_REQUIRED} 個解除）`;
 }
 
 function selectShip(skin) {
   if (!SHIPS[skin]) return;
+  // Round 16: the phantom refuses selection until it is earned —
+  // the card, this function and the boot restore all check the
+  // same derived unlock, so no path can smuggle it in.
+  if (skin === 'phantom' && !phantomUnlocked()) return;
   state.settings.playerSkin = skin;
-  if (playerSkinSelect.value !== skin) playerSkinSelect.value = skin;
+  if (playerSkinSelect && playerSkinSelect.value !== skin) playerSkinSelect.value = skin;
+  // Round 16: the selection persists in the profile (like the
+  // paint), so a reload — or a CONTINUE — keeps the chosen hull.
+  profile.ship = skin;
+  saveProfile();
   applyShipStats();
   updateShipCards();
 }
@@ -7170,6 +7522,16 @@ function renderShipPreviews() {
     // the selected paint (round-12 behaviour, new art).
     const per = SHIP_SPR2[card.dataset.ship];
     if (!per) return;
+    // Round 16: a locked PHANTOM shows only its silhouette.
+    if (card.dataset.ship === 'phantom' && !phantomUnlocked() && SHIP_SPR2.phantomSilhouette) {
+      const sil = SHIP_SPR2.phantomSilhouette;
+      const sScale = Math.min(preview.width / sil.w, preview.height / sil.h);
+      const sdw = sil.w * sScale, sdh = sil.h * sScale;
+      pctx.clearRect(0, 0, preview.width, preview.height);
+      pctx.imageSmoothingEnabled = false;
+      pctx.drawImage(sil.cv, Math.floor((preview.width - sdw) / 2), Math.floor((preview.height - sdh) / 2), sdw, sdh);
+      return;
+    }
     const entry = per[state.settings.shipPaint] || per.standard;
     const scale = Math.min(preview.width / entry.w, preview.height / entry.h);
     const dw = entry.w * scale, dh = entry.h * scale;
@@ -7218,9 +7580,17 @@ function renderShipBars() {
     if (!host) return;
     const ship = SHIPS[card.dataset.ship];
     if (!ship) return;
+    // Round 16: a locked PHANTOM keeps its bars hidden — the
+    // silhouette card shows the condition, not the specs. Once
+    // unlocked, POW is hand-set: the homing set's real output
+    // (1.8 power per volley) has no twin/single reading.
+    if (card.dataset.ship === 'phantom' && !phantomUnlocked()) {
+      host.innerHTML = '';
+      return;
+    }
     const rows = [
       ['SPD', Math.round((ship.speed / 7.5) * 100)],
-      ['POW', Math.round(((ship.bulletPower * (ship.twin ? 2 : 1)) / 2) * 100)],
+      ['POW', ship.phantom ? 90 : Math.round(((ship.bulletPower * (ship.twin ? 2 : 1)) / 2) * 100)],
       ['ROF', Math.round((5 / ship.cooldown) * 100)],
     ];
     host.innerHTML = rows.map(([label, v]) => `<span class="stat-row"><i>${label}</i><span class="bar"><span class="fill" style="width:${v}%"></span></span></span>`).join('');
@@ -7342,7 +7712,9 @@ function applySettingsFromUI() {
   state.settings.autoFire = autoFireInput.checked;
   state.settings.screenShake = screenShakeInput.checked;
   state.settings.soundEnabled = soundEnabledInput.checked;
-  state.settings.playerSkin = playerSkinSelect.value;
+  // Round 16: the ship is chosen on the cards, not in settings —
+  // the old プレイヤー機体 select is gone, and playerSkin is only
+  // ever written by selectShip (which enforces the PHANTOM lock).
   state.settings.debugMode = debugModeInput.checked;
   state.settings.invincibleMode = invincibleModeInput.checked;
   state.debug.enabled = state.settings.debugMode;
@@ -7466,6 +7838,20 @@ function backToTitle() {
 
 startButton.addEventListener('click', startFromNewGame);
 continueButton.addEventListener('click', startFromSave);
+// Round 16: settings live in a modal now — the title keeps only
+// the start flow. Opening is pure display; closing applies the
+// form (the same applySettingsFromUI the start buttons call), so
+// a change made in the modal is live even before the next start.
+function openSettings() {
+  if (settingsPanel) settingsPanel.classList.remove('hidden');
+}
+function closeSettings() {
+  if (settingsPanel) settingsPanel.classList.add('hidden');
+  applySettingsFromUI();
+}
+if (settingsButton) settingsButton.addEventListener('click', openSettings);
+if (settingsClose) settingsClose.addEventListener('click', closeSettings);
+if (settingsPanel) settingsPanel.addEventListener('click', (e) => { if (e.target === settingsPanel) closeSettings(); });
 // Fix v12: how-to-play overlay on the title screen.
 if (helpButton && helpPanel) helpButton.addEventListener('click', () => helpPanel.classList.remove('hidden'));
 if (helpClose && helpPanel) helpClose.addEventListener('click', () => helpPanel.classList.add('hidden'));
@@ -7502,9 +7888,24 @@ csSkip.addEventListener('click', (e) => { e.stopPropagation(); endScene(); });
 shipCards.forEach((card) => {
   card.addEventListener('click', () => selectShip(card.dataset.ship));
 });
-playerSkinSelect.addEventListener('change', () => selectShip(playerSkinSelect.value));
+if (playerSkinSelect) playerSkinSelect.addEventListener('change', () => selectShip(playerSkinSelect.value));
 
 window.addEventListener('keydown', (event) => {
+  if (settingsPanel && !settingsPanel.classList.contains('hidden')) {
+    // Round 16: the settings modal swallows keys while open —
+    // except inside its own form fields (selects, checkboxes and
+    // the debug code input must keep working). Escape closes and
+    // applies, from anywhere.
+    if (event.code === 'Escape') {
+      event.preventDefault();
+      closeSettings();
+      return;
+    }
+    const tag = event.target && event.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    event.preventDefault();
+    return;
+  }
   if (helpPanel && !helpPanel.classList.contains('hidden')) {
     // The how-to-play overlay swallows keys while open; a close key
     // dismisses it instead of leaking into the title shortcuts.
@@ -7642,6 +8043,14 @@ updateControlModeUI();
 // Round 14: build every pre-rendered sprite canvas before the
 // first stats application / preview render needs them.
 initSpritePipeline();
+// Round 16: restore the persisted ship selection (profile.ship).
+// A saved PHANTOM whose unlock no longer holds (hand-edited
+// profile) falls back to FALCON — the same rule selectShip and
+// the card enforce.
+{
+  const savedShip = profile.ship;
+  state.settings.playerSkin = (SHIPS[savedShip] && (savedShip !== 'phantom' || phantomUnlocked())) ? savedShip : 'falcon';
+}
 applyShipStats();
 // Round 12: restore the saved paint (only if its unlock still
 // holds — a hand-edited profile falls back to the standard paint),

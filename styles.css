@@ -179,6 +179,17 @@ progress::-moz-progress-bar { background: linear-gradient(90deg, #ff5b8d, #f472b
 
 .hud-actions { margin-top: 10px; display: flex; justify-content: flex-end; }
 
+/* ---------- Round 16: title header is cast + logo only ---------- */
+/* The stats chips and the meters row are the in-game HUD. On the
+   title they repeated run information (score above all) that the
+   decluttered title no longer carries, so outside a run they are
+   simply not rendered; body.in-game brings them back untouched.
+   The hud-actions row (back-to-title / HUD debug) is likewise an
+   in-game affordance and stays out of the title. */
+body:not(.in-game) .stats,
+body:not(.in-game) .meters,
+body:not(.in-game) .hud-actions { display: none; }
+
 /* ---------- In-game compact header ---------- */
 /* While a run is active the header collapses to one slim bar so the
    battlefield gets the screen space back (title screen keeps the
@@ -295,7 +306,18 @@ canvas#game {
 
 .ship-select { margin-bottom: 14px; }
 .ship-select-title { margin: 0 0 8px; font-size: 0.85rem; color: var(--text-dim); letter-spacing: 0.12em; }
-.ship-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ship-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+/* Round 16: the locked PHANTOM card — dashed, desaturated, its
+   preview a flat silhouette (game.js draws it), its text the
+   unlock condition. Selected PHANTOM trades the cyan accent for
+   its own violet. */
+.ship-card.locked { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.02); filter: grayscale(0.7); cursor: default; }
+.ship-card.locked .ship-trait { color: var(--text-dim); }
+.ship-card[data-ship="phantom"].selected { border-color: #c44dff; background: linear-gradient(180deg, rgba(196, 77, 255, 0.18), rgba(139, 70, 255, 0.10)); animation-name: phantomPulse; }
+@keyframes phantomPulse {
+  0%, 100% { box-shadow: 0 0 0 1px #c44dff, 0 0 14px rgba(196, 77, 255, 0.30); }
+  50% { box-shadow: 0 0 0 1px #c44dff, 0 0 30px rgba(196, 77, 255, 0.55); }
+}
 .ship-card {
   display: flex;
   flex-direction: column;
@@ -371,7 +393,7 @@ canvas#game {
 }
 
 .menu-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.menu label { display: grid; gap: 6px; font-size: 0.85rem; color: var(--text-dim); align-content: start; }
+.menu-grid label { display: grid; gap: 6px; font-size: 0.85rem; color: var(--text-dim); align-content: start; }
 select, input { font-family: inherit; }
 select {
   width: 100%;
@@ -384,8 +406,20 @@ select {
 }
 select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; justify-self: start; }
-.menu-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
-.menu-actions button { padding: 12px; font-size: 0.95rem; }
+/* Round 16: one unmistakable primary action. ゲームスタート is
+   a full-width hero button; the save-dependent secondaries share
+   a flex row that collapses to nothing when both are hidden. */
+.start-main {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 16px 12px;
+  font-size: 1.18rem;
+  letter-spacing: 0.22em;
+}
+.menu-actions { display: flex; gap: 10px; margin-top: 10px; }
+.menu-actions:empty { display: none; }
+.menu-actions button { flex: 1 1 0; padding: 12px; font-size: 0.95rem; }
 .menu-sub-actions { margin-top: 10px; text-align: center; }
 .menu-sub-actions button { padding: 6px 14px; font-size: 0.8rem; border-radius: 999px; }
 
@@ -856,6 +890,10 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   .menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ship-cards { gap: 7px; }
   .ship-card { padding: 9px 5px 8px; }
+  /* Round 16: four cards share the row now — tighten the name so
+     PHANTOM / FALCON never wrap or clip at phone widths. */
+  .ship-name { font-size: 0.76rem; letter-spacing: 0.06em; }
+  .ship-trait { font-size: 0.72rem; }
   .ship-stats { display: none; }
   .touch-hud { padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); gap: 10px; }
   .stick-base { width: 112px; height: 112px; }
@@ -993,6 +1031,25 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 }
 .debug-code-row input:disabled { opacity: 0.45; }
 .debug-code-state { font-size: 0.74rem; color: var(--good); min-height: 1em; }
+
+/* ---------- Settings modal + PHANTOM reward (round 16) ---------- */
+/* The settings card reuses the help-card shell; the code row sits
+   under the grid with a little more air than it had in the menu. */
+.settings-card { width: min(94vw, 520px); }
+.settings-card .debug-code-row { margin-top: 16px; }
+/* The hidden-ship line in the records panel: violet while it is
+   still a goal, gold once PHANTOM is earned. */
+.phantom-reward {
+  margin: 6px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(196, 77, 255, 0.45);
+  background: rgba(139, 70, 255, 0.10);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+.phantom-reward.unlocked { border-color: rgba(255, 215, 0, 0.6); background: rgba(255, 215, 0, 0.08); color: #ffe9a8; }
 .debug-menu-card { width: min(94vw, 480px); }
 /* The debug card packs three sections plus eight stepper rows; tighten
    its spacing (debug card only) so the whole panel, close button
@@ -1044,4 +1101,32 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   font-size: 1rem;
   line-height: 1;
   flex: 0 0 auto;
+}
+
+/* ---------- Round 16: one-screen title (phones) ----------
+   At 390x844 the logo, cast, hero canvas, ship cards and the
+   ゲームスタート button must all sit above the fold; only the
+   small-button row may slip below. Title state only — the
+   in-game 100dvh layout is untouched. */
+@media (max-width: 760px) {
+  body:not(.in-game) .game-shell { gap: 9px; padding: 12px; }
+  body:not(.in-game) .hud { padding: 10px 12px 8px; }
+  body:not(.in-game) .logo-canvas { width: min(258px, 74%); margin-top: 0; }
+  body:not(.in-game) .title-cast { margin-top: 6px; gap: 8px; }
+  body:not(.in-game) .cast-greeting { font-size: 0.8rem; padding: 5px 10px; line-height: 1.45; }
+  body:not(.in-game) .game-area { height: 284px; }
+  body:not(.in-game) canvas#game { height: 100%; object-fit: contain; }
+  body:not(.in-game) .menu { padding: 12px; }
+  body:not(.in-game) .ship-select { margin-bottom: 10px; }
+  body:not(.in-game) .ship-select-title { margin-bottom: 6px; }
+  body:not(.in-game) .ship-cards { gap: 6px; }
+  body:not(.in-game) .ship-card { padding: 8px 4px 7px; }
+  body:not(.in-game) .ship-preview { width: 52px; height: 47px; }
+  body:not(.in-game) .paint-select { margin-top: 8px; }
+  body:not(.in-game) .paint-select-title { margin-bottom: 6px; font-size: 0.78rem; }
+  body:not(.in-game) .paint-row { flex-wrap: nowrap; gap: 6px; }
+  body:not(.in-game) .paint-chip { flex: 1 1 0; align-items: center; text-align: center; padding: 6px 3px; min-width: 0; }
+  body:not(.in-game) .paint-chip .paint-name { font-size: 0.76rem; white-space: nowrap; }
+  body:not(.in-game) .paint-chip .paint-cond { display: none; }
+  body:not(.in-game) .start-main { padding: 13px; }
 }
