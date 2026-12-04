@@ -25,7 +25,6 @@ const controlModeSelect = document.getElementById('controlMode');
 const autoFireInput = document.getElementById('autoFire');
 const screenShakeInput = document.getElementById('screenShake');
 const soundEnabledInput = document.getElementById('soundEnabled');
-const stageThemeSelect = document.getElementById('stageTheme');
 const playerSkinSelect = document.getElementById('playerSkin');
 const debugModeInput = document.getElementById('debugMode');
 const invincibleModeInput = document.getElementById('invincibleMode');
@@ -91,6 +90,32 @@ const castGreeting = document.getElementById('castGreeting');
 
 const SAVE_KEY = 'neo-pixel-assault-save-v2';
 const WAVES_PER_STAGE = 5;
+// Round 15: waves field three times the old headcount, released
+// from a spawn queue in small staggered sub-groups instead of one
+// instant block, so the screen stays readable (and the frame rate
+// holds) while the total pressure triples. A wave is only clear
+// once the queue has fully drained AND every released enemy is
+// gone. The concurrent cap keeps the release valve shut while the
+// field is crowded; the fire-density scale lengthens individual
+// enemies' shot intervals as the crowd grows, so tripling the cast
+// does not triple the bullet count.
+const WAVE_COUNT_MUL = 3;
+const SPAWN_CHUNK = 5; // enemies per release
+const SPAWN_INTERVAL_MIN = 42; // frames between releases
+const SPAWN_INTERVAL_MAX = 68;
+const SPAWN_CONCURRENT_CAP = 26; // release pauses at/above this many live enemies
+const ENEMY_FIRE_CROWD_START = 14; // crowd size where fire intervals start stretching
+const ENEMY_FIRE_CROWD_MAX = 1.7; // interval multiplier at a full field
+// Round 15: every boss form's TOTAL HP is multiplied by 100 (the
+// part splits — guardian 30/30/40, cruiser 25/25/50, mother
+// 18x4/28 — are percentages of the total, so they scale with it,
+// and the bomb rules are %-of-pool, so they stay proportional).
+// Player damage numbers are unchanged.
+const BOSS_HP_MUL = 100;
+// Round 15: the stage background is no longer a player setting —
+// it rotates automatically with the stage number across five
+// themes (the old three plus the crystal field and the abyss).
+const STAGE_THEMES = ['nebula', 'grid', 'sunset', 'crystal', 'abyss'];
 // Round 11: the campaign is 12 stages. Clearing stage 12's boss
 // (NOISE本体) ends the campaign with the ending sequence; stages
 // 13+ are the unlocked endless sectors.
@@ -1148,7 +1173,7 @@ const state = {
   combo: 1,
   comboTimer: 0,
   shake: 0,
-  settings: { difficulty: 'normal', controlMode: 'auto', autoFire: false, screenShake: true, soundEnabled: true, stageTheme: 'auto', playerSkin: 'falcon', shipPaint: 'standard', debugMode: false, invincibleMode: false },
+  settings: { difficulty: 'normal', controlMode: 'auto', autoFire: false, screenShake: true, soundEnabled: true, playerSkin: 'falcon', shipPaint: 'standard', debugMode: false, invincibleMode: false },
   touch: { enabled: false, active: false, dx: 0, dy: 0, shoot: false },
   player: { x: canvas.width / 2, y: canvas.height - 90, speed: 6, width: sprites.playerFalcon[0].length * PLAYER_SCALE, height: sprites.playerFalcon.length * PLAYER_SCALE, cooldown: 0, invincible: 0, weapon: 'PEASHOOTER', weaponLevel: 1, weaponTimer: 0 },
   bullets: [], enemyBullets: [], enemies: [], powerups: [], effects: [], boss: null,
@@ -1171,13 +1196,16 @@ const state = {
   // than the near one, distant fleet silhouettes at mid-far depth,
   // and two bigger near-camera rocks hugging the screen edges.
   nebulaCacheFar: null,
-  fleet: [
+  // Round 15: the old background "fleet" silhouettes read as
+  // ships and are gone — in their place, drifting asteroid
+  // clusters (natural debris, no hull shapes) at the same depth.
+  driftRocks: [
     { x: 96, y: 150, s: 1.0, speed: 0.16 },
     { x: 420, y: 340, s: 1.35, speed: 0.12 },
     { x: 230, y: 570, s: 0.8, speed: 0.2 },
     { x: 520, y: 690, s: 1.15, speed: 0.14 },
   ],
-  fleetCache: null,
+  driftCache: null,
   debrisNear: [
     { x: 42, y: 210, size: 30, speed: 1.7, drift: 0.05, pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((91 + k * 41) % 40) / 100) },
     { x: 592, y: 620, size: 26, speed: 1.9, drift: -0.04, pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((57 + k * 61) % 40) / 100) },
@@ -1230,6 +1258,13 @@ const state = {
   // blocks they live OUTSIDE the enemies array: a mine is a hazard,
   // never a wave member, so it can never block a wave clear.
   mines: [],
+  // Round 15: the wave spawn queue. spawnWave fills it with the
+  // wave's full (tripled) roster; tickSpawnQueue releases it in
+  // staggered sub-groups during active play. A wave clears only
+  // when this is empty and every released enemy is dead.
+  spawnQueue: [],
+  spawnTimer: 0,
+  spawnReleased: 0,
   // Round 11 state. campaignCleared is persistent (mirrored into
   // every save) and unlocks the endless sectors; ending freezes the
   // world while the ending scenes / results are up. purifySuppress
@@ -2156,9 +2191,11 @@ function spriteCenterDraw(sprite, cx, cy, scale = 4, pal = null) {
 }
 
 function currentTheme() {
-  if (state.settings.stageTheme !== 'auto') return state.settings.stageTheme;
-  const themes = ['nebula', 'grid', 'sunset'];
-  return themes[(state.stage - 1) % themes.length];
+  // Round 15: the stage background is no longer a player setting
+  // (the title-screen selector was removed) — it rotates
+  // automatically with the stage number across all five themes.
+  const idx = ((state.stage - 1) % STAGE_THEMES.length + STAGE_THEMES.length) % STAGE_THEMES.length;
+  return STAGE_THEMES[idx];
 }
 
 function updateHud() {
@@ -2689,6 +2726,15 @@ function spawnEnemy(type, x, y) {
   });
   // Round 14: bespoke movers carry their own little state machines.
   const e = state.enemies[state.enemies.length - 1];
+  // Round 15: pattern state for the shared attack library —
+  // volley counter (patterns key off it), burst schedule, and the
+  // spiral axis for the stream accent.
+  e.volley = 0;
+  e.burstLeft = 0;
+  e.burstTimer = 0;
+  e.burstGap = 8;
+  e.burstKind = 'aimed';
+  e.spiralA = Math.random() * Math.PI * 2;
   if (type === 'kamikaze') { e.mode = 'approach'; e.modeTimer = 0; }
   if (type === 'bat') { e.mode = 'glide'; e.modeTimer = 60 + Math.floor(Math.random() * 60); }
   if (type === 'hopper') { e.mode = 'pause'; e.modeTimer = 40 + Math.floor(Math.random() * 40); }
@@ -2739,6 +2785,11 @@ function pickWaveType(stage) {
 }
 
 function spawnWave() {
+  // Round 15: every wave (re)starts with an empty release queue —
+  // the boss branch below never queues anything.
+  state.spawnQueue = [];
+  state.spawnTimer = 0;
+  state.spawnReleased = 0;
   if (state.waveInStage === WAVES_PER_STAGE) {
     // Round 10: the boss arena is clean — wreckage is swept away and
     // every gimmick stays off for the whole boss wave.
@@ -2751,7 +2802,10 @@ function spawnWave() {
     setBanner('WARNING', formDef.name, 150, '#ff4f6d');
     const diff = difficultyTable[state.settings.difficulty];
     const baseHp = Math.max(40, Math.floor((350 + state.stage * 120) * diff.bossHpMul * 0.1));
-    const maxHp = Math.round(baseHp * (formDef.hpMul || 1));
+    // Round 15: boss totals are x100 (guardian stage 1: 47 -> 4700;
+    // the NOISE本体 at stage 12: 251 -> 25100). Part splits below
+    // are percentages of this total, so they scale along.
+    const maxHp = Math.round(baseHp * (formDef.hpMul || 1)) * BOSS_HP_MUL;
     state.boss = {
       form,
       name: formDef.name,
@@ -2779,7 +2833,9 @@ function spawnWave() {
       // part can never be stillborn at low totals); the center core
       // holds the remainder (~28%) and is shielded until every part
       // is destroyed.
-      const total = Math.round(baseHp * 0.2);
+      // Round 15: the x100 boss multiplier applies to the mother
+      // too (stage 4: 17 -> 1700; parts 18% each, centre ~28%).
+      const total = Math.round(baseHp * 0.2) * BOSS_HP_MUL;
       const partHp = Math.max(1, Math.round(total * 0.18));
       const centerHp = Math.max(1, total - partHp * 4);
       state.boss.hp = centerHp;
@@ -2847,16 +2903,42 @@ function spawnWave() {
   const gimmickSub = state.gimmicks.map((g) => GIMMICK_DEFS[g].label).join(' ＋ ');
   setBanner(state.waveInStage === 1 ? `STAGE ${state.stage}` : `WAVE ${state.waveInStage}`, state.waveInStage === 1 ? (gimmickSub || 'AREA START') : '', 90);
 
-  const count = 6 + state.waveInStage * 2 + Math.min(state.stage, 7);
+  // Round 15: the wave's roster is tripled and QUEUED, not
+  // spawned. tickSpawnQueue releases it in staggered sub-groups
+  // during play; the wave banner still announces the wave up front.
+  const baseCount = 6 + state.waveInStage * 2 + Math.min(state.stage, 7);
+  const count = baseCount * WAVE_COUNT_MUL;
   for (let i = 0; i < count; i += 1) {
-    const x = 48 + ((i * 56) % (canvas.width - 96));
-    const y = 36 + Math.floor(i / 9) * 52;
     let type = pickWaveType(state.stage);
     // Rare golden enemy: ~4% of scouts in normal waves become 'gold'.
     if (type === 'scout' && Math.random() < 0.04) type = 'gold';
-    if (type === 'gold') showRareToast();
-    spawnEnemy(type, x, y);
+    state.spawnQueue.push({ type });
   }
+  // The first sub-group walks in immediately; the rest trickle.
+  state.spawnTimer = 0;
+}
+
+// Round 15: the release valve for the wave queue. Runs inside
+// updateEntities, so cutscenes, the upgrade choice and pauses
+// freeze the trickle exactly like everything else. Releases at
+// most SPAWN_CHUNK enemies per beat, only while the live field is
+// under the concurrent cap, at entry points spread across the top
+// so a sub-group never lands as one clump.
+function tickSpawnQueue() {
+  if (state.spawnQueue.length === 0 || state.boss) return;
+  if (state.spawnTimer > 0) { state.spawnTimer -= 1; return; }
+  if (state.enemies.length >= SPAWN_CONCURRENT_CAP) return; // crowded: retry next frame
+  const n = Math.min(SPAWN_CHUNK, state.spawnQueue.length, SPAWN_CONCURRENT_CAP - state.enemies.length);
+  for (let j = 0; j < n; j += 1) {
+    const item = state.spawnQueue.shift();
+    const idx = state.spawnReleased + j;
+    const x = 48 + ((idx * 83) % (canvas.width - 96));
+    const y = -30 - (idx % 3) * 18;
+    if (item.type === 'gold') showRareToast();
+    spawnEnemy(item.type, x, y);
+  }
+  state.spawnReleased += n;
+  state.spawnTimer = SPAWN_INTERVAL_MIN + Math.floor(Math.random() * (SPAWN_INTERVAL_MAX - SPAWN_INTERVAL_MIN));
 }
 
 function addEffect(x, y, color = '#ffffff') {
@@ -4643,6 +4725,10 @@ function updateDiver(enemy) {
     if (enemy.modeTimer <= 0) {
       enemy.mode = 'descend';
       enemy.modeTimer = 130;
+      // Round 15: exit-burst — the dive ends in an 8-way ring, so
+      // the space it vacated is not suddenly safe.
+      fireRing(enemy, 8, 2.2, enemy.phase);
+      playSfx('enemyShot');
     }
     return;
   }
@@ -4668,6 +4754,83 @@ function updateDiver(enemy) {
 // block (the moth gets the mortar-style 3-way there).
 function enemyShot(x, y, angle, speed) {
   state.enemyBullets.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
+}
+
+// ---------- Round 15: enemy attack-pattern library ----------
+// One small vocabulary shared by the whole roster. Every pattern
+// pushes ordinary state.enemyBullets entries, so the gravity
+// well bends them and the dark sector re-draws them glowing with
+// no per-pattern work. Speeds stay in the classic 2.2–3.2 band —
+// the patterns add SHAPE, not velocity — and the crowd scale
+// below stretches fire intervals (never bullet speed) when the
+// tripled waves fill the screen.
+function enemyFireDensityScale() {
+  const n = state.enemies.length;
+  if (n <= ENEMY_FIRE_CROWD_START) return 1;
+  return Math.min(ENEMY_FIRE_CROWD_MAX, 1 + (n - ENEMY_FIRE_CROWD_START) * 0.05);
+}
+
+function aimedAngle(e) {
+  return Math.atan2(state.player.y - e.y, state.player.x - e.x);
+}
+
+// n-way fan centred on `base` (radians), `spread` apart per step.
+function fireFan(e, count, spread, speed, base) {
+  const mid = (count - 1) / 2;
+  for (let i = 0; i < count; i += 1) {
+    enemyShot(e.x, e.y, base + (i - mid) * spread, speed);
+  }
+}
+
+// Full ring of `count` bullets; `phaseOff` rotates the whole ring.
+function fireRing(e, count, speed, phaseOff = 0) {
+  for (let i = 0; i < count; i += 1) {
+    enemyShot(e.x, e.y, phaseOff + (i * Math.PI * 2) / count, speed);
+  }
+}
+
+// A slow tracking orb: capped turn rate, capped life — dodgeable
+// by out-turning it, and it burns out even if never dodged.
+function fireHomingOrb(e, speed = 1.7) {
+  const a = aimedAngle(e);
+  state.enemyBullets.push({
+    x: e.x, y: e.y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+    homing: true, orb: true, turn: 0.021, life: 250,
+  });
+}
+
+// Two shots leaving at opposite ends of a slowly rotating axis —
+// a spiral-stream accent layered onto a type's normal volley.
+function fireSpiralPair(e, speed = 2.4) {
+  e.spiralA = (e.spiralA || 0) + 0.55;
+  enemyShot(e.x, e.y, e.spiralA, speed);
+  enemyShot(e.x, e.y, e.spiralA + Math.PI, speed);
+}
+
+// Multi-frame bursts: the generic volley starts one (first shot
+// fires immediately from the volley itself); this ticks the rest
+// out on their gap timer, one aimed shot (or one mortar fan) per
+// beat, always re-aimed at the ship's current position.
+function startBurst(e, kind, extraShots, gap) {
+  e.burstKind = kind;
+  e.burstLeft = extraShots;
+  e.burstTimer = gap;
+  e.burstGap = gap;
+}
+
+function processBurst(e) {
+  if (!e.burstLeft || e.burstLeft <= 0) return;
+  e.burstTimer -= 1;
+  if (e.burstTimer > 0) return;
+  e.burstTimer = e.burstGap;
+  e.burstLeft -= 1;
+  if (e.y <= 0) return; // still entering: the beat is spent, no off-screen sniping
+  if (e.burstKind === 'fan') {
+    fireFan(e, 3, 0.28, 2.6, aimedAngle(e));
+  } else {
+    enemyShot(e.x, e.y, aimedAngle(e), 3.2);
+  }
+  playSfx('enemyShot');
 }
 
 function marginBounce(enemy, margin = 18) {
@@ -4810,7 +4973,7 @@ function updateTornado(enemy) {
   if (enemy.fireCooldown <= 0 && enemy.y > 10 && enemy.y < state.player.y - 150) {
     const base = enemy.phase * 2;
     for (let i = 0; i < 6; i += 1) enemyShot(enemy.x, enemy.y, base + (i * Math.PI) / 3, 2.2);
-    enemy.fireCooldown = 200 * difficultyTable[state.settings.difficulty].enemyFireMul;
+    enemy.fireCooldown = 200 * difficultyTable[state.settings.difficulty].enemyFireMul * enemyFireDensityScale();
     playSfx('enemyShot');
   }
 }
@@ -4841,7 +5004,11 @@ function updatePrismTurret(enemy) {
     if (enemy.burstTimer <= 0) {
       const a = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
       for (const off of [-0.3, 0, 0.3]) enemyShot(enemy.x, enemy.y + 14, a + off, 2.9);
-      enemy.burstTimer = 45;
+      enemy.volley += 1;
+      // Round 15 (elite extra): every fourth burst also lobs a
+      // homing orb out of the prism's core.
+      if (enemy.volley % 4 === 0) fireHomingOrb(enemy, 1.8);
+      enemy.burstTimer = 45 * enemyFireDensityScale();
       playSfx('enemyShot');
     }
     if (enemy.modeTimer <= 0) { enemy.mode = 'advance'; enemy.modeTimer = 80; }
@@ -4859,7 +5026,11 @@ function updateCrabWalker(enemy) {
   if (enemy.fireCooldown <= 0 && enemy.y > 10) {
     enemyShot(enemy.x - 20, enemy.y + 8, Math.PI / 2 + 0.55, 2.6);
     enemyShot(enemy.x + 20, enemy.y + 8, Math.PI / 2 - 0.55, 2.6);
-    enemy.fireCooldown = 170 * difficultyTable[state.settings.difficulty].enemyFireMul;
+    enemy.volley += 1;
+    // Round 15 (elite extra): every third cycle the crab also
+    // lobs a 3-shell mortar volley from its centre.
+    if (enemy.volley % 3 === 0) fireFan(enemy, 3, 0.28, 2.6, aimedAngle(enemy));
+    enemy.fireCooldown = 170 * difficultyTable[state.settings.difficulty].enemyFireMul * enemyFireDensityScale();
     playSfx('enemyShot');
   }
 }
@@ -4872,7 +5043,10 @@ function updateCrystalSerpent(enemy) {
   if (enemy.fireCooldown <= 0 && enemy.y > 10) {
     const a = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
     for (const off of [-0.5, -0.25, 0, 0.25, 0.5]) enemyShot(enemy.x, enemy.y + 12, a + off, 2.7);
-    enemy.fireCooldown = 190 * difficultyTable[state.settings.difficulty].enemyFireMul;
+    // Round 15 (elite extra): a spiral-stream pair rides along
+    // with the fan, rotating a step each volley.
+    fireSpiralPair(enemy, 2.5);
+    enemy.fireCooldown = 190 * difficultyTable[state.settings.difficulty].enemyFireMul * enemyFireDensityScale();
     playSfx('enemyShot');
   }
 }
@@ -4924,6 +5098,8 @@ function updateEntities() {
     const spawned = state.enemies[state.enemies.length - 1];
     if (spawned && s.vx !== undefined) spawned.vx = s.vx;
   }
+  // Round 15: release the next staggered sub-group of this wave.
+  tickSpawnQueue();
   if (state.banner) { state.banner.life -= 1; if (state.banner.life <= 0) state.banner = null; }
   if (state.warningTimer > 0) state.warningTimer -= 1;
   if (state.flashTimer > 0) state.flashTimer -= 1;
@@ -4985,6 +5161,25 @@ function updateEntities() {
   state.bullets = state.bullets.filter((b) => b.y > -30 && b.x > -20 && b.x < canvas.width + 20);
 
   for (const bullet of state.enemyBullets) {
+    // Round 15: homing orbs steer toward the ship with a capped
+    // turn rate and a finite lifetime — they bend (never snap), so
+    // a sidestep out-turns them, and they burn out on schedule
+    // instead of hunting forever. They are ordinary enemyBullets
+    // otherwise: the gravity well bends them and the dark sector
+    // re-draws them glowing, exactly like every other shot.
+    if (bullet.homing) {
+      bullet.life -= 1;
+      if (bullet.life <= 0) { bullet.y = canvas.height + 999; continue; }
+      const want = Math.atan2(state.player.y - bullet.y, state.player.x - bullet.x);
+      const cur = Math.atan2(bullet.vy, bullet.vx);
+      let diff = want - cur;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const sp = Math.hypot(bullet.vx, bullet.vy);
+      const na = cur + clamp(diff, -bullet.turn, bullet.turn);
+      bullet.vx = Math.cos(na) * sp;
+      bullet.vy = Math.sin(na) * sp;
+    }
     bullet.x += bullet.vx;
     bullet.y += bullet.vy;
   }
@@ -5040,23 +5235,78 @@ function updateEntities() {
       if (enemy.x < 18 || enemy.x > canvas.width - 18) enemy.speedX *= -1;
     }
 
+    // Round 15: a started burst ticks out its remaining shots on
+    // its own gap timer, independent of the volley cooldown below.
+    processBurst(enemy);
+
     if (!enemy.noFire) {
       enemy.fireCooldown -= 1;
-      if (enemy.fireCooldown <= 0) {
-        const angle = Math.atan2(state.player.y - enemy.y, state.player.x - enemy.x);
+      // y > 0: a staggered-release enemy still entering from above
+      // the screen does not snipe before it is visible (its
+      // cooldown simply lands the moment it enters).
+      if (enemy.fireCooldown <= 0 && enemy.y > 0) {
+        const angle = aimedAngle(enemy);
         const speed = enemy.type === 'tank' || enemy.type === 'mortar' ? 2.6 : 3.2;
-        if (enemy.type === 'mortar' || enemy.type === 'crystalMoth') {
-          // Mortar tank: lobbed 3-way spread instead of a single shot.
-          // The crystal moth (round 14 elite) sprays the same fan.
-          for (const off of [-0.28, 0, 0.28]) {
-            state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle + off) * speed, vy: Math.sin(angle + off) * speed });
-          }
-        } else {
-          state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
-          if (enemy.type === 'zig') state.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle + 0.3) * speed, vy: Math.sin(angle + 0.3) * speed });
+        enemy.volley += 1;
+        const v = enemy.volley;
+        // Round 15 pattern assignments (library above): every
+        // classic type has a signature pattern beyond the plain
+        // aimed shot it shipped with.
+        switch (enemy.type) {
+          case 'mortar':
+            // Mortar volley: a 3-shell fan, then a second fan a
+            // beat later (the burst carries it).
+            fireFan(enemy, 3, 0.28, speed, angle);
+            startBurst(enemy, 'fan', 1, 17);
+            break;
+          case 'crystalMoth':
+            // The moth's fan, except every fifth volley, which
+            // sheds a full 12-way ring instead.
+            if (v % 5 === 0) fireRing(enemy, 12, 2.0, enemy.phase);
+            else fireFan(enemy, 3, 0.28, speed, angle);
+            break;
+          case 'tank':
+            // Alternates single aimed shots with a 5-way fan.
+            if (v % 2 === 0) fireFan(enemy, 5, 0.22, 2.4, angle);
+            else enemyShot(enemy.x, enemy.y, angle, speed);
+            break;
+          case 'scout':
+            // Every third volley is an aimed 3-round burst.
+            enemyShot(enemy.x, enemy.y, angle, speed);
+            if (v % 3 === 0) startBurst(enemy, 'aimed', 2, 8);
+            break;
+          case 'gold':
+            // The rare hauler defends its cache with a 2-round burst.
+            enemyShot(enemy.x, enemy.y, angle, speed);
+            startBurst(enemy, 'aimed', 1, 10);
+            break;
+          case 'weaver':
+            // Alternates aimed shots with a slow homing orb.
+            if (v % 2 === 0) fireHomingOrb(enemy);
+            else enemyShot(enemy.x, enemy.y, angle, speed);
+            break;
+          case 'splitter':
+            // The carrier lobs a downward 5-way fan instead of aiming.
+            fireFan(enemy, 5, 0.24, 2.5, Math.PI / 2);
+            break;
+          case 'jellyfish':
+            // Every third volley is a homing orb off the tentacles.
+            if (v % 3 === 0) fireHomingOrb(enemy);
+            else enemyShot(enemy.x, enemy.y, angle, speed);
+            break;
+          case 'zig':
+            enemyShot(enemy.x, enemy.y, angle, speed);
+            enemyShot(enemy.x, enemy.y, angle + 0.3, speed);
+            // Spiral-stream accent on alternate volleys.
+            if (v % 2 === 0) fireSpiralPair(enemy);
+            break;
+          default:
+            enemyShot(enemy.x, enemy.y, angle, speed);
         }
         const resetBase = enemy.type === 'tank' ? 165 : enemy.type === 'mortar' ? 240 : enemy.type === 'jellyfish' ? 150 : enemy.type === 'crystalMoth' ? 175 : 125;
-        enemy.fireCooldown = resetBase * difficultyTable[state.settings.difficulty].enemyFireMul * (0.7 + Math.random() * 0.9);
+        // Round 15: the crowd scale stretches the interval (never
+        // the bullet speed) as the tripled field fills up.
+        enemy.fireCooldown = resetBase * difficultyTable[state.settings.difficulty].enemyFireMul * (0.7 + Math.random() * 0.9) * enemyFireDensityScale();
         playSfx('enemyShot');
       }
     }
@@ -5466,7 +5716,11 @@ function resolveCollisions() {
       if (defeatedForm === 'noiseCore') startCampaignEnding();
       else advanceAfterWaveClear();
     }
-  } else if (state.enemies.length === 0) {
+  } else if (state.enemies.length === 0 && state.spawnQueue.length === 0 && pendingEnemySpawns.length === 0) {
+    // Round 15: an empty field is not a clear while the spawn
+    // queue still holds unreleased enemies (or a splitter's minis
+    // are still queued to appear). Mines and debris never count —
+    // they live outside the enemies array on purpose.
     advanceAfterWaveClear();
   }
 
@@ -5515,7 +5769,7 @@ function drawStarLayers(alphaMul = 1) {
 // per stage/theme (radial gradients every frame were the expensive
 // part); the layer then scrolls very slowly under the stars.
 function getNebulaLayer() {
-  const key = `${currentTheme()}:${state.stage}:${state.settings.stageTheme}`;
+  const key = `${currentTheme()}:${state.stage}`;
   if (state.nebulaCache && state.nebulaCache.key === key) return state.nebulaCache.canvas;
   const off = document.createElement('canvas');
   off.width = canvas.width;
@@ -5554,7 +5808,7 @@ function drawNebulaPlanet() {
 // canvas, scrolling at a different speed than the near layer so the
 // nebula itself has internal parallax.
 function getNebulaLayerFar() {
-  const key = `${currentTheme()}:${state.stage}:${state.settings.stageTheme}`;
+  const key = `${currentTheme()}:${state.stage}`;
   if (state.nebulaCacheFar && state.nebulaCacheFar.key === key) return state.nebulaCacheFar.canvas;
   const off = document.createElement('canvas');
   off.width = canvas.width;
@@ -5602,10 +5856,23 @@ const AEGIS_HUES = [
   { planet: '#1f7a72', planetHi: '#2fa398', planetLo: '#0f3d3a', ring: '#2a6e5a', glow: 'rgba(120,255,220,' },
   { planet: '#8a5a20', planetHi: '#b57e2e', planetLo: '#4a2f0e', ring: '#7a4a2b', glow: 'rgba(255,210,140,' },
   { planet: '#7a2a5e', planetHi: '#a03a7e', planetLo: '#40102f', ring: '#5e2a6e', glow: 'rgba(255,150,220,' },
+  // Round 15: the crystal field's violet.
+  { planet: '#6a3fb5', planetHi: '#8a5cd6', planetLo: '#2e1a5e', ring: '#4a2a7a', glow: 'rgba(190,140,255,' },
 ];
+// Round 15: the AEGIS planet's hue follows the stage's theme
+// (the nebula theme keeps the older per-stage rotation).
+function aegisHueIndex() {
+  switch (currentTheme()) {
+    case 'grid': return 0;
+    case 'abyss': return 1;
+    case 'sunset': return 2;
+    case 'crystal': return 4;
+    default: return ((state.stage - 1) % 4 + 4) % 4;
+  }
+}
 let aegisCache = null;
 function getAegisLayer() {
-  const hueIdx = ((state.stage - 1) % AEGIS_HUES.length + AEGIS_HUES.length) % AEGIS_HUES.length;
+  const hueIdx = aegisHueIndex();
   const key = `aegis:${hueIdx}`;
   if (aegisCache && aegisCache.key === key) return aegisCache.canvas;
   const hue = AEGIS_HUES[hueIdx];
@@ -5656,14 +5923,51 @@ function getAegisLayer() {
     g.fillStyle = i % 2 ? '#ff5b74' : '#6ee7ff';
     g.fillRect(nx - 1, ny + 1, 2, 2);
   }
-  // a lone station mast, lower-left of the composition
-  g.fillStyle = '#1c2a4a';
-  g.fillRect(52, 306, 30, 4);
-  g.fillRect(65, 296, 4, 24);
-  g.fillStyle = '#8fb6e8';
-  g.fillRect(52, 306, 30, 1.4);
-  g.fillStyle = '#ff5b74';
-  g.fillRect(66, 293, 2, 2);
+  // Round 15: the lone station mast that used to sit lower-left
+  // read as a little ship and is gone. In its place the
+  // composition gets natural clutter only: a small asteroid
+  // cluster where the mast stood, rocky debris chunks scattered
+  // along the defense ring, and a soft dust cloud low on the
+  // right. (The ring's own station nodes stay — they are part of
+  // the ring structure, not free-floating hulls.) All positions
+  // are seeded, so the layer is identical every frame.
+  const rng = mulberry32(seedFromString(`aegis-debris-${hueIdx}`));
+  const rockPoly = (gx, gy, size, seedPts) => {
+    g.beginPath();
+    for (let k = 0; k < seedPts.length; k += 1) {
+      const a = (k / seedPts.length) * Math.PI * 2;
+      const rr = size * seedPts[k];
+      const px = gx + Math.cos(a) * rr;
+      const py = gy + Math.sin(a) * rr;
+      if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.closePath();
+    g.fillStyle = 'rgba(16,22,40,0.92)';
+    g.fill();
+    g.strokeStyle = `${hue.glow}0.4)`;
+    g.lineWidth = 1.4;
+    g.stroke();
+  };
+  // asteroid cluster, lower-left
+  const clusterPts = Array.from({ length: 8 }, () => 0.6 + rng() * 0.45);
+  rockPoly(66, 302, 21, clusterPts);
+  rockPoly(94, 318, 12, clusterPts.map((p) => 1.1 - p * 0.3));
+  rockPoly(44, 322, 9, clusterPts.map((p) => 0.5 + p * 0.4));
+  // ring debris: small chunks riding just inside/outside the ring
+  for (let i = 0; i < 9; i += 1) {
+    const a = rng() * Math.PI * 2;
+    const rr = 218 + (rng() - 0.5) * 36;
+    const ex = Math.cos(a) * rr, ey = Math.sin(a) * (54 + (rng() - 0.5) * 10);
+    const nx = cx + ex * Math.cos(-0.32) - ey * Math.sin(-0.32);
+    const ny = cy + ex * Math.sin(-0.32) + ey * Math.cos(-0.32);
+    if (ny > cy + 40 && nx > cx - 40) continue; // keep the front-bottom arc clear of clutter
+    rockPoly(nx, ny, 3 + rng() * 5, clusterPts);
+  }
+  // dust cloud, lower-right: a soft hue-tinted nebula wisp
+  const dust = g.createRadialGradient(392, 306, 4, 392, 306, 74);
+  dust.addColorStop(0, `${hue.glow}0.16)`); dust.addColorStop(1, `${hue.glow}0)`);
+  g.fillStyle = dust;
+  g.fillRect(300, 220, 180, 140);
   aegisCache = { key, canvas: off };
   return off;
 }
@@ -5780,16 +6084,143 @@ function drawSunsetBackground() {
   drawStarLayers(0.55);
 }
 
+// ---------- Round 15: crystal field theme ----------
+// A violet crystal belt: translucent shards hang in the far
+// field, pre-rendered per stage (like the nebula layers) and
+// scrolled at two depths. The AEGIS planet wears the crystal
+// hue (aegisHueIndex), and the whole stack still passes through
+// the purification pixelation like every other theme.
+let crystalCache = null;
+function getCrystalLayer() {
+  const key = `crystal:${state.stage}`;
+  if (crystalCache && crystalCache.key === key) return crystalCache.canvas;
+  const off = document.createElement('canvas');
+  off.width = canvas.width;
+  off.height = canvas.height;
+  const g = off.getContext('2d');
+  const rng = mulberry32(seedFromString(`crystal-${state.stage}`));
+  const tints = ['167,139,250', '103,232,249', '240,171,252', '139,92,246'];
+  const shard = (x, y, w, h, tint, alpha) => {
+    g.save();
+    g.translate(x, y);
+    g.rotate((rng() - 0.5) * 0.5);
+    g.beginPath();
+    g.moveTo(0, -h);
+    g.lineTo(w, -h * 0.25);
+    g.lineTo(w * 0.55, h);
+    g.lineTo(-w * 0.55, h);
+    g.lineTo(-w, -h * 0.25);
+    g.closePath();
+    g.fillStyle = `rgba(${tint},${alpha})`;
+    g.fill();
+    g.strokeStyle = `rgba(${tint},${alpha + 0.25})`;
+    g.lineWidth = 1.4;
+    g.stroke();
+    // facet line down the middle
+    g.beginPath(); g.moveTo(0, -h); g.lineTo(0, h); g.stroke();
+    g.restore();
+  };
+  for (let i = 0; i < 9; i += 1) {
+    shard(30 + rng() * (canvas.width - 60), rng() * canvas.height, 7 + rng() * 10, 26 + rng() * 44, tints[i % tints.length], 0.10 + rng() * 0.12);
+  }
+  for (let i = 0; i < 5; i += 1) {
+    shard(40 + rng() * (canvas.width - 80), rng() * canvas.height, 13 + rng() * 12, 48 + rng() * 60, tints[(i + 1) % tints.length], 0.16 + rng() * 0.1);
+  }
+  crystalCache = { key, canvas: off };
+  return off;
+}
+
+function drawCrystalBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  g.addColorStop(0, '#1c0b38'); g.addColorStop(0.55, '#2a1052'); g.addColorStop(1, '#0a0618');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawAegisLayer(0.9);
+  drawFarMoon(96, 96, 13, '#d9c8ff');
+  const layer = getCrystalLayer();
+  const oy = (state.time * 0.07) % canvas.height;
+  ctx.drawImage(layer, 0, -oy);
+  ctx.drawImage(layer, 0, canvas.height - oy);
+  drawStarLayers(0.9);
+}
+
+// ---------- Round 15: abyss theme ----------
+// Deep space at its darkest: a near-black sky, the AEGIS planet
+// dimmed to a silhouette anchor, and one distant spiral galaxy
+// pre-rendered in the far corner. Stars stay sparse and faint —
+// the dark-sector gimmick is a different thing (a veil over
+// gameplay); this is just a very dark, quiet sector.
+let galaxyCache = null;
+function getGalaxyLayer() {
+  if (galaxyCache) return galaxyCache;
+  const off = document.createElement('canvas');
+  off.width = 340;
+  off.height = 340;
+  const g = off.getContext('2d');
+  const cx = 170, cy = 170;
+  const core = g.createRadialGradient(cx, cy, 2, cx, cy, 60);
+  core.addColorStop(0, 'rgba(255,244,214,0.85)');
+  core.addColorStop(0.35, 'rgba(214,196,255,0.35)');
+  core.addColorStop(1, 'rgba(160,140,255,0)');
+  g.fillStyle = core;
+  g.fillRect(0, 0, 340, 340);
+  // spiral arms: translucent ellipses rotated around the core
+  const rng = mulberry32(seedFromString('abyss-galaxy'));
+  for (let arm = 0; arm < 3; arm += 1) {
+    for (let i = 0; i < 16; i += 1) {
+      const t = i / 16;
+      const a = arm * (Math.PI * 2 / 3) + t * 2.4;
+      const r = 18 + t * 118;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r * 0.62;
+      const s = 12 * (1 - t * 0.55);
+      const blob = g.createRadialGradient(x, y, 0, x, y, s);
+      const tint = i % 3 === 0 ? '186,164,255' : '140,170,255';
+      blob.addColorStop(0, `rgba(${tint},${0.20 - t * 0.1})`);
+      blob.addColorStop(1, `rgba(${tint},0)`);
+      g.fillStyle = blob;
+      g.beginPath(); g.arc(x, y, s, 0, Math.PI * 2); g.fill();
+    }
+  }
+  // a dusting of the galaxy's own stars
+  g.fillStyle = 'rgba(255,255,255,0.75)';
+  for (let i = 0; i < 60; i += 1) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.pow(rng(), 1.6) * 130;
+    g.fillRect(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.62, 1.3, 1.3);
+  }
+  galaxyCache = off;
+  return off;
+}
+
+function drawAbyssBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  g.addColorStop(0, '#02030c'); g.addColorStop(0.6, '#030309'); g.addColorStop(1, '#000105');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const now = performance.now();
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  const gx = 128 + Math.sin(now * 0.00004) * 5;
+  const gy = 132 + Math.cos(now * 0.00003) * 4;
+  ctx.translate(gx, gy);
+  ctx.rotate(-0.5);
+  ctx.drawImage(getGalaxyLayer(), -170, -170);
+  ctx.restore();
+  drawAegisLayer(0.5);
+  drawStarLayers(0.8);
+}
+
 function drawBackground() {
   const theme = currentTheme();
   if (theme === 'grid') drawGridBackground();
   else if (theme === 'sunset') drawSunsetBackground();
+  else if (theme === 'crystal') drawCrystalBackground();
+  else if (theme === 'abyss') drawAbyssBackground();
   else drawNebulaBackground();
 }
 
 // ---------- Round 8: purification background ----------
-// The background scene (theme + fleet + debris) is drawn exactly as
-// before, then — below tier 4 during a run — the finished scene is
+// The background scene (theme + drift clusters + debris) is drawn
+// exactly as before, then — below tier 4 during a run — the finished scene is
 // downscaled into a small offscreen buffer and blitted back up with
 // smoothing off, so the whole world reads as coarse pixels. A grey
 // wash and a few glitch slices sit on top, both weakening as the
@@ -5824,7 +6255,7 @@ function drawPurificationGlitch(tier) {
 function drawPurifiedBackground() {
   const tier = purificationTier(renderPurification());
   drawBackground();
-  drawFleet();
+  drawDriftClusters();
   drawDebris();
   if (!state.started || tier >= 4) return;
   const scale = PURIFY_BG_SCALES[tier];
@@ -5881,45 +6312,55 @@ function drawDebris() {
   ctx.restore();
 }
 
-// Distant fleet silhouettes: large dark capital-ship shapes at
-// mid-far depth, pre-rendered once and drifting very slowly.
-function getFleetLayer() {
-  if (state.fleetCache) return state.fleetCache;
+// Distant asteroid clusters at mid-far depth, pre-rendered once
+// and drifting very slowly. (Round 15: these replace the old
+// capital-ship "fleet" silhouettes, which read as background
+// ships and broke the scene's spell — rocks and rubble only.)
+function getDriftClusterLayer() {
+  if (state.driftCache) return state.driftCache;
   const off = document.createElement('canvas');
   off.width = 220;
-  off.height = 70;
+  off.height = 110;
   const octx = off.getContext('2d');
-  octx.beginPath();
-  octx.moveTo(8, 35);
-  octx.lineTo(58, 17);
-  octx.lineTo(168, 12);
-  octx.lineTo(212, 35);
-  octx.lineTo(168, 58);
-  octx.lineTo(58, 53);
-  octx.closePath();
-  octx.fillStyle = 'rgba(8,12,24,1)';
-  octx.fill();
-  octx.strokeStyle = 'rgba(150,180,230,0.35)';
-  octx.lineWidth = 1.5;
-  octx.stroke();
-  octx.fillStyle = 'rgba(8,12,24,1)';
-  octx.fillRect(96, 4, 26, 12);
-  octx.fillStyle = 'rgba(140,220,255,0.85)';
-  for (let i = 0; i < 6; i += 1) octx.fillRect(66 + i * 16, 32, 3, 2);
-  octx.fillStyle = 'rgba(255,120,140,0.9)';
-  octx.fillRect(108, 6, 3, 3);
-  state.fleetCache = off;
+  const rng = mulberry32(seedFromString('drift-cluster'));
+  const rock = (gx, gy, size) => {
+    const pts = Array.from({ length: 9 }, () => 0.58 + rng() * 0.5);
+    octx.beginPath();
+    pts.forEach((p, k) => {
+      const a = (k / pts.length) * Math.PI * 2;
+      const px = gx + Math.cos(a) * size * p;
+      const py = gy + Math.sin(a) * size * p * 0.82;
+      if (k === 0) octx.moveTo(px, py); else octx.lineTo(px, py);
+    });
+    octx.closePath();
+    octx.fillStyle = 'rgba(10,14,26,1)';
+    octx.fill();
+    octx.strokeStyle = 'rgba(150,180,230,0.35)';
+    octx.lineWidth = 1.5;
+    octx.stroke();
+    // a lit crater dimple so the rock reads as a rock, not a blob
+    octx.fillStyle = 'rgba(150,180,230,0.13)';
+    octx.beginPath(); octx.arc(gx - size * 0.25, gy - size * 0.2, size * 0.22, 0, Math.PI * 2); octx.fill();
+  };
+  rock(70, 52, 34);
+  rock(128, 40, 24);
+  rock(160, 66, 17);
+  rock(38, 74, 14);
+  rock(112, 78, 11);
+  // pebbles trailing off the cluster
+  for (let i = 0; i < 7; i += 1) rock(16 + rng() * 190, 12 + rng() * 88, 2.5 + rng() * 3.5);
+  state.driftCache = off;
   return off;
 }
 
-function drawFleet() {
-  const img = getFleetLayer();
+function drawDriftClusters() {
+  const img = getDriftClusterLayer();
   ctx.save();
   ctx.globalAlpha = 0.5;
-  for (const ship of state.fleet) {
-    ship.y += ship.speed;
-    if (ship.y - 40 > canvas.height) { ship.y = -90; ship.x = 40 + Math.random() * (canvas.width - 260); }
-    ctx.drawImage(img, ship.x, ship.y, 220 * ship.s, 70 * ship.s);
+  for (const rock of state.driftRocks) {
+    rock.y += rock.speed;
+    if (rock.y - 60 > canvas.height) { rock.y = -120; rock.x = 40 + Math.random() * (canvas.width - 260); }
+    ctx.drawImage(img, rock.x, rock.y, 220 * rock.s, 110 * rock.s);
   }
   ctx.restore();
   ctx.globalAlpha = 1;
@@ -6189,6 +6630,19 @@ function drawPlayerBullets() {
 
 function drawEnemyBullets() {
   for (const bullet of state.enemyBullets) {
+    if (bullet.orb) {
+      // Round 15: homing orbs read differently on purpose — a
+      // larger violet orb with a pulsing seeker ring, so a
+      // tracking threat is never mistaken for a straight shot.
+      const pr = 6 + Math.sin(state.time * 0.3 + bullet.x * 0.05) * 1.2;
+      ctx.save(); ctx.shadowColor = '#b26bff'; ctx.shadowBlur = 12;
+      ctx.fillStyle = '#8a3ffc'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ecd9ff'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr * 0.45, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(178,107,255,0.7)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr + 3.4, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     const pr = 3.6 + Math.sin(state.time * 0.35 + bullet.x * 0.08) * 1.1;
     ctx.save(); ctx.shadowColor = '#ff4f8a'; ctx.shadowBlur = 10;
     ctx.fillStyle = '#ff4f8a'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr, 0, Math.PI * 2); ctx.fill();
@@ -6888,7 +7342,6 @@ function applySettingsFromUI() {
   state.settings.autoFire = autoFireInput.checked;
   state.settings.screenShake = screenShakeInput.checked;
   state.settings.soundEnabled = soundEnabledInput.checked;
-  state.settings.stageTheme = stageThemeSelect.value;
   state.settings.playerSkin = playerSkinSelect.value;
   state.settings.debugMode = debugModeInput.checked;
   state.settings.invincibleMode = invincibleModeInput.checked;
