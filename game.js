@@ -126,7 +126,13 @@ const ENEMY_FIRE_CROWD_MAX = 1.7; // interval multiplier at a full field
 // Round 16: the multiplier drops from 100 to 50 — at x100 the
 // fights outstayed their welcome; x50 keeps them epic (guardian
 // stage 1: 47 -> 2350) without the slog.
-const BOSS_HP_MUL = 50;
+// Round 19: totals scale again, to 2/3 of the round-16 values —
+// the multiplier becomes 100/3 and both creation sites round the
+// product, so every total stays an integer (guardian stage 1:
+// 47 -> 1567; mother stage 4: 17 -> 567; NOISE本体 stage 12:
+// 251 -> 8367). Part splits are percentages applied after this,
+// so they stay exact.
+const BOSS_HP_MUL = 100 / 3;
 // Round 15: the stage background is no longer a player setting —
 // it rotates automatically with the stage number across five
 // themes (the old three plus the crystal field and the abyss).
@@ -344,8 +350,13 @@ const UPGRADE_MIRA_LINES = [
 const MIRA_CHARGE_MAX = 45 * 60;
 const MIRA_SAVE_INVINCIBLE = 240;
 const MIRA_SAVE_LINE = '今のは私が受けたよ！ ……次は、落とされちゃダメだよ';
-const MIRA_WARN_DIVE = '突撃型が溜めてる！ 動き続けて！';
-const MIRA_WARN_BOSS = '大きな攻撃が来るよ、構えて！';
+// Round 19: the old per-pattern warning lines (the diver callout
+// and the generic boss warning) are retired — in long fights they
+// fired every few seconds and became noise. The ONE attack
+// announcement left is the desperation warning below, spoken once
+// per boss fight when the boss first drops to <=30% total HP and
+// unlocks its signature attack.
+const MIRA_WARN_DESPERATION = '警告！ ボスの様子がおかしい…！ ここから攻撃が激しくなるよ、気をつけて！';
 const MIRA_CHEERS = [
   'すごい、今の近かった！ その調子！',
   'グレイズ、上手くなってる！ ノイズを剥がしていこう',
@@ -3096,10 +3107,11 @@ function spawnWave() {
     setBanner('WARNING', formDef.name, 150, '#ff4f6d');
     const diff = difficultyTable[state.settings.difficulty];
     const baseHp = Math.max(40, Math.floor((350 + state.stage * 120) * diff.bossHpMul * 0.1));
-    // Round 15/16: boss totals are x50 (guardian stage 1: 47 ->
-    // 2350; the NOISE本体 at stage 12: 251 -> 12550). Part splits
-    // below are percentages of this total, so they scale along.
-    const maxHp = Math.round(baseHp * (formDef.hpMul || 1)) * BOSS_HP_MUL;
+    // Round 15/16/19: boss totals are the base pool x BOSS_HP_MUL
+    // (100/3 since round 19 — guardian stage 1: 47 -> 1567; the
+    // NOISE本体 at stage 12: 251 -> 8367). Part splits below are
+    // percentages of this total, so they scale along.
+    const maxHp = Math.round(Math.round(baseHp * (formDef.hpMul || 1)) * BOSS_HP_MUL);
     state.boss = {
       form,
       name: formDef.name,
@@ -3127,9 +3139,9 @@ function spawnWave() {
       // part can never be stillborn at low totals); the center core
       // holds the remainder (~28%) and is shielded until every part
       // is destroyed.
-      // Round 15/16: the x50 boss multiplier applies to the mother
-      // too (stage 4: 17 -> 850; parts 18% each, centre ~28%).
-      const total = Math.round(baseHp * 0.2) * BOSS_HP_MUL;
+      // Round 15/16/19: the boss multiplier applies to the mother
+      // too (stage 4: 17 -> 567; parts 18% each, centre ~28%).
+      const total = Math.round(Math.round(baseHp * 0.2) * BOSS_HP_MUL);
       const partHp = Math.max(1, Math.round(total * 0.18));
       const centerHp = Math.max(1, total - partHp * 4);
       state.boss.hp = centerHp;
@@ -3867,27 +3879,214 @@ function miraSupportToast(text) {
   return true;
 }
 
-// Is the boss's next pattern one of the heavy ones worth a warning?
-function bossAboutToFireMajor(boss) {
-  if (boss.form === 'mother') return true;
-  if (boss.form === 'guardian') return boss.attackPhase === 2; // radial
-  if (boss.form === 'avatar') return boss.attackPhase !== 1; // radials
-  if (boss.form === 'noiseCore') return boss.phase >= 3 || boss.attackPhase % 3 !== 1; // radials
-  if (boss.form === 'cruiser') {
-    const phase = boss.attackPhase % 6;
-    return phase === 2 || phase === 4 || phase === 5; // volleys / launch
+// ---------- Round 19: boss desperation attacks ----------
+// The round-9 telegraph warnings are gone (see MIRA_WARN_DESPERATION
+// above): Mira no longer calls out ordinary boss patterns or diver
+// dives. Instead, the first time a boss's TOTAL HP (body pool +
+// live parts — the same number the big HP bar shows) drops to
+// <=30%, the boss unlocks a signature desperation attack unique to
+// its form. Mira announces that unlock exactly once per fight —
+// the only attack announcement in the game — and the attack then
+// recurs on a slow cadence, every use preceded by a ~0.75s charge
+// telegraph (the red warning ring in drawDesperationTelegraph).
+const DESPERATION_HP_FRAC = 0.3;
+const DESPERATION_FIRST_DELAY = 150; // unlock -> first charge (~2.5s)
+const DESPERATION_CHARGE_FRAMES = 45;
+const DESPERATION_INTERVAL = 480; // ~8s between attacks, + up to 2s jitter
+
+// Ticked once per frame from every boss update path (mother and
+// NOISE本体 have their own updaters; the other forms share the
+// generic branch in updateEntities).
+function tickBossDesperation(boss) {
+  if (!boss || boss.entering > 0) return;
+  if (!boss.desperation) {
+    const frac = bossTotalHp(boss) / Math.max(1, bossTotalMaxHp(boss));
+    // NOISE本体's spiral belongs to its compression phase — before
+    // phase 3 the core is dangerous enough without it.
+    const phaseOk = boss.form !== 'noiseCore' || (boss.phase || 1) >= 3;
+    if (frac > DESPERATION_HP_FRAC || !phaseOk) return;
+    boss.desperation = true;
+    boss.despAnnouncePending = true;
+    boss.despTimer = DESPERATION_FIRST_DELAY;
+    boss.despCharge = 0;
+    addPopup(boss.x, boss.y - 66, 'DESPERATION!!', '#ff5b74');
+    state.shake = Math.max(state.shake, 8);
+    playSfx('bossExplosion');
   }
-  return false;
+  // The announcement retries through the shared toast gate until
+  // it lands (the gate may be busy the exact frame the boss breaks),
+  // then never fires again this fight.
+  if (boss.despAnnouncePending && miraSupportToast(MIRA_WARN_DESPERATION)) {
+    boss.despAnnouncePending = false;
+  }
+  // Staggered follow-ups (the guardian's answering claw, the
+  // mother's second pulse ring) tick on this same clock.
+  if (boss.despPending > 0) {
+    boss.despPending -= 1;
+    if (boss.despPending === 0) fireDesperationFollowup(boss);
+  }
+  // NOISE本体's desperation is a stream, not a volley: while it
+  // runs, each tick feeds the spiral another pair of shots.
+  if (boss.despStream > 0) {
+    boss.despStream -= 1;
+    fireDesperationSpiralStep(boss);
+  }
+  if (boss.despCharge > 0) {
+    boss.despCharge -= 1;
+    if (boss.despCharge === 0) {
+      spawnDesperationAttack(boss);
+      boss.despTimer = DESPERATION_INTERVAL + Math.floor(Math.random() * 120);
+    }
+    return;
+  }
+  boss.despTimer -= 1;
+  if (boss.despTimer <= 0) boss.despCharge = DESPERATION_CHARGE_FRAMES;
 }
 
-// Called each frame before the boss's fire cooldown ticks: warn once
-// shortly before a major pattern. The shared toast gate keeps it to
-// roughly one callout per few seconds even in long boss fights.
-function tickBossWarning(boss) {
-  const lead = Math.min(24, Math.max(6, bossPatternInterval(boss) - 2));
-  if (boss.fireCooldown === lead && bossAboutToFireMajor(boss)) {
-    miraSupportToast(MIRA_WARN_BOSS);
+// A 5-way fan from one claw, centred on the player's bearing.
+function fireClawFan(x, y, speedMul) {
+  const base = Math.atan2(state.player.y - y, state.player.x - x);
+  for (let i = -2; i <= 2; i += 1) {
+    const a = base + i * 0.18;
+    state.enemyBullets.push({ x, y, vx: Math.cos(a) * 3.1 * speedMul, vy: Math.sin(a) * 3.1 * speedMul });
   }
+}
+
+// One expanding ring out of the mother core's exposed centre.
+function fireMotherPulseRing(boss, offset) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  boss.burstCounter = (boss.burstCounter || 0) + (offset || 0);
+  for (let i = 0; i < 16; i += 1) {
+    const a = boss.burstCounter + (Math.PI * 2 * i) / 16;
+    state.enemyBullets.push({ x: boss.x, y: boss.y + 10, vx: Math.cos(a) * 2.5 * speedMul, vy: (Math.sin(a) * 2.5 + 0.6) * speedMul });
+  }
+}
+
+// One beat of NOISE本体's desperation spiral: a pair of shots at
+// opposite ends of a rotating axis, fed every tick while the
+// stream runs so the pair sweeps into a true spiral.
+function fireDesperationSpiralStep(boss) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  boss.spiralAngle = (boss.spiralAngle || 0) + 0.42;
+  for (const off of [0, Math.PI]) {
+    const a = boss.spiralAngle + off;
+    state.enemyBullets.push({ x: boss.x, y: boss.y + 20, vx: Math.cos(a) * 2.6 * speedMul, vy: (Math.sin(a) * 2.6 + 0.6) * speedMul });
+  }
+}
+
+function fireDesperationFollowup(boss) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  if (boss.form === 'guardian') {
+    // The answering claw, ~12 frames after the first: the side
+    // recorded at launch, or the surviving hand if that arm has
+    // died in the meantime.
+    const hands = bossHandPositions();
+    let idx = boss.despFollowSide === 1 ? 1 : 0;
+    let part = (boss.parts || [])[idx];
+    if (part && !part.alive) { idx = 1 - idx; part = (boss.parts || [])[idx]; }
+    if (hands[idx] && (!part || part.alive)) fireClawFan(hands[idx].x, hands[idx].y, speedMul);
+  } else if (boss.form === 'mother' && boss.centerOpen) {
+    fireMotherPulseRing(boss, 0.55);
+  }
+}
+
+function spawnDesperationAttack(boss) {
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  if (boss.form === 'guardian') {
+    // Sweeping double-claw barrage: both living hands loose 5-way
+    // fans in alternation — one now, the other ~12 frames later
+    // (boss.despPending, ticked in tickBossDesperation).
+    const hands = bossHandPositions();
+    const aliveIdx = [0, 1].filter((i) => {
+      const part = (boss.parts || [])[i];
+      return hands[i] && (!part || part.alive);
+    });
+    if (aliveIdx.length > 0) {
+      const first = aliveIdx[0];
+      fireClawFan(hands[first].x, hands[first].y, speedMul);
+      boss.despFollowSide = aliveIdx.length > 1 ? aliveIdx[1] : first;
+      boss.despPending = 12;
+    }
+  } else if (boss.form === 'cruiser') {
+    // Broadside storm: every living pod fires an aimed 5-way fan
+    // while the hull lays a wide 7-way fan underneath — two layers
+    // crossing at once.
+    const pods = bossPodPositions(boss);
+    [0, 1].forEach((i) => {
+      const part = (boss.parts || [])[i];
+      if (part && !part.alive) return;
+      const p = pods[i];
+      const base = Math.atan2(state.player.y - p.y, state.player.x - p.x);
+      for (let k = -2; k <= 2; k += 1) {
+        const a = base + k * 0.17;
+        state.enemyBullets.push({ x: p.x, y: p.y, vx: Math.cos(a) * 3.0 * speedMul, vy: Math.sin(a) * 3.0 * speedMul });
+      }
+    });
+    for (let i = -3; i <= 3; i += 1) {
+      state.enemyBullets.push({ x: boss.x, y: boss.y + 24, vx: i * 0.55 * speedMul, vy: (2.7 + Math.abs(i) * 0.12) * speedMul });
+    }
+  } else if (boss.form === 'mother') {
+    if (boss.centerOpen) {
+      // Core pulse: two expanding rings out of the exposed centre,
+      // the second ~14 frames behind the first.
+      fireMotherPulseRing(boss, 0);
+      boss.despPending = 14;
+    } else {
+      // Parts still up: every living part fires at once — cannons
+      // aim 3-ways at the player, sub-cores fan 5-ways downward.
+      for (const part of boss.parts || []) {
+        if (!part.alive) continue;
+        const p = motherPartPos(boss, part);
+        if (part.kind === 'cannon') {
+          const base = Math.atan2(state.player.y - p.y, state.player.x - p.x);
+          for (let k = -1; k <= 1; k += 1) {
+            const a = base + k * 0.15;
+            state.enemyBullets.push({ x: p.x, y: p.y, vx: Math.cos(a) * 3.0 * speedMul, vy: Math.sin(a) * 3.0 * speedMul });
+          }
+        } else {
+          for (let k = -2; k <= 2; k += 1) {
+            state.enemyBullets.push({ x: p.x, y: p.y, vx: k * 0.5 * speedMul, vy: (2.6 + Math.abs(k) * 0.14) * speedMul });
+          }
+        }
+      }
+    }
+  } else if (boss.form === 'avatar') {
+    // Glitch burst: the avatar smears sideways in a jitter hop and
+    // sheds a fan of fast cyan needles from the landing point.
+    spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#37e0ff', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    boss.x = clamp(boss.x + dir * (50 + Math.random() * 40), 100, canvas.width - 100);
+    spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#37e0ff', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
+    for (let i = -4; i <= 4; i += 1) {
+      enemyShot(boss.x, boss.y + 30, Math.PI / 2 + i * 0.14, 2.6, 'needle');
+    }
+  } else if (boss.form === 'noiseCore') {
+    // Desperation spiral: a rotating twin stream fed over the
+    // next ~32 ticks by tickBossDesperation.
+    boss.despStream = 32;
+  }
+  playSfx('enemyShot');
+}
+
+// The charge telegraph drawn over the boss while boss.despCharge
+// counts down: a red warning ring + '!'. In perf mode the ring
+// holds a steady alpha (round 19, item 1) instead of breathing.
+function drawDesperationTelegraph(boss) {
+  const box = bossBodyBox(boss);
+  const r = Math.max(box.w, box.h) / 2 + 16;
+  const alpha = perfLight() ? 0.55 : 0.35 + 0.3 * Math.sin(state.time * 0.5);
+  ctx.save();
+  ctx.strokeStyle = `rgba(255, 70, 90, ${alpha})`;
+  ctx.lineWidth = 2.5;
+  ctx.shadowColor = '#ff3860';
+  ctx.shadowBlur = 12;
+  ctx.beginPath(); ctx.arc(boss.x, boss.y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = `rgba(255, 120, 140, ${alpha})`;
+  ctx.font = 'bold 16px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('!', boss.x, boss.y - r - 8);
+  ctx.restore();
+  ctx.textAlign = 'left';
 }
 
 // ---------- Round 10: stage gimmicks ----------
@@ -4165,10 +4364,12 @@ function drawShieldPlate(enemy) {
 }
 
 // Round 14: laid mines — spiked orbs with a blinking heart light.
+// Round 19: in perf mode the heart light stops blinking and just
+// stays lit red — same warning, no flashing.
 function drawMines() {
   for (const mine of state.mines) {
     spriteCenterDraw(sprites.mine, mine.x, mine.y, 3);
-    const blinkOn = Math.floor(state.time / 14 + mine.phase) % 2 === 0;
+    const blinkOn = perfLight() || Math.floor(state.time / 14 + mine.phase) % 2 === 0;
     ctx.save();
     ctx.shadowColor = blinkOn ? '#ff2e4d' : '#6ee7ff';
     ctx.shadowBlur = 8;
@@ -4665,7 +4866,7 @@ function updateMotherBoss(boss) {
     }
     playSfx('enemyShot');
   }
-  tickBossWarning(boss);
+  tickBossDesperation(boss);
   boss.fireCooldown -= 1;
   if (boss.fireCooldown <= 0) {
     spawnBossPattern();
@@ -5002,7 +5203,7 @@ function updateNoiseCoreBoss(boss) {
       spawnParticles(boss.x + (Math.random() - 0.5) * 170, boss.y + (Math.random() - 0.5) * 70, { count: 2, colors: ['#ff3860', '#cf68ff'], speed: 1.2, size: 2, gravity: 0 });
     }
   }
-  tickBossWarning(boss);
+  tickBossDesperation(boss);
   boss.fireCooldown -= 1;
   if (boss.fireCooldown <= 0) {
     spawnBossPattern();
@@ -5074,9 +5275,9 @@ function updateDiver(enemy) {
   if (enemy.modeTimer <= 0 && enemy.y > 90) {
     enemy.mode = 'telegraph';
     enemy.modeTimer = 30;
-    // Round 9: Mira calls out the dive telegraph (throttled by the
-    // shared toast gate — with several divers this stays occasional).
-    miraSupportToast(MIRA_WARN_DIVE);
+    // Round 19: Mira no longer calls out the dive telegraph — the
+    // round-9 warning toasts were retired (too frequent). The
+    // blinking '!' over the drone is the whole warning now.
   }
 }
 
@@ -5780,7 +5981,7 @@ function updateEntities() {
       }
       if (boss.form === 'guardian') boss.armPose = bossArmPose(boss);
 
-      tickBossWarning(boss);
+      tickBossDesperation(boss);
       boss.fireCooldown -= 1;
       if (boss.fireCooldown <= 0) {
         spawnBossPattern();
@@ -7083,13 +7284,18 @@ function drawPlayerBullets() {
 }
 
 function drawEnemyBullets() {
+  // Round 19: in perf mode every pulse below is multiplied out —
+  // bullets keep a STEADY glow at their mean radius instead of
+  // breathing, so a dense field stops flickering. The shapes,
+  // colours and sizes are unchanged; only the temporal wobble goes.
+  const pulseMul = perfLight() ? 0 : 1;
   for (const bullet of state.enemyBullets) {
     const kind = enemyBulletKind(bullet);
     if (kind === 'homing') {
       // Round 15: homing orbs read differently on purpose — a
       // larger violet orb with a pulsing seeker ring, so a
       // tracking threat is never mistaken for a straight shot.
-      const pr = 6 + Math.sin(state.time * 0.3 + bullet.x * 0.05) * 1.2;
+      const pr = 6 + Math.sin(state.time * 0.3 + bullet.x * 0.05) * 1.2 * pulseMul;
       ctx.save(); ctx.shadowColor = '#b26bff'; ctx.shadowBlur = 12;
       ctx.fillStyle = '#8a3ffc'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ecd9ff'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr * 0.45, 0, Math.PI * 2); ctx.fill();
@@ -7103,7 +7309,7 @@ function drawEnemyBullets() {
       // It is the slowest kind in the air (x0.75 at birth), so
       // the size reads as mass, not as an unfair hitbox (its
       // collision box is 13px against the 14px player core).
-      const pr = 7 + Math.sin(state.time * 0.3 + bullet.x * 0.06) * 0.7;
+      const pr = 7 + Math.sin(state.time * 0.3 + bullet.x * 0.06) * 0.7 * pulseMul;
       ctx.save(); ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 13;
       ctx.fillStyle = '#ff8b2e'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffe9c9'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr * 0.45, 0, Math.PI * 2); ctx.fill();
@@ -7131,7 +7337,7 @@ function drawEnemyBullets() {
       ctx.restore();
       continue;
     }
-    const pr = 3.6 + Math.sin(state.time * 0.35 + bullet.x * 0.08) * 1.1;
+    const pr = 3.6 + Math.sin(state.time * 0.35 + bullet.x * 0.08) * 1.1 * pulseMul;
     ctx.save(); ctx.shadowColor = '#ff4f8a'; ctx.shadowBlur = 10;
     ctx.fillStyle = '#ff4f8a'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#ffd7e6'; ctx.beginPath(); ctx.arc(bullet.x, bullet.y, pr * 0.42, 0, Math.PI * 2); ctx.fill();
@@ -7188,10 +7394,13 @@ function drawEntities() {
       spr2Draw(entry, enemy.x + shakeX, enemy.y, SPR2_SCALE, { rot });
       // Kamikaze fuse telegraph: the hull strobes and the blast
       // radius shows as a thin red ring while the fuse burns.
+      // Round 19: in perf mode the strobe and the ring's breathing
+      // freeze — the hull stays lit and the ring holds a steady
+      // alpha, so the warning still reads, without the flashing.
       if (enemy.type === 'kamikaze' && enemy.mode === 'fuse') {
-        if (Math.floor(state.time / 3) % 2 === 0) spr2Flash(entry, enemy.x + shakeX, enemy.y);
+        if (perfLight() || Math.floor(state.time / 3) % 2 === 0) spr2Flash(entry, enemy.x + shakeX, enemy.y);
         ctx.save();
-        ctx.strokeStyle = `rgba(255, 80, 80, ${0.35 + 0.25 * Math.sin(state.time * 0.6)})`;
+        ctx.strokeStyle = `rgba(255, 80, 80, ${perfLight() ? 0.5 : 0.35 + 0.25 * Math.sin(state.time * 0.6)})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(enemy.x + shakeX, enemy.y, 74, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
@@ -7202,8 +7411,9 @@ function drawEntities() {
       spriteCenterDraw(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
       if (enemy.flash > 0) drawFlashSprite(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
     }
-    if (enemy.type === 'diver' && enemy.mode === 'telegraph' && Math.floor(state.time / 4) % 2 === 0) {
-      // Dive telegraph: a blinking warning mark above the drone.
+    if (enemy.type === 'diver' && enemy.mode === 'telegraph' && (perfLight() || Math.floor(state.time / 4) % 2 === 0)) {
+      // Dive telegraph: a blinking warning mark above the drone
+      // (round 19: in perf mode the mark is simply always on).
       ctx.save();
       ctx.fillStyle = '#ff8460';
       ctx.font = 'bold 17px "Courier New", monospace';
@@ -7254,6 +7464,9 @@ function drawEntities() {
       ctx.fillText('BOSS CORE', boss.x, boss.y - 78);
       ctx.textAlign = 'left';
     }
+    // Round 19: while a desperation attack charges, the warning
+    // ring sits over whichever form is on the field.
+    if (boss.despCharge > 0) drawDesperationTelegraph(boss);
   }
 
   // Round 10: solid wreckage sits in the play plane, over the enemy

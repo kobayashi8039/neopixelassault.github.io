@@ -624,7 +624,13 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   bottom: 10px;
   z-index: 8;
   display: flex;
-  align-items: stretch;
+  /* Round 19: children hug the BOTTOM of the box. The box is
+     anchored to the bottom of the game area and grows upward as
+     dialogue wraps, so top-aligned children used to ride up with
+     the text — the portrait visibly drifted while the typewriter
+     ran. Bottom-aligned, the portrait's position depends only on
+     the (fixed) bottom edge and never on the text. */
+  align-items: flex-end;
   gap: 12px;
   padding: 12px;
   border-radius: var(--radius);
@@ -663,7 +669,11 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   text-shadow: 2px 0 rgba(56, 225, 255, 0.75), -2px 0 rgba(255, 0, 80, 0.75);
   animation: csGlitch 0.4s steps(2) infinite;
 }
-.cs-text { margin: 0; font-size: 0.98rem; line-height: 1.65; color: var(--text); }
+/* Round 19: reserve three lines of text height at all times, so
+   the dialogue box keeps one stable height for the great majority
+   of lines — typing progress and line count change nothing about
+   the layout around the (bottom-anchored) portrait. */
+.cs-text { margin: 0; font-size: 0.98rem; line-height: 1.65; color: var(--text); min-height: calc(1.65em * 3); }
 .cs-next {
   position: absolute;
   right: 2px;
