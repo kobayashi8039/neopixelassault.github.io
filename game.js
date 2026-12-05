@@ -25,6 +25,14 @@ const controlModeSelect = document.getElementById('controlMode');
 const autoFireInput = document.getElementById('autoFire');
 const screenShakeInput = document.getElementById('screenShake');
 const soundEnabledInput = document.getElementById('soundEnabled');
+// Round 18: volume sliders + performance mode + code apply button.
+const bgmVolumeInput = document.getElementById('bgmVolume');
+const seVolumeInput = document.getElementById('seVolume');
+const bgmVolumeVal = document.getElementById('bgmVolumeVal');
+const seVolumeVal = document.getElementById('seVolumeVal');
+const perfModeInput = document.getElementById('perfMode');
+const debugCodeApply = document.getElementById('debugCodeApply');
+const debugCodeFeedback = document.getElementById('debugCodeFeedback');
 const playerSkinSelect = document.getElementById('playerSkin');
 const debugModeInput = document.getElementById('debugMode');
 const invincibleModeInput = document.getElementById('invincibleMode');
@@ -1278,7 +1286,7 @@ const state = {
   combo: 1,
   comboTimer: 0,
   shake: 0,
-  settings: { difficulty: 'normal', controlMode: 'auto', autoFire: false, screenShake: true, soundEnabled: true, playerSkin: 'falcon', shipPaint: 'standard', debugMode: false, invincibleMode: false },
+  settings: { difficulty: 'normal', controlMode: 'auto', autoFire: false, screenShake: true, soundEnabled: true, playerSkin: 'falcon', shipPaint: 'standard', debugMode: false, invincibleMode: false, bgmVolume: 100, seVolume: 100, perfMode: false },
   touch: { enabled: false, active: false, dx: 0, dy: 0, shoot: false },
   player: { x: canvas.width / 2, y: canvas.height - 90, speed: 6, width: sprites.playerFalcon[0].length * PLAYER_SCALE, height: sprites.playerFalcon.length * PLAYER_SCALE, cooldown: 0, invincible: 0, weapon: 'PEASHOOTER', weaponLevel: 1, weaponTimer: 0 },
   bullets: [], enemyBullets: [], enemies: [], powerups: [], effects: [], boss: null,
@@ -1385,7 +1393,7 @@ const state = {
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
 
-const audioState = { ctx: null, unlocked: false, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false };
+const audioState = { ctx: null, unlocked: false, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null };
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
 function detectTouchDevice() {
@@ -1410,11 +1418,60 @@ function getAudioContext() {
   return audioState.ctx;
 }
 
+// ---------- Round 18: volume settings ----------
+// BGM and SE get independent 0–100% sliders. 100% is exactly the
+// loudness the game shipped with (BGM element at 0.35, SFX gains
+// as authored), so existing players hear no change until they
+// touch a slider. The mute toggle still wins over both: with
+// soundEnabled off, BGM stops and playSfx never runs at all.
+// SFX route through one persistent master GainNode so a slider
+// move re-levels every future sound the moment it is dragged;
+// the BGM element's own volume is re-set on the same call.
+const BGM_BASE_VOLUME = 0.35;
+
+function volumeFactor(pct) {
+  const n = Number(pct);
+  return clamp(Number.isFinite(n) ? n : 100, 0, 100) / 100;
+}
+
+function getSeGain() {
+  const audioCtx = getAudioContext();
+  if (!audioState.seGain) {
+    audioState.seGain = audioCtx.createGain();
+    audioState.seGain.connect(audioCtx.destination);
+  }
+  audioState.seGain.gain.value = volumeFactor(state.settings.seVolume);
+  return audioState.seGain;
+}
+
+function applyVolumeSettings() {
+  if (audioState.bgmAudio) audioState.bgmAudio.volume = BGM_BASE_VOLUME * volumeFactor(state.settings.bgmVolume);
+  if (audioState.seGain && audioState.ctx) audioState.seGain.gain.value = volumeFactor(state.settings.seVolume);
+}
+
+// The audio + performance settings persist in the profile (the
+// game's established store for non-run data), merged over old
+// profiles by loadProfile like every other late addition.
+function persistAudioSettings() {
+  profile.audio = { bgm: state.settings.bgmVolume, se: state.settings.seVolume };
+  profile.perfMode = !!state.settings.perfMode;
+  saveProfile();
+}
+
+// ---------- Round 18: performance mode （軽量化） ----------
+// One live flag the frame loop reads every frame, so flipping the
+// settings toggle takes effect immediately. It only ever trims
+// decoration — particles, shake, background layers — never enemy
+// or bullet counts, speeds, or hitboxes.
+function perfLight() {
+  return !!state.settings.perfMode;
+}
+
 function getBgmAudio() {
   if (!audioState.bgmAudio) {
     const bgm = new Audio(BGM_FILE);
     bgm.loop = true;
-    bgm.volume = 0.35;
+    bgm.volume = BGM_BASE_VOLUME * volumeFactor(state.settings.bgmVolume);
     bgm.preload = 'auto';
     bgm.playsInline = true;
     bgm.addEventListener('error', () => {
@@ -1448,7 +1505,7 @@ function startSynthBgmFallback() {
     osc.type = 'triangle';
     osc.frequency.value = seq[audioState.bgmStep % seq.length];
     audioState.bgmStep += 1;
-    gain.gain.setValueAtTime(0.028, t);
+    gain.gain.setValueAtTime(0.028 * volumeFactor(state.settings.bgmVolume), t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
     osc.connect(gain);
     gain.connect(audioCtx.destination);
@@ -1503,7 +1560,9 @@ function playSfx(type) {
   const audioCtx = getAudioContext();
   const t = audioCtx.currentTime;
   const gain = audioCtx.createGain();
-  gain.connect(audioCtx.destination);
+  // Round 18: route through the SE master gain so the slider
+  // levels every effect (the per-sound gains below stay as authored).
+  gain.connect(getSeGain());
 
   if (type === 'explosion' || type === 'bossExplosion') {
     const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.2, audioCtx.sampleRate);
@@ -1582,7 +1641,9 @@ function defaultProfile() {
   // Round 17: `codePaints` holds paints redeemed by code (the
   // hidden アメジスト skin) — merged over old profiles by
   // loadProfile, so a pre-round-17 profile simply has none.
-  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {} };
+  // Round 18: `audio` (BGM/SE volume %) and `perfMode` (the
+  // performance toggle) persist here too, same merge treatment.
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false };
 }
 
 function loadProfile() {
@@ -1598,6 +1659,11 @@ function loadProfile() {
     if (typeof data.ship === 'string') base.ship = data.ship;
     if (data.daily && typeof data.daily === 'object') base.daily = data.daily;
     if (data.codePaints && typeof data.codePaints === 'object') base.codePaints = data.codePaints;
+    if (data.audio && typeof data.audio === 'object') {
+      if (Number.isFinite(data.audio.bgm)) base.audio.bgm = clamp(Math.round(data.audio.bgm), 0, 100);
+      if (Number.isFinite(data.audio.se)) base.audio.se = clamp(Math.round(data.audio.se), 0, 100);
+    }
+    if (typeof data.perfMode === 'boolean') base.perfMode = data.perfMode;
     return base;
   } catch {
     return base;
@@ -2029,11 +2095,41 @@ function feedDebugCodeDigit(digit) {
 // the skin, and vice versa.
 const SKIN_CODE = 'AMETHYST';
 
+// Round 18: the handler reports its outcome so the settings UI
+// can tell the player what happened (before, a correct code just
+// unlocked silently and a wrong one did nothing at all, leaving
+// no hint whether anything had registered). Returns one of:
+// 'debug' | 'skin' | 'already' | 'invalid' | 'empty'.
 function tryCodeInput(value) {
   const v = String(value || '').trim();
-  if (v === DEBUG_CODE) { unlockDebug(); return; }
-  if (v.toUpperCase() === SKIN_CODE) { unlockAmethystPaint(); return; }
-  // Wrong codes do nothing — no error, no hint, no lockout.
+  if (!v) return 'empty';
+  if (v === DEBUG_CODE) {
+    if (debugTools.unlocked) return 'already';
+    unlockDebug();
+    return 'debug';
+  }
+  if (v.toUpperCase() === SKIN_CODE) {
+    if (paintUnlocked(paintDefFor('amethyst'))) return 'already';
+    unlockAmethystPaint();
+    return 'skin';
+  }
+  return 'invalid';
+}
+
+const CODE_FEEDBACK = {
+  debug: 'デバッグモードを解放しました',
+  skin: '隠しスキン『アメジスト』を解放しました',
+  already: 'そのコードは解放済みです',
+  invalid: 'コードが違います',
+  empty: 'コードを入力してください',
+};
+
+// Round 18: the explicit entry point behind the コードを適用
+// button and the Enter key — type, press, read the result line.
+function applyCodeFromField() {
+  if (!debugCodeInput) return;
+  const result = tryCodeInput(debugCodeInput.value);
+  if (debugCodeFeedback) debugCodeFeedback.textContent = CODE_FEEDBACK[result] || '';
 }
 
 function unlockDebug() {
@@ -2082,6 +2178,7 @@ function updateDebugUI() {
     const allDone = debugTools.unlocked && skinDone;
     debugCodeInput.disabled = allDone;
     if (allDone) debugCodeInput.value = '';
+    if (debugCodeApply) debugCodeApply.disabled = allDone;
   }
 }
 
@@ -3143,7 +3240,12 @@ function addEffect(x, y, color = '#ffffff') {
 }
 const MAX_PARTICLES = 260;
 function spawnParticles(x, y, opts = {}) {
-  const count = Math.min(opts.count || 10, MAX_PARTICLES - state.particles.length);
+  // Round 18: performance mode halves every decorative burst at
+  // this one choke point (explosions, hit sparks, muzzle flash,
+  // boss flourishes all flow through here).
+  let want = opts.count || 10;
+  if (perfLight()) want = Math.max(1, Math.round(want * 0.5));
+  const count = Math.min(want, MAX_PARTICLES - state.particles.length);
   if (count <= 0) return;
   const color = opts.color || '#ffd166';
   const colors = opts.colors || [color, '#ffffff', '#ff9f43'];
@@ -5378,7 +5480,7 @@ function updateEntities() {
   // so the timer naturally pauses while a cutscene is open.
   if (state.overdrive > 0) {
     state.overdrive -= 1;
-    if (state.time % 3 === 0 && state.particles.length < MAX_PARTICLES) {
+    if (state.time % 3 === 0 && state.particles.length < MAX_PARTICLES && !perfLight()) {
       state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 46, y: state.player.y + (Math.random() - 0.5) * 34, vx: (Math.random() - 0.5) * 0.5, vy: 1 + Math.random(), life: 0, maxLife: 14 + Math.random() * 8, size: 1.3 + Math.random() * 1.5, color: ['#ffd700', '#ffe96d', '#fff6c9'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
     }
   }
@@ -5399,7 +5501,8 @@ function updateEntities() {
     if (fx.t > 60) state.bombFx = null;
   }
   // engine exhaust: animated particles under the ship
-  if (state.time % 2 === 0) {
+  // (round 18: pure decoration — performance mode skips it outright)
+  if (state.time % 2 === 0 && !perfLight()) {
     state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 6, y: state.player.y + state.player.height / 2 + 2, vx: (Math.random() - 0.5) * 0.5, vy: 2.2 + Math.random() * 1.4, life: 0, maxLife: 16 + Math.random() * 8, size: 1.6 + Math.random() * 1.8, color: ['#42ff9e', '#52ffd9', '#ffe96d'][state.time % 3], gravity: -0.01, drag: 0.98, shape: 'flame' });
     if (state.particles.length > MAX_PARTICLES) state.particles.splice(0, state.particles.length - MAX_PARTICLES);
   }
@@ -6063,8 +6166,11 @@ function drawStarLayers(alphaMul = 1) {
   const tier = state.started ? purificationTier(renderPurification()) : 4;
   const frac = PURIFY_STAR_FRAC[tier];
   const puriAlpha = PURIFY_STAR_ALPHA[tier];
+  // Round 18: performance mode draws half the stars (positions
+  // still scroll for all of them, so nothing bunches up).
+  const perfFrac = perfLight() ? 0.5 : 1;
   state.starLayers.forEach((layer, li) => {
-    const limit = Math.floor(layer.length * frac);
+    const limit = Math.floor(layer.length * frac * perfFrac);
     for (let i = 0; i < layer.length; i += 1) {
       const star = layer[i];
       star.y += star.speed;
@@ -6562,23 +6668,35 @@ function drawPurificationGlitch(tier) {
   }
 }
 
+let bgPixTick = 0;
 function drawPurifiedBackground() {
   const tier = purificationTier(renderPurification());
   drawBackground();
   drawDriftClusters();
-  drawDebris();
+  // Round 18: performance mode drops the mid debris layer (the
+  // AEGIS planet, drift clusters and purification tiers stay).
+  if (!perfLight()) drawDebris();
   if (!state.started || tier >= 4) return;
   const scale = PURIFY_BG_SCALES[tier];
   const w = Math.max(2, Math.round(canvas.width * scale));
   const h = Math.max(2, Math.round(canvas.height * scale));
   if (!bgPixCanvas) bgPixCanvas = document.createElement('canvas');
-  if (bgPixCanvas.width !== w || bgPixCanvas.height !== h) {
+  const sizeChanged = bgPixCanvas.width !== w || bgPixCanvas.height !== h;
+  if (sizeChanged) {
     bgPixCanvas.width = w;
     bgPixCanvas.height = h;
   }
-  const bctx = bgPixCanvas.getContext('2d');
-  bctx.imageSmoothingEnabled = true;
-  bctx.drawImage(canvas, 0, 0, w, h);
+  bgPixTick += 1;
+  // Round 18: in performance mode the pixelation snapshot only
+  // refreshes every third frame and the previous buffer is
+  // re-blitted in between — at these block sizes the staleness
+  // is invisible, and the two full-canvas copies are the priciest
+  // part of the background. A size change always re-snapshots.
+  if (!perfLight() || sizeChanged || bgPixTick % 3 === 1) {
+    const bctx = bgPixCanvas.getContext('2d');
+    bctx.imageSmoothingEnabled = true;
+    bctx.drawImage(canvas, 0, 0, w, h);
+  }
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
@@ -6710,9 +6828,15 @@ function drawNearDebris() {
 function drawDust() {
   ctx.save();
   ctx.fillStyle = '#cfe9ff';
+  // Round 18: performance mode draws every other mote (all of
+  // them still fall, so the field stays evenly spread).
+  const light = perfLight();
+  let idx = 0;
   for (const d of state.dust) {
     d.y += d.speed;
     if (d.y > canvas.height + 4) { d.y = -4; d.x = Math.random() * canvas.width; }
+    idx += 1;
+    if (light && idx % 2 === 0) continue;
     ctx.globalAlpha = 0.22;
     ctx.fillRect(d.x, d.y, d.size, d.size * 3.2);
   }
@@ -7471,7 +7595,10 @@ function frame() {
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  if (state.settings.screenShake && state.shake > 0) {
+  // Round 18: performance mode suppresses shake outright (it
+  // overrides the shake toggle while on, like mute overrides the
+  // volume sliders).
+  if (state.settings.screenShake && !perfLight() && state.shake > 0) {
     const dx = (Math.random() - 0.5) * state.shake;
     const dy = (Math.random() - 0.5) * state.shake;
     ctx.setTransform(1, 0, 0, 1, dx, dy);
@@ -7776,10 +7903,41 @@ function applySettingsFromUI() {
   state.settings.debugMode = debugModeInput.checked;
   state.settings.invincibleMode = invincibleModeInput.checked;
   state.debug.enabled = state.settings.debugMode;
+  // Round 18: volumes + performance mode ride the same apply
+  // path (and persist through it, so closing the modal or
+  // starting a run can never lose a slider move).
+  if (bgmVolumeInput) state.settings.bgmVolume = Number(bgmVolumeInput.value);
+  if (seVolumeInput) state.settings.seVolume = Number(seVolumeInput.value);
+  if (perfModeInput) state.settings.perfMode = perfModeInput.checked;
+  applyVolumeSettings();
+  persistAudioSettings();
   applyShipStats();
   updateShipCards();
   updateControlModeUI();
   syncBgmPlayback();
+}
+
+// Round 18: the volume sliders also apply live while dragged —
+// the BGM element / SE master gain are re-levelled on every
+// 'input', so a sound playing mid-adjust reflects the new level
+// at once; the value is persisted when the drag ends ('change').
+function bindVolumeSlider(input, valEl, key) {
+  if (!input) return;
+  const sync = () => {
+    state.settings[key] = Number(input.value);
+    if (valEl) valEl.textContent = `${input.value}%`;
+    applyVolumeSettings();
+  };
+  input.addEventListener('input', sync);
+  input.addEventListener('change', () => { sync(); persistAudioSettings(); });
+}
+bindVolumeSlider(bgmVolumeInput, bgmVolumeVal, 'bgmVolume');
+bindVolumeSlider(seVolumeInput, seVolumeVal, 'seVolume');
+if (perfModeInput) {
+  perfModeInput.addEventListener('change', () => {
+    state.settings.perfMode = perfModeInput.checked;
+    persistAudioSettings();
+  });
 }
 
 // In-game compact mode: while a run is active the header collapses to a
@@ -7924,10 +8082,16 @@ if (debugOpenButton) debugOpenButton.addEventListener('click', openDebugMenu);
 if (debugOpenButtonHud) debugOpenButtonHud.addEventListener('click', openDebugMenu);
 if (debugMenuClose) debugMenuClose.addEventListener('click', closeDebugMenu);
 if (debugMenuPanel) debugMenuPanel.addEventListener('click', (e) => { if (e.target === debugMenuPanel) closeDebugMenu(); });
+// Round 18: codes apply explicitly — the コードを適用 button or
+// Enter in the field — with the result written to the feedback
+// line (the old live-on-keystroke redeem gave no hint what to
+// press, or whether anything had happened).
 if (debugCodeInput) {
-  debugCodeInput.addEventListener('input', () => tryCodeInput(debugCodeInput.value));
-  debugCodeInput.addEventListener('change', () => tryCodeInput(debugCodeInput.value));
+  debugCodeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); applyCodeFromField(); }
+  });
 }
+if (debugCodeApply) debugCodeApply.addEventListener('click', applyCodeFromField);
 if (dbgShowHpInput) dbgShowHpInput.addEventListener('change', () => { debugTools.showHp = dbgShowHpInput.checked; updateHud(); });
 if (dbgInvincibleInput) dbgInvincibleInput.addEventListener('change', () => { debugTools.invincible = dbgInvincibleInput.checked; });
 if (dbgInfBombsInput) dbgInfBombsInput.addEventListener('change', () => { debugTools.infBombs = dbgInfBombsInput.checked; });
@@ -8121,6 +8285,17 @@ renderPaintSelector();
 ensureDaily();
 // Round 13: reflect a persisted debug unlock (buttons, code row).
 updateDebugUI();
+// Round 18: restore the persisted volume / performance settings
+// into the live state and the settings form.
+state.settings.bgmVolume = profile.audio.bgm;
+state.settings.seVolume = profile.audio.se;
+state.settings.perfMode = !!profile.perfMode;
+if (bgmVolumeInput) bgmVolumeInput.value = String(state.settings.bgmVolume);
+if (seVolumeInput) seVolumeInput.value = String(state.settings.seVolume);
+if (bgmVolumeVal) bgmVolumeVal.textContent = `${state.settings.bgmVolume}%`;
+if (seVolumeVal) seVolumeVal.textContent = `${state.settings.seVolume}%`;
+if (perfModeInput) perfModeInput.checked = state.settings.perfMode;
+applyVolumeSettings();
 renderShipPreviews();
 renderShipBars();
 updateShipCards();

@@ -419,6 +419,10 @@ select {
 }
 select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; justify-self: start; }
+/* Round 18: volume sliders in the settings grid. */
+input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.volume-row { display: flex; align-items: center; gap: 8px; }
+.volume-val { font-family: var(--font-num); font-size: 0.78rem; color: var(--text); min-width: 3.2em; text-align: right; }
 /* Round 16: one unmistakable primary action. ゲームスタート is
    a full-width hero button; the save-dependent secondaries share
    a flex row that collapses to nothing when both are hidden. */
@@ -1044,12 +1048,24 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 }
 .debug-code-row input:disabled { opacity: 0.45; }
 .debug-code-state { font-size: 0.74rem; color: var(--good); min-height: 1em; }
+/* Round 18: the code row gets an explicit apply button and a
+   result line under the row, so redeeming a code has a visible
+   cause and effect. */
+.code-apply-btn { padding: 5px 12px; font-size: 0.78rem; border-radius: 999px; white-space: nowrap; }
+.code-apply-btn:disabled { opacity: 0.45; }
+.debug-code-feedback { margin: 6px 0 0; text-align: center; font-size: 0.8rem; color: var(--accent); min-height: 1.2em; }
 
 /* ---------- Settings modal + PHANTOM reward (round 16) ---------- */
 /* The settings card reuses the help-card shell; the code row sits
    under the grid with a little more air than it had in the menu. */
 .settings-card { width: min(94vw, 520px); }
 .settings-card .debug-code-row { margin-top: 16px; }
+/* Round 18: with the apply button in the row, the redeemed-state
+   note wraps to its own centred line instead of squeezing the
+   label/input when it appears. */
+.settings-card .debug-code-row { flex-wrap: wrap; }
+.settings-card .debug-code-row label { white-space: nowrap; }
+.settings-card .debug-code-state { flex-basis: 100%; text-align: center; }
 /* The hidden-ship line in the records panel: violet while it is
    still a goal, gold once PHANTOM is earned. */
 .phantom-reward {

@@ -238,6 +238,15 @@
           <label>サウンド
             <input id="soundEnabled" type="checkbox" checked />
           </label>
+          <label>BGM音量
+            <span class="volume-row"><input id="bgmVolume" type="range" min="0" max="100" step="1" value="100" /><span id="bgmVolumeVal" class="volume-val">100%</span></span>
+          </label>
+          <label>効果音音量
+            <span class="volume-row"><input id="seVolume" type="range" min="0" max="100" step="1" value="100" /><span id="seVolumeVal" class="volume-val">100%</span></span>
+          </label>
+          <label>軽量化モード
+            <input id="perfMode" type="checkbox" />
+          </label>
           <label>デバッグ表示
             <input id="debugMode" type="checkbox" />
           </label>
@@ -248,8 +257,10 @@
         <div class="debug-code-row">
           <label for="debugCodeInput">コード入力</label>
           <input id="debugCodeInput" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12" placeholder="コードを入力" />
+          <button id="debugCodeApply" type="button" class="ghost-btn code-apply-btn">コードを適用</button>
           <span id="debugCodeState" class="debug-code-state" aria-live="polite"></span>
         </div>
+        <p id="debugCodeFeedback" class="debug-code-feedback" aria-live="polite"></p>
         <button id="settingsClose" type="button" class="primary-btn help-close">閉じる</button>
       </div>
     </div>
