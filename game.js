@@ -1157,6 +1157,13 @@ function initSpritePipeline() {
   SPR2.mgArmR = spr2Crop(SPR2.machineGod, 72, 0, 20, 60);
   SPR2.mgArmL.dark = spr2DarkOf(SPR2.mgArmL);
   SPR2.mgArmR.dark = spr2DarkOf(SPR2.mgArmR);
+  // Round 20: METEOROS's launcher pods as crops of the fortress
+  // sprite (grid coords — pods at x 0..88 / 232..320, y 54..154),
+  // so a wrecked pod can be drawn dark over the hull.
+  SPR2.meteorosPodL = spr2Crop(SPR2.meteoros, 0, 54, 88, 100);
+  SPR2.meteorosPodR = spr2Crop(SPR2.meteoros, 232, 54, 88, 100);
+  SPR2.meteorosPodL.dark = spr2DarkOf(SPR2.meteorosPodL);
+  SPR2.meteorosPodR.dark = spr2DarkOf(SPR2.meteorosPodR);
   // Player ships x paints.
   for (const [skin, key] of Object.entries(SHIP_SPR2_KEYS)) {
     SHIP_SPR2[skin] = {};
@@ -1382,6 +1389,12 @@ const state = {
   // blocks they live OUTSIDE the enemies array: a mine is a hazard,
   // never a wave member, so it can never block a wave clear.
   mines: [],
+  // Round 20: METEOROS's meteor system. meteorWarns are the
+  // telegraphs (a dashed path line + entry marker counting down
+  // to a strike); meteors are the strikes themselves — fast,
+  // shootable rocks that live outside every other array.
+  meteors: [],
+  meteorWarns: [],
   // Round 15: the wave spawn queue. spawnWave fills it with the
   // wave's full (tripled) roster; tickSpawnQueue releases it in
   // staggered sub-groups during active play. A wave clears only
@@ -2631,6 +2644,16 @@ const MOTHER_FORESHADOW_LINES = {
   8: { who: 'noise', text: '……ナゼ、ジャマヲ、スル。……私ハ、タダ、世界ヲ、軽ク、シタイ、ダケ' },
 };
 function bossSceneLines(name, form, stage) {
+  // Round 20: METEOROS gets its own scene — the crew reacts to
+  // the sheer size of the thing, and Mira calls the pod tactic
+  // (wrecking the launchers thins the meteor rain).
+  if (form === 'meteoros') {
+    return [
+      { who: 'mira', text: 'な、なにあの大きさ…！ 画面の半分くらいあるよ！？ 隕石要塞メテオロス、来るよ！' },
+      { who: 'aoi', text: '……デカいな。でも、落とせない要塞はない' },
+      { who: 'mira', text: '隕石と極太レーザーに気をつけて！ 両脇の発射ポッドを先に壊せば、隕石の雨は弱まるはず！' },
+    ];
+  }
   const lines = [
     { who: 'mira', text: `大型反応接近…${name}、来るよ！` },
     SCENES.boss[1],
@@ -2947,6 +2970,8 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   applyShipStats();
   pendingEnemySpawns.length = 0;
   state.mines = [];
+  state.meteors = [];
+  state.meteorWarns = [];
   state.powerSpawnTimer = 260;
   state.gameOverSceneShown = false;
   state.rareToastStage = 0;
@@ -3100,6 +3125,8 @@ function spawnWave() {
     // every gimmick stays off for the whole boss wave.
     state.debrisBlocks = [];
     state.mines = [];
+    state.meteors = [];
+    state.meteorWarns = [];
     const form = bossFormForStage(state.stage);
     const formDef = BOSS_FORMS[form];
     state.warningTimer = 150;
@@ -3197,6 +3224,30 @@ function spawnWave() {
         { kind: 'pod', side: -1, hp: podHp, maxHp: podHp, alive: true, flash: 0 },
         { kind: 'pod', side: 1, hp: podHp, maxHp: podHp, alive: true, flash: 0 },
       ];
+    }
+    if (form === 'meteoros') {
+      // Round 20: the launcher pods are parts at 25% of the total
+      // each, the fortress core keeps 50% — the shared shield rule
+      // applies (the core takes no damage while a pod lives).
+      // The signature-attack clocks live on the boss: meteorTimer
+      // counts down to the next barrage, laserState walks the
+      // laser through idle -> charge -> lock -> fire.
+      const total = maxHp;
+      const podHp = Math.max(1, Math.round(total * 0.25));
+      const bodyHp = Math.max(1, total - podHp * 2);
+      state.boss.hp = bodyHp;
+      state.boss.maxHp = bodyHp;
+      state.boss.totalMaxHp = total;
+      state.boss.parts = [
+        { kind: 'pod', side: -1, hp: podHp, maxHp: podHp, alive: true, flash: 0, fireCooldown: 90 },
+        { kind: 'pod', side: 1, hp: podHp, maxHp: podHp, alive: true, flash: 0, fireCooldown: 150 },
+      ];
+      state.boss.meteorTimer = 210;
+      state.boss.laserTimer = 430;
+      state.boss.laserState = 'idle';
+      state.boss.laserT = 0;
+      state.boss.laserAngle = Math.PI / 2;
+      state.boss.summonCooldown = 320;
     }
     playScene(
       form === 'noiseCore' ? SCENES.finalBossIntro : bossSceneLines(formDef.name, form, state.stage),
@@ -3429,6 +3480,11 @@ function detonateBomb() {
   // bomb is a broom, not a harvest).
   for (const mine of state.mines) destroyMine(mine, false);
   state.mines = state.mines.filter((m) => !m.dead);
+  // Round 20: the blast also knocks METEOROS's meteors out of
+  // the sky and scrubs their telegraphs (same broom rule).
+  for (const m of state.meteors) destroyMeteor(m, false);
+  state.meteors = state.meteors.filter((m) => !m.dead);
+  state.meteorWarns = [];
   if (state.boss) {
     const boss = state.boss;
     if (boss.parts && bossPartsAlive(boss)) {
@@ -3987,6 +4043,11 @@ function fireDesperationFollowup(boss) {
     if (hands[idx] && (!part || part.alive)) fireClawFan(hands[idx].x, hands[idx].y, speedMul);
   } else if (boss.form === 'mother' && boss.centerOpen) {
     fireMotherPulseRing(boss, 0.55);
+  } else if (boss.form === 'meteoros') {
+    // The queued メテオストーム barrage, retried until the laser
+    // leaves its charge/lock phases.
+    if (boss.laserState === 'charge' || boss.laserState === 'lock') boss.despPending = 30;
+    else launchMeteorBarrage(boss, 6);
   }
 }
 
@@ -4064,6 +4125,17 @@ function spawnDesperationAttack(boss) {
     // Desperation spiral: a rotating twin stream fed over the
     // next ~32 ticks by tickBossDesperation.
     boss.despStream = 32;
+  } else if (boss.form === 'meteoros') {
+    // メテオストーム: the passive rates already double through
+    // boss.desperation (meteorIntervalFor / laserIntervalFor);
+    // each desperation beat ALSO calls down an immediate heavy
+    // barrage — unless the laser is mid-lock, in which case the
+    // storm queues behind it (fireDesperationFollowup retries).
+    if (boss.laserState === 'charge' || boss.laserState === 'lock') {
+      boss.despPending = 30;
+    } else {
+      launchMeteorBarrage(boss, 6);
+    }
   }
   playSfx('enemyShot');
 }
@@ -4087,6 +4159,458 @@ function drawDesperationTelegraph(boss) {
   ctx.fillText('!', boss.x, boss.y - r - 8);
   ctx.restore();
   ctx.textAlign = 'left';
+}
+
+// ---------- Round 20: METEOROS, the meteor fortress ----------
+// A fortress-class boss that covers half the screen. Its two
+// signature attacks are both fully telegraphed and take turns:
+// a meteor barrage never telegraphs while the laser is charging
+// or locked on, and the laser never starts charging while meteor
+// telegraphs are live. The fortress itself barely moves and its
+// keel stays in the upper region — the bottom half of the screen
+// always belongs to the player.
+const METEOR_TELEGRAPH_FRAMES = 54; // ~0.9s of warning per strike
+const METEOR_BARRAGE_INTERVAL = 400; // ~6.7s between barrages (both pods up)
+const METEOR_SPEED = 8.4;
+const METEOR_HP = 5;
+const METEOR_SCORE = 500;
+const LASER_CHARGE_FRAMES = 60;
+const LASER_LOCK_FRAMES = 20;
+const LASER_FIRE_FRAMES = 110;
+const LASER_INTERVAL = 570; // ~9.5s between laser cycles
+const LASER_HALF_WIDTH = 22; // the beam is ~44px wide
+const LASER_TURN_CHARGE = 0.011; // aiming-line tracking (rad/frame)
+const LASER_TURN_FIRE = 0.004; // sweep speed while firing — the
+// player (6px/frame) always outruns it toward an edge
+const LASER_CONE = 0.85; // max beam angle from straight down
+
+function meteorosLensPos(boss) {
+  // The lens sits at the bottom centre of the hull art (offset
+  // (0,+92) in the source sprite).
+  return { x: boss.x, y: boss.y + 92 };
+}
+
+function meteorPodsAlive(boss) {
+  return (boss.parts || []).filter((p) => p.alive).length;
+}
+
+// Destroying a pod halves the meteor rate: the barrage interval
+// stretches as the launchers die (2 pods x1, 1 pod x2, 0 pods
+// x2.8 — the crown hatches can still lob the odd strike).
+function meteorIntervalFor(boss) {
+  const pods = meteorPodsAlive(boss);
+  const stretch = pods >= 2 ? 1 : pods === 1 ? 2 : 2.8;
+  let interval = METEOR_BARRAGE_INTERVAL * stretch;
+  if (boss.desperation) interval *= 0.5; // メテオストーム: rate doubles
+  return Math.round(interval + Math.random() * 60 * stretch);
+}
+
+function laserIntervalFor(boss) {
+  let interval = LASER_INTERVAL + Math.random() * 90;
+  if (boss.desperation) interval *= 0.65; // the storm shortens the cycle
+  return Math.round(interval);
+}
+
+// One barrage: a volley of telegraphs, staggered so the warnings
+// ripple across the sky instead of landing as one wall. Each
+// telegraph aims near the player's current column — the strike
+// itself is fast, so the warning IS the dodge window.
+function launchMeteorBarrage(boss, count) {
+  const n = count || (boss.desperation ? 5 : 4);
+  for (let i = 0; i < n; i += 1) {
+    const tx = clamp(state.player.x + (Math.random() - 0.5) * 300, 36, canvas.width - 36);
+    const x1 = clamp(tx + (Math.random() - 0.5) * 320, 24, canvas.width - 24);
+    state.meteorWarns.push({
+      x1, y1: -34,
+      x2: tx, y2: canvas.height + 40,
+      delay: i * 14,
+      timer: METEOR_TELEGRAPH_FRAMES,
+      done: false,
+    });
+  }
+  playSfx('enemyShot');
+}
+
+function spawnMeteorFromWarn(w) {
+  const dx = w.x2 - w.x1;
+  const dy = w.y2 - w.y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const sp = METEOR_SPEED * (0.9 + Math.random() * 0.25);
+  state.meteors.push({
+    x: w.x1, y: w.y1,
+    vx: (dx / len) * sp, vy: (dy / len) * sp,
+    r: 15 + Math.random() * 4,
+    hp: METEOR_HP, phase: Math.random() * Math.PI * 2, dead: false,
+  });
+}
+
+function destroyMeteor(m, scored) {
+  if (m.dead) return;
+  m.dead = true;
+  spawnExplosion(m.x, m.y, false);
+  playSfx('explosion');
+  if (scored) {
+    state.score += METEOR_SCORE;
+    addPopup(m.x, m.y - 14, `+${METEOR_SCORE}`, '#ffd700');
+  }
+}
+
+// Telegraphs count down (staggered by their delay), then the
+// meteors themselves streak along the warned line. Runs inside
+// updateEntities, so cutscenes and pauses freeze the sky too.
+function updateMeteors() {
+  for (const w of state.meteorWarns) {
+    if (w.delay > 0) { w.delay -= 1; continue; }
+    w.timer -= 1;
+    if (w.timer <= 0 && !w.done) {
+      w.done = true;
+      spawnMeteorFromWarn(w);
+    }
+  }
+  state.meteorWarns = state.meteorWarns.filter((w) => !w.done);
+  for (const m of state.meteors) {
+    m.x += m.vx;
+    m.y += m.vy;
+    m.phase += 0.25;
+    // Fiery trail — spawnParticles halves counts in perf mode.
+    spawnParticles(m.x - m.vx * 1.6, m.y - m.vy * 1.6, { count: 2, colors: ['#ff8a3c', '#ffd166', '#ff4f6d'], speed: 0.7, size: 2.2, gravity: 0 });
+  }
+  state.meteors = state.meteors.filter((m) => !m.dead && m.y < canvas.height + 90 && m.y > -140 && m.x > -140 && m.x < canvas.width + 140);
+}
+
+function laserImpactPoint(boss) {
+  const lens = meteorosLensPos(boss);
+  const dx = Math.cos(boss.laserAngle);
+  const dy = Math.sin(boss.laserAngle);
+  let t = 1200;
+  if (dy > 0.01) t = Math.min(t, (canvas.height - lens.y) / dy);
+  if (dx > 0.01) t = Math.min(t, (canvas.width - lens.x) / dx);
+  if (dx < -0.01) t = Math.min(t, (0 - lens.x) / dx);
+  return { x: lens.x + dx * t, y: lens.y + dy * t };
+}
+
+function pointSegmentDistance(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const l2 = dx * dx + dy * dy || 1;
+  const t = clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0, 1);
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+// The laser state machine: idle -> charge (the aiming line tracks
+// the player, slowly) -> lock (the line freezes — commit to a
+// dodge) -> fire (the beam sweeps at a capped rate the player can
+// always outrun to an edge) -> idle.
+function updateMeteorosLaser(boss) {
+  const lens = meteorosLensPos(boss);
+  const clampAngle = (a) => clamp(a, Math.PI / 2 - LASER_CONE, Math.PI / 2 + LASER_CONE);
+  const turnToward = (cap) => {
+    const want = clampAngle(Math.atan2(state.player.y - lens.y, state.player.x - lens.x));
+    boss.laserAngle += clamp(want - boss.laserAngle, -cap, cap);
+  };
+  if (boss.laserState === 'charge') {
+    turnToward(LASER_TURN_CHARGE);
+    boss.laserT -= 1;
+    if (boss.laserT <= 0) {
+      boss.laserState = 'lock';
+      boss.laserT = LASER_LOCK_FRAMES;
+    }
+  } else if (boss.laserState === 'lock') {
+    boss.laserT -= 1;
+    if (boss.laserT <= 0) {
+      boss.laserState = 'fire';
+      boss.laserT = LASER_FIRE_FRAMES;
+      playSfx('enemyShot');
+    }
+  } else if (boss.laserState === 'fire') {
+    turnToward(LASER_TURN_FIRE);
+    boss.laserT -= 1;
+    const end = laserImpactPoint(boss);
+    if (state.time % 3 === 0) {
+      spawnParticles(end.x, end.y, { count: 2, colors: ['#e9c6ff', '#ff3df0', '#ffffff'], speed: 2.2, size: 2, gravity: 0.02 });
+    }
+    // The hit test is the player CORE against the beam segment —
+    // the same 14px core every other hazard uses, plus the beam's
+    // half width. playerHit applies invincibility frames, so one
+    // crossing costs one life, never a drain.
+    const pb = getPlayerBounds();
+    if (pointSegmentDistance(pb.x, pb.y, lens.x, lens.y, end.x, end.y) < LASER_HALF_WIDTH + pb.w / 2) {
+      playerHit();
+    }
+    if (boss.laserT <= 0) {
+      boss.laserState = 'idle';
+      boss.laserTimer = laserIntervalFor(boss);
+    }
+  } else {
+    boss.laserTimer -= 1;
+    if (boss.laserTimer <= 0) {
+      if (state.meteorWarns.length > 0) {
+        boss.laserTimer = 30; // never charge into live telegraphs
+      } else {
+        boss.laserState = 'charge';
+        boss.laserT = LASER_CHARGE_FRAMES;
+        boss.laserAngle = Math.PI / 2;
+      }
+    }
+  }
+}
+
+function updateMeteorosBoss(boss) {
+  // The fortress barely moves: a slow, heavy drift and a gentle
+  // bob. Its keel (boss.y + 120) never passes y=276 — the bottom
+  // half of the screen always belongs to the player.
+  boss.strafePhase = (boss.strafePhase || 0) + 0.005;
+  boss.x = canvas.width / 2 + Math.sin(boss.strafePhase) * 85;
+  boss.bobPhase = (boss.bobPhase || 0) + 0.02;
+  boss.y = (boss.homeY || 150) + Math.sin(boss.bobPhase) * 6;
+
+  tickBossDesperation(boss);
+
+  // Pod basics: each living launcher pod fires aimed 3-way bursts
+  // on its own clock (and the odd heavy shell). A dead pod is
+  // silent — and the meteor rain thins with it.
+  const speedMul = difficultyTable[state.settings.difficulty].bossBulletSpeedMul;
+  for (const part of boss.parts || []) {
+    if (!part.alive) continue;
+    part.fireCooldown -= 1;
+    if (part.fireCooldown > 0) continue;
+    const p = bossPartPos(boss, part);
+    const base = Math.atan2(state.player.y - p.y, state.player.x - p.x);
+    for (let k = -1; k <= 1; k += 1) {
+      enemyShot(p.x, p.y + 30, base + k * 0.16, 3.0 * speedMul, 'orb');
+    }
+    if (Math.random() < 0.4) enemyShot(p.x, p.y + 30, Math.PI / 2, 2.4 * speedMul, 'big');
+    part.fireCooldown = 165 + Math.random() * 60;
+    playSfx('enemyShot');
+  }
+
+  // Meteor scheduler — yields while the laser is charging or
+  // locked on, so the two signatures never stack their warnings.
+  boss.meteorTimer -= 1;
+  if (boss.meteorTimer <= 0) {
+    if (boss.laserState === 'charge' || boss.laserState === 'lock') {
+      boss.meteorTimer = 30;
+    } else {
+      launchMeteorBarrage(boss);
+      boss.meteorTimer = meteorIntervalFor(boss);
+    }
+  }
+
+  updateMeteorosLaser(boss);
+
+  // Rare adds drift out of the hangar bay.
+  boss.summonCooldown -= 1;
+  if (boss.summonCooldown <= 0) {
+    spawnEnemy(Math.random() > 0.5 ? 'zig' : 'scout', boss.x + (Math.random() - 0.5) * 200, boss.y + 116);
+    boss.summonCooldown = 330 + Math.floor(Math.random() * 120);
+  }
+}
+
+// Telegraphs are floor markings — drawn before the boss and the
+// meteors so the hazards themselves read on top. Staggered
+// warnings stay hidden until their delay runs out.
+function drawMeteorTelegraphs() {
+  for (const w of state.meteorWarns) {
+    if (w.delay > 0) continue;
+    const frac = w.timer / METEOR_TELEGRAPH_FRAMES;
+    const alpha = perfLight() ? 0.55 : 0.5 + 0.3 * Math.sin(state.time * 0.4);
+    ctx.save();
+    if (!perfLight()) {
+      ctx.shadowColor = '#ff603c';
+      ctx.shadowBlur = 6;
+    }
+    ctx.strokeStyle = `rgba(255, 110, 64, ${alpha})`;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 7]);
+    ctx.beginPath();
+    ctx.moveTo(w.x1, Math.max(0, w.y1));
+    ctx.lineTo(w.x2, w.y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Entry marker: a reticle at the top edge that tightens as
+    // the strike nears.
+    const r = 8 + frac * 14;
+    ctx.strokeStyle = `rgba(255, 150, 90, ${0.5 + 0.4 * (1 - frac)})`;
+    ctx.beginPath();
+    ctx.arc(w.x1, 14, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#ffb35c';
+    ctx.font = 'bold 13px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', w.x1, 18);
+    ctx.restore();
+  }
+  ctx.textAlign = 'left';
+}
+
+// Meteors draw bright (glow halo + molten core) so they stay
+// readable against any background, dark sectors included.
+function drawMeteors() {
+  for (const m of state.meteors) {
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, m.r * 2.1);
+    grad.addColorStop(0, 'rgba(255,214,140,0.85)');
+    grad.addColorStop(0.4, 'rgba(255,122,50,0.5)');
+    grad.addColorStop(1, 'rgba(255,64,40,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, m.r * 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    // Jagged rock body — the silhouette wobbles deterministically
+    // with the meteor's phase, so it reads as tumbling.
+    ctx.fillStyle = '#4a3428';
+    ctx.strokeStyle = '#ffb35c';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    const n = 8;
+    for (let i = 0; i < n; i += 1) {
+      const a = (Math.PI * 2 * i) / n + m.phase * 0.15;
+      const rr = m.r * (0.78 + ((Math.sin(m.phase * 3 + i * 2.7) + 1) / 2) * 0.3);
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(0, 0, m.r * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    if (m.hp < METEOR_HP) {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(m.x - 13, m.y - m.r - 10, 26, 4);
+      ctx.fillStyle = '#62ffb0';
+      ctx.fillRect(m.x - 12, m.y - m.r - 9, 24 * (m.hp / METEOR_HP), 2);
+    }
+  }
+}
+
+// The beam renders BEFORE the hull so the sprite overlaps its
+// root at the lens. Layered strokes — violet glow, magenta body,
+// white core — plus a bloom where it lands. In perf mode the
+// aiming lines hold a steady alpha instead of breathing.
+function drawMeteorosLaser(boss) {
+  if (!boss.laserState || boss.laserState === 'idle') return;
+  const lens = meteorosLensPos(boss);
+  const end = laserImpactPoint(boss);
+  ctx.save();
+  ctx.lineCap = 'round';
+  if (boss.laserState === 'charge') {
+    const alpha = perfLight() ? 0.4 : 0.25 + 0.2 * Math.sin(state.time * 0.5);
+    ctx.strokeStyle = `rgba(255, 90, 200, ${alpha})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.moveTo(lens.x, lens.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (boss.laserState === 'lock') {
+    const alpha = perfLight() ? 0.75 : 0.5 + 0.35 * Math.sin(state.time * 0.9);
+    ctx.strokeStyle = `rgba(255, 120, 220, ${alpha})`;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(lens.x, lens.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+  } else if (boss.laserState === 'fire') {
+    ctx.shadowColor = '#b04dff';
+    ctx.shadowBlur = 26;
+    ctx.strokeStyle = 'rgba(139, 70, 255, 0.38)';
+    ctx.lineWidth = LASER_HALF_WIDTH * 2 + 14;
+    ctx.beginPath();
+    ctx.moveTo(lens.x, lens.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 63, 240, 0.6)';
+    ctx.lineWidth = LASER_HALF_WIDTH * 2;
+    ctx.beginPath();
+    ctx.moveTo(lens.x, lens.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = 'rgba(255, 235, 255, 0.95)';
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(lens.x, lens.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+    const ig = ctx.createRadialGradient(end.x, end.y, 0, end.x, end.y, 40);
+    ig.addColorStop(0, 'rgba(255,255,255,0.8)');
+    ig.addColorStop(0.5, 'rgba(255,63,240,0.4)');
+    ig.addColorStop(1, 'rgba(139,70,255,0)');
+    ctx.fillStyle = ig;
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 40, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Pod crops on the built 320x240 grid (grid coords): the pods
+// live in the hull's shoulders, x 0..88 (left) and 232..320
+// (right), y 54..154.
+const METEOROS_POD_CROP = { y: 54, h: 100, lx: 0, rx: 232 };
+
+function drawMeteorosBoss(boss) {
+  const entry = SPR2.meteoros;
+  drawMeteorosLaser(boss);
+  // The 2x grid IS the on-screen footprint (320x240 = half the
+  // canvas wide), so the draw scale is 1, not SPR2_SCALE.
+  spr2Draw(entry, boss.x, boss.y, 1);
+  if (boss.flash > 0) spr2Flash(entry, boss.x, boss.y, 1);
+  // Pod states ride on top of the hull: wrecked pods go dark,
+  // freshly-hit pods flash white.
+  for (const part of boss.parts || []) {
+    const crop = part.side < 0 ? SPR2.meteorosPodL : SPR2.meteorosPodR;
+    if (!crop) continue;
+    const ox = boss.x - 160 + (part.side < 0 ? METEOROS_POD_CROP.lx : METEOROS_POD_CROP.rx);
+    const oy = boss.y - 120 + METEOROS_POD_CROP.y;
+    if (!part.alive) {
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(crop.dark, ox, oy);
+      ctx.restore();
+    } else if (part.flash > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(crop.flash, ox, oy);
+      ctx.restore();
+    }
+  }
+  // The core eye breathes over the painted eye (offset (0,-26)
+  // in the source art).
+  const coreR = 12 + Math.sin(boss.corePulse || 0) * 3;
+  ctx.save();
+  ctx.shadowColor = '#ff8a3c';
+  ctx.shadowBlur = 20;
+  const cg = ctx.createRadialGradient(boss.x, boss.y - 26, 0, boss.x, boss.y - 26, coreR * 2);
+  cg.addColorStop(0, 'rgba(255,255,255,0.9)');
+  cg.addColorStop(0.35, 'rgba(255,138,60,0.8)');
+  cg.addColorStop(1, 'rgba(255,36,56,0)');
+  ctx.fillStyle = cg;
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y - 26, coreR * 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // The lens flares as the laser charges and burns while firing.
+  if (boss.laserState === 'charge' || boss.laserState === 'lock' || boss.laserState === 'fire') {
+    const lens = meteorosLensPos(boss);
+    const lr = boss.laserState === 'fire' ? 16 : 8 + (boss.laserState === 'lock' ? 3 : 0);
+    ctx.save();
+    ctx.shadowColor = '#ff3df0';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = 'rgba(255, 200, 250, 0.85)';
+    ctx.beginPath();
+    ctx.arc(lens.x, lens.y, lr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 // ---------- Round 10: stage gimmicks ----------
@@ -4570,6 +5094,14 @@ const BOSS_FORMS = {
   cruiser: { name: 'ツインクルーザー', sprite: 'bossCruiser', scale: 3, hpMul: 1.15, homeY: 120, podDx: 40, podDy: 10 },
   avatar: { name: 'NOISEアバター', sprite: 'bossAvatar', scale: 3, hpMul: 0.9, homeY: 120 },
   mother: { name: 'マザーコア', sprite: 'motherHull', scale: 7, hpMul: 1, homeY: 86 },
+  // Round 20: METEOROS — a fortress that fills half the screen
+  // (its 2x sprite grid is 320x240, drawn at scale 1, so boxW /
+  // boxH are the literal footprint). The side launcher pods are
+  // parts (podDx/podDy/podBox locate them on the hull — they sit
+  // INSIDE the body box, so the fix-v13b routing extension is
+  // what lets bullets reach them, exactly like the mother's
+  // cannons). homeY keeps the keel at y=270, above mid-screen.
+  meteoros: { name: '隕石要塞メテオロス', sprite: 'meteoros', scale: 1, hpMul: 1, homeY: 150, boxW: 320, boxH: 240, podDx: 118, podDy: -16, podBoxW: 72, podBoxH: 84 },
   // Round 11 final boss: NOISE本体. ~1.4x a normal boss of its
   // stage — the fight's length comes from its three phases, not
   // from a giant HP pool.
@@ -4581,6 +5113,10 @@ function bossFormForStage(stage) {
   // mother-core stage — the core itself outranks its fortress).
   if (stage === CAMPAIGN_FINAL_STAGE) return 'noiseCore';
   if (stage % 4 === 0) return 'mother';
+  // Round 20: every 5th stage (5, 10, 15, 25, ...) METEOROS takes
+  // the slot. The 4-cycle outranks the 5-cycle where they collide
+  // (stage 20 stays mother), exactly as stage 12 stays NOISE.
+  if (stage % 5 === 0) return 'meteoros';
   const idx = (stage - Math.floor(stage / 4) - 1) % 3;
   return ['guardian', 'cruiser', 'avatar'][idx];
 }
@@ -4792,7 +5328,10 @@ function bossPartBox(boss, part) {
   if (part.kind === 'arm') return bossArmBox(boss, part.side);
   if (part.kind === 'pod') {
     const p = bossPartPos(boss, part);
-    return { x: p.x, y: p.y, w: 30, h: 30 };
+    // Round 20: METEOROS's pods are fortress-sized, not 30px —
+    // forms may declare their pod box on the form def.
+    const def = BOSS_FORMS[boss.form] || {};
+    return { x: p.x, y: p.y, w: def.podBoxW || 30, h: def.podBoxH || 30 };
   }
   return motherPartBox(boss, part);
 }
@@ -5934,7 +6473,7 @@ function updateEntities() {
     // decay, and a destroyed part keeps spitting the odd spark so
     // the wreck reads as wreckage, not scenery. (The mother core
     // ticks its own parts inside updateMotherBoss.)
-    if ((boss.form === 'guardian' || boss.form === 'cruiser') && boss.parts) {
+    if ((boss.form === 'guardian' || boss.form === 'cruiser' || boss.form === 'meteoros') && boss.parts) {
       for (const part of boss.parts) {
         if (part.flash > 0) part.flash -= 1;
         if (!part.alive && Math.random() < 0.07) {
@@ -5953,6 +6492,8 @@ function updateEntities() {
       updateMotherBoss(boss);
     } else if (boss.form === 'noiseCore') {
       updateNoiseCoreBoss(boss);
+    } else if (boss.form === 'meteoros') {
+      updateMeteorosBoss(boss);
     } else {
       // Movement per form. Guardian / cruiser: hover bob + slow sine
       // strafe inside the canvas margins. Avatar: hovers in place and
@@ -5997,6 +6538,11 @@ function updateEntities() {
       }
     }
   }
+
+  // Round 20: meteor telegraphs and strikes tick alongside the
+  // boss (they only exist during the METEOROS fight and are
+  // cleared when it ends).
+  updateMeteors();
 
   state.powerSpawnTimer -= 1;
   if (state.powerSpawnTimer <= 0) {
@@ -6148,6 +6694,19 @@ function resolveCollisions() {
       break;
     }
     if (bulletSpent) continue;
+    // Round 20: METEOROS's meteors are solid too — they can be
+    // shot down mid-flight for score, like mines with more drama.
+    for (const m of state.meteors) {
+      if (m.dead) continue;
+      if (!collide(bulletBox, { x: m.x, y: m.y, w: m.r * 2, h: m.r * 2 })) continue;
+      bullet.y = -100;
+      bulletSpent = true;
+      m.hp -= bullet.power;
+      spawnParticles(bullet.x, bullet.y, { count: 3, colors: ['#ffffff', '#ffd166'], speed: 1.8, size: 1.4, gravity: 0.02 });
+      if (m.hp <= 0) destroyMeteor(m, true);
+      break;
+    }
+    if (bulletSpent) continue;
     for (const enemy of state.enemies) {
       if (enemy.dying !== undefined) continue;
       if (!collide(bulletBox, getEnemyBounds(enemy))) continue;
@@ -6182,7 +6741,7 @@ function resolveCollisions() {
     if (state.boss) {
       if (state.boss.form === 'mother') {
         hitMotherWithBullet(state.boss, bullet, bulletBox);
-      } else if (state.boss.form === 'guardian' || state.boss.form === 'cruiser') {
+      } else if (state.boss.form === 'guardian' || state.boss.form === 'cruiser' || state.boss.form === 'meteoros') {
         hitPartBossWithBullet(state.boss, bullet, bulletBox);
       } else {
         const bossBox = bossBodyBox(state.boss);
@@ -6267,6 +6826,18 @@ function resolveCollisions() {
     state.mines = state.mines.filter((m) => !m.dead);
   }
 
+  // Round 20: an unshot meteor that reaches the ship is a hit
+  // like any other contact — and the meteor is spent doing it.
+  for (const m of state.meteors) {
+    if (m.dead) continue;
+    if (!collide(playerBox, { x: m.x, y: m.y, w: m.r * 2, h: m.r * 2 })) continue;
+    destroyMeteor(m, false);
+    playerHit();
+  }
+  if (state.meteors.some((m) => m.dead)) {
+    state.meteors = state.meteors.filter((m) => !m.dead);
+  }
+
   // Round 10: flying into wreckage wrecks the block and the ship
   // alike. The crash grants no salvage (no score / purification) —
   // and under a shield the ship simply smashes through.
@@ -6303,12 +6874,22 @@ function resolveCollisions() {
         state.score += bonus;
         addPopup(state.boss.x, state.boss.y - 56, `+${bonus}`, '#ffd700');
       }
+      if (defeatedForm === 'meteoros') {
+        // Round 20: the fortress dies the way it lived — big.
+        // Bursts walk the whole 320-wide hull before it goes.
+        for (const [dx, dy] of [[-120, -40], [120, -40], [-70, 30], [70, 30], [0, -70], [0, 60], [-140, 10], [140, 10]]) {
+          spawnExplosion(state.boss.x + dx, state.boss.y + dy, true);
+        }
+      }
       spawnExplosion(state.boss.x, state.boss.y, true);
       spawnExplosion(state.boss.x - 40, state.boss.y + 10, true);
       spawnExplosion(state.boss.x + 40, state.boss.y - 6, true);
       addPopup(state.boss.x, state.boss.y, 'BOSS DOWN!', '#ffe96d');
       state.shake = Math.max(state.shake, 16);
       state.boss = null;
+      // Round 20: a dead fortress leaves no sky hazards behind.
+      state.meteors = [];
+      state.meteorWarns = [];
       playSfx('bossExplosion');
       // Round 12: boss kills are lifetime stats (the mother core has
       // its own counter on top of the generic one).
@@ -7441,12 +8022,18 @@ function drawEntities() {
     }
   }
 
+  // Round 20: meteor telegraphs are floor markings — they go
+  // down before the boss so the fortress and its strikes read on
+  // top of the warning lines.
+  drawMeteorTelegraphs();
+
   if (state.boss) {
     const boss = state.boss;
     if (boss.form === 'mother') drawMotherBoss(boss);
     else if (boss.form === 'cruiser') drawCruiserBoss(boss);
     else if (boss.form === 'avatar') drawAvatarBoss(boss);
     else if (boss.form === 'noiseCore') drawNoiseCoreBoss(boss);
+    else if (boss.form === 'meteoros') drawMeteorosBoss(boss);
     else {
       // Round 14: the guardian IS the machine god — face/body from
       // the lab sheet's centre crop, claw arms as its parts.
@@ -7474,6 +8061,8 @@ function drawEntities() {
   drawDebrisBlocks();
   // Round 14: laid mines sit in the same plane.
   drawMines();
+  // Round 20: meteors streak over everything in the play plane.
+  drawMeteors();
 
   for (const power of state.powerups) drawPowerup(power);
 

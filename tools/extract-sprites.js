@@ -125,6 +125,11 @@ for (const job of JOBS) {
   }
 }
 
+// Round 20: METEOROS is painted programmatically (its 160x120
+// draft is too large to hand-author as strings) — the painter
+// module exports the same entry shape as a lab sprite.
+collected.meteoros = require('./meteoros-sprite.js');
+
 const keys = Object.keys(collected);
 const out = `// Round 14: approved sprite sources extracted from the sprite-lab
 // preview pages by tools/extract-sprites.js — do not edit by hand.
