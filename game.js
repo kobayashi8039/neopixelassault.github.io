@@ -1157,11 +1157,13 @@ function initSpritePipeline() {
   SPR2.mgArmR = spr2Crop(SPR2.machineGod, 72, 0, 20, 60);
   SPR2.mgArmL.dark = spr2DarkOf(SPR2.mgArmL);
   SPR2.mgArmR.dark = spr2DarkOf(SPR2.mgArmR);
-  // Round 20: METEOROS's launcher pods as crops of the fortress
-  // sprite (grid coords — pods at x 0..88 / 232..320, y 54..154),
-  // so a wrecked pod can be drawn dark over the hull.
-  SPR2.meteorosPodL = spr2Crop(SPR2.meteoros, 0, 54, 88, 100);
-  SPR2.meteorosPodR = spr2Crop(SPR2.meteoros, 232, 54, 88, 100);
+  // Round 20/21: METEOROS's launcher pods as crops of the
+  // fortress sprite, so a wrecked pod can be drawn dark over the
+  // hull. Round 21 (trident art, built grid 420x300): the pods
+  // are the cylindrical side units — grid x 0..104 (left) and
+  // 316..420 (right), y 80..284 (guard arch to nozzle tip).
+  SPR2.meteorosPodL = spr2Crop(SPR2.meteoros, 0, 80, 104, 204);
+  SPR2.meteorosPodR = spr2Crop(SPR2.meteoros, 316, 80, 104, 204);
   SPR2.meteorosPodL.dark = spr2DarkOf(SPR2.meteorosPodL);
   SPR2.meteorosPodR.dark = spr2DarkOf(SPR2.meteorosPodR);
   // Player ships x paints.
@@ -4185,9 +4187,11 @@ const LASER_TURN_FIRE = 0.004; // sweep speed while firing — the
 const LASER_CONE = 0.85; // max beam angle from straight down
 
 function meteorosLensPos(boss) {
-  // The lens sits at the bottom centre of the hull art (offset
-  // (0,+92) in the source sprite).
-  return { x: boss.x, y: boss.y + 92 };
+  // Round 21: the beam issues from the great cannon's muzzle
+  // tip — the glowing muzzle at the bottom centre of the
+  // trident art (draft (104.5,139) -> on-screen offset (-1,+128)
+  // from the boss centre).
+  return { x: boss.x - 1, y: boss.y + 128 };
 }
 
 function meteorPodsAlive(boss) {
@@ -4215,29 +4219,64 @@ function laserIntervalFor(boss) {
 // ripple across the sky instead of landing as one wall. Each
 // telegraph aims near the player's current column — the strike
 // itself is fast, so the warning IS the dodge window.
+// Round 21: the strikes are launched FROM the pods — each
+// telegraph's origin is the face of a living launcher pod (the
+// six-muzzle ring), alternating between the two; with one pod
+// down the survivor fires the whole volley, and with both down
+// the crown hatches lob them from the top edge as before. The
+// warn keeps its launch-time origin as a fallback, but while
+// its pod lives the origin re-anchors to the pod every frame
+// (meteorWarnOrigin), so the line stays glued to the muzzle
+// ring while the fortress drifts.
 function launchMeteorBarrage(boss, count) {
   const n = count || (boss.desperation ? 5 : 4);
+  const livePods = (boss.parts || []).filter((p) => p.alive);
   for (let i = 0; i < n; i += 1) {
     const tx = clamp(state.player.x + (Math.random() - 0.5) * 300, 36, canvas.width - 36);
-    const x1 = clamp(tx + (Math.random() - 0.5) * 320, 24, canvas.width - 24);
+    let x1;
+    let y1;
+    let podSide = 0;
+    if (livePods.length > 0) {
+      const part = livePods[i % livePods.length];
+      const p = bossPartPos(boss, part);
+      x1 = p.x;
+      y1 = p.y;
+      podSide = part.side;
+    } else {
+      x1 = clamp(tx + (Math.random() - 0.5) * 320, 24, canvas.width - 24);
+      y1 = -34;
+    }
     state.meteorWarns.push({
-      x1, y1: -34,
+      x1, y1,
       x2: tx, y2: canvas.height + 40,
       delay: i * 14,
       timer: METEOR_TELEGRAPH_FRAMES,
       done: false,
+      podSide,
     });
   }
   playSfx('enemyShot');
 }
 
+// The live origin of a telegraph: its pod's face while that pod
+// lives (the fortress drifts, the muzzle ring moves with it),
+// else the origin recorded at launch.
+function meteorWarnOrigin(w) {
+  if (w.podSide && state.boss && state.boss.form === 'meteoros') {
+    const part = (state.boss.parts || []).find((p) => p.side === w.podSide);
+    if (part && part.alive) return bossPartPos(state.boss, part);
+  }
+  return { x: w.x1, y: w.y1 };
+}
+
 function spawnMeteorFromWarn(w) {
-  const dx = w.x2 - w.x1;
-  const dy = w.y2 - w.y1;
+  const o = meteorWarnOrigin(w);
+  const dx = w.x2 - o.x;
+  const dy = w.y2 - o.y;
   const len = Math.hypot(dx, dy) || 1;
   const sp = METEOR_SPEED * (0.9 + Math.random() * 0.25);
   state.meteors.push({
-    x: w.x1, y: w.y1,
+    x: o.x, y: o.y,
     vx: (dx / len) * sp, vy: (dy / len) * sp,
     r: 15 + Math.random() * 4,
     hp: METEOR_HP, phase: Math.random() * Math.PI * 2, dead: false,
@@ -4357,12 +4396,14 @@ function updateMeteorosLaser(boss) {
 
 function updateMeteorosBoss(boss) {
   // The fortress barely moves: a slow, heavy drift and a gentle
-  // bob. Its keel (boss.y + 120) never passes y=276 — the bottom
-  // half of the screen always belongs to the player.
+  // bob. Round 21: the trident hull is 420x300 — the drift amp
+  // (70) keeps a 40px margin at both canvas edges, and its keel
+  // (boss.y + 150) never passes y=341 — the bottom half of the
+  // screen always belongs to the player.
   boss.strafePhase = (boss.strafePhase || 0) + 0.005;
-  boss.x = canvas.width / 2 + Math.sin(boss.strafePhase) * 85;
+  boss.x = canvas.width / 2 + Math.sin(boss.strafePhase) * 70;
   boss.bobPhase = (boss.bobPhase || 0) + 0.02;
-  boss.y = (boss.homeY || 150) + Math.sin(boss.bobPhase) * 6;
+  boss.y = (boss.homeY || 185) + Math.sin(boss.bobPhase) * 6;
 
   tickBossDesperation(boss);
 
@@ -4401,7 +4442,7 @@ function updateMeteorosBoss(boss) {
   // Rare adds drift out of the hangar bay.
   boss.summonCooldown -= 1;
   if (boss.summonCooldown <= 0) {
-    spawnEnemy(Math.random() > 0.5 ? 'zig' : 'scout', boss.x + (Math.random() - 0.5) * 200, boss.y + 116);
+    spawnEnemy(Math.random() > 0.5 ? 'zig' : 'scout', boss.x + (Math.random() - 0.5) * 200, boss.y + 158);
     boss.summonCooldown = 330 + Math.floor(Math.random() * 120);
   }
 }
@@ -4422,22 +4463,30 @@ function drawMeteorTelegraphs() {
     ctx.strokeStyle = `rgba(255, 110, 64, ${alpha})`;
     ctx.lineWidth = 3;
     ctx.setLineDash([10, 7]);
+    // Round 21: the line runs from the strike's live origin —
+    // a launcher pod's face (the pod charge ring itself is
+    // drawn over the hull in drawMeteorosBoss, since these
+    // lines run under it).
+    const o = meteorWarnOrigin(w);
     ctx.beginPath();
-    ctx.moveTo(w.x1, Math.max(0, w.y1));
+    ctx.moveTo(o.x, Math.max(0, o.y));
     ctx.lineTo(w.x2, w.y2);
     ctx.stroke();
     ctx.setLineDash([]);
-    // Entry marker: a reticle at the top edge that tightens as
-    // the strike nears.
-    const r = 8 + frac * 14;
-    ctx.strokeStyle = `rgba(255, 150, 90, ${0.5 + 0.4 * (1 - frac)})`;
-    ctx.beginPath();
-    ctx.arc(w.x1, 14, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#ffb35c';
-    ctx.font = 'bold 13px "Courier New", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('!', w.x1, 18);
+    // Entry marker for crown-launched strikes (no live pod):
+    // a reticle at the top edge that tightens as the strike
+    // nears.
+    if (!w.podSide) {
+      const r = 8 + frac * 14;
+      ctx.strokeStyle = `rgba(255, 150, 90, ${0.5 + 0.4 * (1 - frac)})`;
+      ctx.beginPath();
+      ctx.arc(o.x, 14, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#ffb35c';
+      ctx.font = 'bold 13px "Courier New", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', o.x, 18);
+    }
     ctx.restore();
   }
   ctx.textAlign = 'left';
@@ -4550,16 +4599,16 @@ function drawMeteorosLaser(boss) {
   ctx.restore();
 }
 
-// Pod crops on the built 320x240 grid (grid coords): the pods
-// live in the hull's shoulders, x 0..88 (left) and 232..320
-// (right), y 54..154.
-const METEOROS_POD_CROP = { y: 54, h: 100, lx: 0, rx: 232 };
+// Pod crops on the built grid (grid coords). Round 21 trident
+// art (420x300): the pods are the cylindrical side units,
+// x 0..104 (left) and 316..420 (right), y 80..284.
+const METEOROS_POD_CROP = { y: 80, h: 204, lx: 0, rx: 316 };
 
 function drawMeteorosBoss(boss) {
   const entry = SPR2.meteoros;
   drawMeteorosLaser(boss);
-  // The 2x grid IS the on-screen footprint (320x240 = half the
-  // canvas wide), so the draw scale is 1, not SPR2_SCALE.
+  // The 2x grid IS the on-screen footprint (420x300), so the
+  // draw scale is 1, not SPR2_SCALE.
   spr2Draw(entry, boss.x, boss.y, 1);
   if (boss.flash > 0) spr2Flash(entry, boss.x, boss.y, 1);
   // Pod states ride on top of the hull: wrecked pods go dark,
@@ -4567,8 +4616,8 @@ function drawMeteorosBoss(boss) {
   for (const part of boss.parts || []) {
     const crop = part.side < 0 ? SPR2.meteorosPodL : SPR2.meteorosPodR;
     if (!crop) continue;
-    const ox = boss.x - 160 + (part.side < 0 ? METEOROS_POD_CROP.lx : METEOROS_POD_CROP.rx);
-    const oy = boss.y - 120 + METEOROS_POD_CROP.y;
+    const ox = boss.x - 210 + (part.side < 0 ? METEOROS_POD_CROP.lx : METEOROS_POD_CROP.rx);
+    const oy = boss.y - 150 + METEOROS_POD_CROP.y;
     if (!part.alive) {
       ctx.save();
       ctx.globalAlpha = 0.92;
@@ -4583,21 +4632,44 @@ function drawMeteorosBoss(boss) {
       ctx.restore();
     }
   }
-  // The core eye breathes over the painted eye (offset (0,-26)
-  // in the source art).
+  // The core eye breathes over the painted eye (offset (-1,-26)
+  // in the trident art — the core sits in its octagonal housing
+  // at draft (104.5,62)).
   const coreR = 12 + Math.sin(boss.corePulse || 0) * 3;
   ctx.save();
   ctx.shadowColor = '#ff8a3c';
   ctx.shadowBlur = 20;
-  const cg = ctx.createRadialGradient(boss.x, boss.y - 26, 0, boss.x, boss.y - 26, coreR * 2);
+  const cg = ctx.createRadialGradient(boss.x - 1, boss.y - 26, 0, boss.x - 1, boss.y - 26, coreR * 2);
   cg.addColorStop(0, 'rgba(255,255,255,0.9)');
   cg.addColorStop(0.35, 'rgba(255,138,60,0.8)');
   cg.addColorStop(1, 'rgba(255,36,56,0)');
   ctx.fillStyle = cg;
   ctx.beginPath();
-  ctx.arc(boss.x, boss.y - 26, coreR * 2, 0, Math.PI * 2);
+  ctx.arc(boss.x - 1, boss.y - 26, coreR * 2, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+  // Round 21: a pod with a live telegraph charges its muzzle
+  // ring — the telegraph lines run under the hull, so the
+  // charge cue rides on top of it: a ring shrinking onto the
+  // firing pod's face as the strike nears.
+  for (const w of state.meteorWarns) {
+    if (!w.podSide || w.delay > 0) continue;
+    const part = (boss.parts || []).find((p) => p.side === w.podSide);
+    if (!part || !part.alive) continue;
+    const p = bossPartPos(boss, part);
+    const frac = w.timer / METEOR_TELEGRAPH_FRAMES;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 150, 90, ${0.55 + 0.35 * (1 - frac)})`;
+    ctx.lineWidth = 2.5;
+    if (!perfLight()) {
+      ctx.shadowColor = '#ff603c';
+      ctx.shadowBlur = 8;
+    }
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 12 + frac * 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   // The lens flares as the laser charges and burns while firing.
   if (boss.laserState === 'charge' || boss.laserState === 'lock' || boss.laserState === 'fire') {
     const lens = meteorosLensPos(boss);
@@ -5094,14 +5166,19 @@ const BOSS_FORMS = {
   cruiser: { name: 'ツインクルーザー', sprite: 'bossCruiser', scale: 3, hpMul: 1.15, homeY: 120, podDx: 40, podDy: 10 },
   avatar: { name: 'NOISEアバター', sprite: 'bossAvatar', scale: 3, hpMul: 0.9, homeY: 120 },
   mother: { name: 'マザーコア', sprite: 'motherHull', scale: 7, hpMul: 1, homeY: 86 },
-  // Round 20: METEOROS — a fortress that fills half the screen
-  // (its 2x sprite grid is 320x240, drawn at scale 1, so boxW /
-  // boxH are the literal footprint). The side launcher pods are
-  // parts (podDx/podDy/podBox locate them on the hull — they sit
-  // INSIDE the body box, so the fix-v13b routing extension is
-  // what lets bullets reach them, exactly like the mother's
-  // cannons). homeY keeps the keel at y=270, above mid-screen.
-  meteoros: { name: '隕石要塞メテオロス', sprite: 'meteoros', scale: 1, hpMul: 1, homeY: 150, boxW: 320, boxH: 240, podDx: 118, podDy: -16, podBoxW: 72, podBoxH: 84 },
+  // Round 20/21: METEOROS — a fortress that fills half the
+  // screen (its 2x sprite grid is drawn at scale 1, so boxW /
+  // boxH are the literal footprint). Round 21 trident art:
+  // 420x300. The side launcher pods are parts — podDx/podDy
+  // put the part centre on each pod's six-muzzle FACE (draft
+  // (25,98) / (184,98) -> offsets (±159,+46)); the pod box
+  // (88x168) covers the cylindrical unit from its domed crown
+  // to the nozzle. The pods sit INSIDE the body box, so the
+  // fix-v13b routing extension is what lets bullets reach
+  // them, exactly like the mother's cannons. homeY 185 puts
+  // the cannon muzzle (offset +128) at y=313 and the keel at
+  // y=335, above mid-screen.
+  meteoros: { name: '隕石要塞メテオロス', sprite: 'meteoros', scale: 1, hpMul: 1, homeY: 185, boxW: 420, boxH: 300, podDx: 159, podDy: 46, podBoxW: 88, podBoxH: 168 },
   // Round 11 final boss: NOISE本体. ~1.4x a normal boss of its
   // stage — the fight's length comes from its three phases, not
   // from a giant HP pool.
@@ -6875,9 +6952,10 @@ function resolveCollisions() {
         addPopup(state.boss.x, state.boss.y - 56, `+${bonus}`, '#ffd700');
       }
       if (defeatedForm === 'meteoros') {
-        // Round 20: the fortress dies the way it lived — big.
-        // Bursts walk the whole 320-wide hull before it goes.
-        for (const [dx, dy] of [[-120, -40], [120, -40], [-70, 30], [70, 30], [0, -70], [0, 60], [-140, 10], [140, 10]]) {
+        // Round 20/21: the fortress dies the way it lived — big.
+        // Bursts walk the whole 420-wide trident hull (pods,
+        // core, cannon) before it goes.
+        for (const [dx, dy] of [[-159, 46], [159, 46], [-120, -60], [120, -60], [0, -26], [0, 120], [-190, -10], [190, -10]]) {
           spawnExplosion(state.boss.x + dx, state.boss.y + dy, true);
         }
       }

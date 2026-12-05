@@ -125,10 +125,12 @@ for (const job of JOBS) {
   }
 }
 
-// Round 20: METEOROS is painted programmatically (its 160x120
-// draft is too large to hand-author as strings) — the painter
-// module exports the same entry shape as a lab sprite.
-collected.meteoros = require('./meteoros-sprite.js');
+// Round 20/21: METEOROS is painted programmatically (its draft
+// is too large to hand-author as strings) — the painter module
+// exports the same entry shape as a lab sprite. Round 21 swaps
+// in the user-adopted "trident fortress" redesign (210x150 draft
+// -> 420x300 built) from sprite lab 7.
+collected.meteoros = require('./meteoros-trident-sprite.js');
 
 const keys = Object.keys(collected);
 const out = `// Round 14: approved sprite sources extracted from the sprite-lab
