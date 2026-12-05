@@ -1038,16 +1038,25 @@ const SHIP_PAINT_REMAPS = {
     gold: { K: '#241a05', D: '#8a6d1f', M: '#c9962e', E: '#ffd700', L: '#fff3b0', C: '#fff7cc' },
     sakura: { K: '#2b1220', D: '#a05a80', M: '#e88bb0', E: '#ff6ea9', L: '#fff0f6', C: '#ffd7e6' },
     mono: { K: '#101010', D: '#565656', M: '#9a9a9a', E: '#cfcfcf', L: '#ffffff', C: '#e8e8e8' },
+    // Round 17: amethyst — the black hull goes deep violet, the
+    // blue edge light turns gem purple, highlights go lavender.
+    amethyst: { K: '#160a2e', D: '#3a1c66', M: '#6a3fb5', E: '#b678ff', L: '#ecd9ff', C: '#e291ff' },
   },
   speed: {
     gold: { K: '#241a05', W: '#fff7cc', H: '#ffe066', M: '#c9962e', S: '#8a6d1f', T: '#ffd700', E: '#c9962e', U: '#8a6d1f', C: '#fff3b0', B: '#ffd700', N: '#8a6d1f', G: '#fff3b0', O: '#241a05' },
     sakura: { K: '#2b1220', W: '#fff0f6', H: '#ffd7e6', M: '#e88bb0', S: '#a05a80', T: '#ff6ea9', E: '#e0528f', U: '#a05a80', C: '#fff0f6', B: '#ff8fb8', N: '#a05a80', G: '#ffd7e6', O: '#2b1220' },
     mono: { K: '#101010', W: '#ffffff', H: '#e8e8e8', M: '#9a9a9a', S: '#565656', T: '#cfcfcf', E: '#9a9a9a', U: '#565656', C: '#e8e8e8', B: '#9a9a9a', N: '#3a3a3a', G: '#ffffff', O: '#101010' },
+    // Round 17: amethyst — the white hull crystallises into
+    // lavender/violet tones, the teal accents into gem purple.
+    amethyst: { K: '#160a2e', W: '#f8f1ff', H: '#e6d4fc', M: '#b894e6', S: '#7c53b3', T: '#c77dff', E: '#9d4edd', U: '#5a189a', C: '#e0aaff', B: '#9d4edd', N: '#3c096c', G: '#e291ff', O: '#22103d' },
   },
   heavy: {
     gold: { K: '#241a05', W: '#fff7cc', H: '#ffe066', M: '#c9962e', S: '#8a6d1f', D: '#6e5410', R: '#fff3b0', O: '#ffd700', U: '#c9962e', L: '#fff7cc', B: '#241a05', F: '#8a6d1f' },
     sakura: { K: '#2b1220', W: '#fff0f6', H: '#ffd7e6', M: '#e88bb0', S: '#a05a80', D: '#7a4462', R: '#ffd7e6', O: '#ff6ea9', U: '#c24d84', L: '#fff0f6', B: '#2b1220', F: '#a05a80' },
     mono: { K: '#101010', W: '#ffffff', H: '#e8e8e8', M: '#9a9a9a', S: '#565656', D: '#3a3a3a', R: '#e8e8e8', O: '#cfcfcf', U: '#7a7a7a', L: '#ffffff', B: '#101010', F: '#565656' },
+    // Round 17: amethyst — white/grey armour becomes lavender
+    // crystal, the orange accents become gem purple / orchid.
+    amethyst: { K: '#160a2e', W: '#f8f1ff', H: '#e6d4fc', M: '#b894e6', S: '#7c53b3', D: '#4a2a7d', R: '#e291ff', O: '#b04dff', U: '#6d28b8', L: '#f3d9ff', B: '#1d0b33', F: '#5b3a8c' },
   },
 };
 const SHIP_SPR2 = {}; // skin -> { paintId -> entry }
@@ -1570,7 +1579,10 @@ const STAT_DEFAULTS = {
 function defaultProfile() {
   // Round 16: `ship` persists the selected hull (same treatment
   // the paint already got) — the run save keeps its own shape.
-  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null };
+  // Round 17: `codePaints` holds paints redeemed by code (the
+  // hidden アメジスト skin) — merged over old profiles by
+  // loadProfile, so a pre-round-17 profile simply has none.
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {} };
 }
 
 function loadProfile() {
@@ -1585,6 +1597,7 @@ function loadProfile() {
     if (typeof data.paint === 'string') base.paint = data.paint;
     if (typeof data.ship === 'string') base.ship = data.ship;
     if (data.daily && typeof data.daily === 'object') base.daily = data.daily;
+    if (data.codePaints && typeof data.codePaints === 'object') base.codePaints = data.codePaints;
     return base;
   } catch {
     return base;
@@ -1731,6 +1744,14 @@ const PAINTS = [
     id: 'mono', name: 'モノクロ', stat: 'totalGrazes', threshold: 300, condition: '実績「グレイズマスター」（グレイズ 300回）',
     remap: { h: '#e8e8e8', i: '#565656', 2: '#9a9a9a', 3: '#ffffff', k: '#cfcfcf', 8: '#7a7a7a', d: '#101010', 7: '#d8d8d8' },
   },
+  {
+    // Round 17: the hidden skin. Not stat-earned — redeemed with
+    // a code in the settings modal (see tryCodeInput). While it is
+    // locked its chip is not rendered at all: a hidden skin should
+    // not advertise itself on the title screen.
+    id: 'amethyst', name: 'アメジスト', stat: null, codeUnlock: true, condition: '隠しコードで解放される',
+    remap: { h: '#e6d4fc', i: '#7c53b3', 2: '#9d4edd', 3: '#f8f1ff', k: '#c77dff', 8: '#e291ff', d: '#160a2e', 7: '#b678ff' },
+  },
 ];
 
 function paintDefFor(id) {
@@ -1738,6 +1759,7 @@ function paintDefFor(id) {
 }
 
 function paintUnlocked(def) {
+  if (def.codeUnlock) return !!(profile.codePaints && profile.codePaints[def.id]);
   return !def.stat || (profile.stats[def.stat] || 0) >= def.threshold;
 }
 
@@ -1767,6 +1789,9 @@ function renderPaintSelector() {
   paintRowEl.innerHTML = '';
   for (const def of PAINTS) {
     const unlocked = paintUnlocked(def);
+    // Round 17: a code-locked paint stays completely hidden until
+    // it is redeemed — no greyed-out chip, no condition text.
+    if (def.codeUnlock && !unlocked) continue;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `paint-chip${state.settings.shipPaint === def.id ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
@@ -1962,7 +1987,9 @@ function openRecordsPanel() {
 
 // ---------- Round 13: debug menu (code-unlocked) ----------
 // A playtesting toolkit, sealed behind the code 8039 (typed on the
-// title screen, or entered in the title's コード入力 field). The
+// title screen, or entered in the settings modal's コード入力
+// field — which since round 17 also redeems a hidden skin code).
+// The
 // UNLOCK persists in its own localStorage key; the tool states
 // themselves (HP numbers / invincibility / infinite bombs) are
 // runtime-only and never touch the run save or the profile, so a
@@ -1997,9 +2024,15 @@ function feedDebugCodeDigit(digit) {
   if (debugCodeBuffer === DEBUG_CODE) unlockDebug();
 }
 
-function tryDebugCode(value) {
-  if (debugTools.unlocked) return;
-  if (String(value || '').trim() === DEBUG_CODE) unlockDebug();
+// Round 17: the same field also redeems the hidden skin code.
+// Codes are checked independently — the debug unlock never gates
+// the skin, and vice versa.
+const SKIN_CODE = 'AMETHYST';
+
+function tryCodeInput(value) {
+  const v = String(value || '').trim();
+  if (v === DEBUG_CODE) { unlockDebug(); return; }
+  if (v.toUpperCase() === SKIN_CODE) { unlockAmethystPaint(); return; }
   // Wrong codes do nothing — no error, no hint, no lockout.
 }
 
@@ -2012,18 +2045,43 @@ function unlockDebug() {
     // Storage unavailable: the unlock lasts for this session.
   }
   enqueueRecordToast('デバッグ', 'デバッグメニューが解放されました');
+  if (debugCodeInput) debugCodeInput.value = '';
+  updateDebugUI();
+}
+
+// Round 17: redeeming the hidden skin. The unlock is a profile
+// flag (codePaints), so it persists like every other paint; the
+// announcement rides the same gold toast channel as the PHANTOM
+// unlock, and the chip appears in the selector immediately.
+function unlockAmethystPaint() {
+  const def = paintDefFor('amethyst');
+  if (paintUnlocked(def)) { updateDebugUI(); return; }
+  if (!profile.codePaints || typeof profile.codePaints !== 'object') profile.codePaints = {};
+  profile.codePaints.amethyst = true;
+  saveProfile();
+  enqueueRecordToast('隠しスキン解放', 'アメジスト が使用可能になった！');
+  renderPaintSelector();
+  if (debugCodeInput) debugCodeInput.value = '';
   updateDebugUI();
 }
 
 function updateDebugUI() {
   if (debugOpenButton) debugOpenButton.hidden = !debugTools.unlocked;
   if (debugOpenButtonHud) debugOpenButtonHud.hidden = !debugTools.unlocked;
+  // Round 17: the field only retires once BOTH codes are
+  // redeemed — unlocking debug must not lock the player out of
+  // the skin code (the pre-round-17 UI disabled it outright).
+  const skinDone = paintUnlocked(paintDefFor('amethyst'));
   if (debugCodeState) {
-    debugCodeState.textContent = debugTools.unlocked ? 'デバッグ解放済み' : '';
+    const notes = [];
+    if (debugTools.unlocked) notes.push('デバッグ解放済み');
+    if (skinDone) notes.push('アメジスト解放済み');
+    debugCodeState.textContent = notes.join(' / ');
   }
   if (debugCodeInput) {
-    debugCodeInput.disabled = debugTools.unlocked;
-    if (debugTools.unlocked) debugCodeInput.value = '';
+    const allDone = debugTools.unlocked && skinDone;
+    debugCodeInput.disabled = allDone;
+    if (allDone) debugCodeInput.value = '';
   }
 }
 
@@ -7867,8 +7925,8 @@ if (debugOpenButtonHud) debugOpenButtonHud.addEventListener('click', openDebugMe
 if (debugMenuClose) debugMenuClose.addEventListener('click', closeDebugMenu);
 if (debugMenuPanel) debugMenuPanel.addEventListener('click', (e) => { if (e.target === debugMenuPanel) closeDebugMenu(); });
 if (debugCodeInput) {
-  debugCodeInput.addEventListener('input', () => tryDebugCode(debugCodeInput.value));
-  debugCodeInput.addEventListener('change', () => tryDebugCode(debugCodeInput.value));
+  debugCodeInput.addEventListener('input', () => tryCodeInput(debugCodeInput.value));
+  debugCodeInput.addEventListener('change', () => tryCodeInput(debugCodeInput.value));
 }
 if (dbgShowHpInput) dbgShowHpInput.addEventListener('change', () => { debugTools.showHp = dbgShowHpInput.checked; updateHud(); });
 if (dbgInvincibleInput) dbgInvincibleInput.addEventListener('change', () => { debugTools.invincible = dbgInvincibleInput.checked; });
