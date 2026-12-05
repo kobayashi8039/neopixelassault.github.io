@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEO PIXEL ASSAULT — Pixelcore Opening (Demo)</title>
+<style>
+  /* The renderer draws the low-res frame at the largest whole-number scale that fits the canvas, letterboxed,
+     at device-pixel resolution. The canvas only has to fill the window; no fonts, no external files. */
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas {
+    display: block; width: 100vw; height: 100vh; outline: none;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+  }
+  #err { position: fixed; left: 8px; bottom: 8px; color: #e66; font: 12px/1.4 monospace; white-space: pre-wrap; z-index: 40; }
+  .overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; text-align: center; z-index: 30; cursor: pointer; user-select: none; -webkit-user-select: none;
+    background: rgba(2, 4, 10, 0.45); color: #aebfd4; font-family: monospace;
+  }
+  .overlay[hidden] { display: none; }
+  .overlay .ttl { color: #e8fdff; font-size: 20px; letter-spacing: 3px; }
+  .overlay .play { color: #37e0ff; font-size: 15px; letter-spacing: 2px; animation: blink 1.2s steps(2) infinite; }
+  .overlay .note { color: #5b6b82; font-size: 11px; letter-spacing: 1px; }
+  @keyframes blink { 50% { opacity: 0.15; } }
+  #skip {
+    position: fixed; right: 14px; bottom: 14px; z-index: 30; cursor: pointer;
+    background: rgba(13, 19, 34, 0.85); color: #8ff5ff; border: 1px solid #4f6cff;
+    font: 12px monospace; letter-spacing: 2px; padding: 8px 14px;
+  }
+  #skip[hidden] { display: none; }
+  #fallback {
+    position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 16px; background: #04060d; color: #aebfd4; font-family: monospace;
+    text-align: center; padding: 16px; box-sizing: border-box;
+  }
+  #fallback[hidden] { display: none; }
+  #fallback img { max-width: min(92vw, 480px); max-height: 62vh; image-rendering: pixelated; border: 1px solid #2e3d55; }
+  #fallback .ttl { color: #e8fdff; font-size: 18px; letter-spacing: 3px; }
+  #fallback .note { color: #5b6b82; font-size: 11px; max-width: 420px; line-height: 1.7; }
+  #gstart {
+    background: #141c30; color: #e6ebf2; border: 1px solid #4f6cff; font: 14px monospace;
+    letter-spacing: 2px; padding: 12px 34px; cursor: pointer;
+  }
+  #gstart:hover { border-color: #37e0ff; color: #8ff5ff; }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="NEO PIXEL ASSAULT opening"></canvas>
+
+<div id="gate" class="overlay" hidden>
+  <div class="ttl">NEO PIXEL ASSAULT</div>
+  <div class="play">&#9654; TAP TO PLAY</div>
+  <div class="note">PIXELCORE OPENING — DEMO / SOUND ON RECOMMENDED</div>
+</div>
+
+<button id="skip" hidden>SKIP &#187;</button>
+
+<div id="fallback" hidden>
+  <div class="ttl">NEO PIXEL ASSAULT</div>
+  <img id="posterImg" src="poster.png" alt="NEO PIXEL ASSAULT title screen">
+  <div class="note">この環境では WebGL2 を利用できないため、静止画タイトルを表示しています。</div>
+  <button id="gstart" type="button">ゲームスタート</button>
+</div>
+
+<pre id="err"></pre>
+<script src="poster-data.js"></script>
+<script>
+  // Publish build: the poster is embedded as a data URI (poster-data.js) because the repo's
+  // snapshot push is text-only; use it when present, else keep poster.png (local development).
+  if (window.POSTER_DATA_URI) document.getElementById('posterImg').src = window.POSTER_DATA_URI;
+  // A startup error: say so on the page instead of a black screen.
+  addEventListener('error', (e) => { document.getElementById('err').textContent = String(e.message || e); });
+  addEventListener('unhandledrejection', (e) => { document.getElementById('err').textContent = String(e.reason && e.reason.stack || e.reason); });
+  // The fallback's start button: retry without the test parameter (in the integrated game this starts play).
+  document.getElementById('gstart').addEventListener('click', () => { location.href = location.pathname; });
+</script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
