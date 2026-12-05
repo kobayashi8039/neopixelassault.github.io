@@ -1,11 +1,11 @@
-import {createFrame,clearFrame,createFx,composite,fit,rand,clamp} from './vendor/pixelfx/src/core/index.js';
-import * as plasma from './vendor/pixelfx/src/fx/explosions/plasma-explosion.js';
-import * as big from './vendor/pixelfx/src/fx/explosions/big-explosion.js';
-import * as core from './vendor/pixelfx/src/fx/scifi/energy-core.js';
-import * as emp from './vendor/pixelfx/src/fx/scifi/emp-blast.js';
-import * as bolt from './vendor/pixelfx/src/fx/projectiles/laser-bolt.js';
-import * as hit from './vendor/pixelfx/src/fx/impacts/bullet-impact.js';
-import * as meteor from './vendor/pixelfx/src/fx/fire/meteor.js';
+import {createFrame,clearFrame,createFx,composite,fit,rand,clamp} from './vendor/pixelfx/src/core/index.js?v=2';
+import * as plasma from './vendor/pixelfx/src/fx/explosions/plasma-explosion.js?v=2';
+import * as big from './vendor/pixelfx/src/fx/explosions/big-explosion.js?v=2';
+import * as core from './vendor/pixelfx/src/fx/scifi/energy-core.js?v=2';
+import * as emp from './vendor/pixelfx/src/fx/scifi/emp-blast.js?v=2';
+import * as bolt from './vendor/pixelfx/src/fx/projectiles/laser-bolt.js?v=2';
+import * as hit from './vendor/pixelfx/src/fx/impacts/bullet-impact.js?v=2';
+import * as meteor from './vendor/pixelfx/src/fx/fire/meteor.js?v=2';
 const cyan=['#061522','#0d3659','#146b92','#26b2d0','#37e0ff','#8ff5ff','#e8fdff','#ffffff'],noise=['#220b30','#50154d','#861b75','#b72ca3','#ff4f8a','#ff8fa8','#ffd2f6','#ffffff'],warm=['#31110b','#82260d','#c94316','#ff6522','#ffae45','#ffe96d','#fff6d8','#ffffff'];
 const beam={meta:{size:[192,240],origin:[96,25],duration:2.6,fps:30,loop:false,options:{palette:noise,seed:74}},draw(p,t,o){
 const C=fit(o.palette,8),seed=o.seed,charge=clamp(t/.75);
