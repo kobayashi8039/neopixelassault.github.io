@@ -1230,6 +1230,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
    The iOS install guide line inside the settings data section, and
    the look of run-start buttons while an approved update is being
    applied (they are disabled by game.js until the reload lands). */
+.pwa-import-note { margin: 8px 0 0; font-size: 0.8rem; color: var(--text-dim); line-height: 1.5; }
 .pwa-ios-guide { margin: 8px 0 0; font-size: 0.8rem; color: var(--text-dim); line-height: 1.5; }
 .pwa-ios-guide.hidden { display: none; }
 .primary-btn[disabled],

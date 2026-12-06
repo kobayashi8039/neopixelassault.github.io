@@ -30,12 +30,42 @@
 // serving the shell from that retained previous cache (see
 // matchShell), so the game still boots and tabs still running the
 // old generation keep resolving their shell assets.
+//
+// Final review (R25/R26): three hardening steps on top of that.
+// (1) Install is idempotent per cache name and failure-safe: a
+// complete same-version cache is left untouched, and a rebuild is
+// assembled in a staging cache and swapped in only after the
+// snapshot verifies — a failed reinstall can never destroy the
+// cache the running generation is serving from. (2) Activation
+// stamps an "activated" marker into its static cache, and only a
+// marker-bearing cache (proof the generation actually activated)
+// may be retained as the fallback generation — a WAITING,
+// never-approved generation's cache never enters the fallback
+// chain. (3) Fallback is generation-UNIT: a main navigation whose
+// own generation is incomplete is answered from the previous
+// generation, and that client is pinned to the answering
+// generation for its later shell requests, so a page never runs
+// one generation's HTML over another generation's scripts.
 
-const CACHE_VERSION = '25.0.2';
+const CACHE_VERSION = '25.0.3';
 const STATIC_CACHE = `neo-pixel-assault-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `neo-pixel-assault-runtime-${CACHE_VERSION}`;
 const KNOWN_CACHES = [STATIC_CACHE, RUNTIME_CACHE];
 const CACHE_PREFIX = 'neo-pixel-assault-';
+
+// R26: entry written into a static cache by its own activate
+// handler once the generation is known complete. Its presence is
+// the only proof a cache's generation was ever approved and
+// activated; findRetainedStaticCache relies on it (with one
+// documented legacy exception for pre-marker generations).
+const ACTIVATED_MARKER_URL = './.pwa-generation-activated';
+
+// R25: a rebuild during install is assembled under this name and
+// swapped into STATIC_CACHE only after it verifies, so a failed
+// reinstall leaves the working cache untouched. Never served
+// from, never retained (excluded in findRetainedStaticCache),
+// and cleaned up by the next activate.
+const INSTALL_STAGING_CACHE = `${STATIC_CACHE}-install`;
 
 // P2: cross-origin (CDN) runtime fetches get an abort timeout so a
 // hung connection can neither stall the opening film nor the SW
@@ -167,38 +197,87 @@ function scheduleRuntimeTrim() {
     .finally(() => { runtimeTrimScheduled = false; });
 }
 
-// --- Generation fallback (R18 / R19) -------------------------------
-// The newest static cache of a PREVIOUS generation that still
-// holds a shell (its index.html), or null. Activation retains
-// exactly this one cache; every other old cache is deleted.
+// --- Generation fallback (R18 / R19 / R26) -------------------------
+// True when `cache` holds the complete required shell AND its
+// game.js carries this worker's version (the R22 generation
+// check). Used at install time (idempotent reinstalls, staged
+// snapshot verification) — activation runs the same completeness
+// half inline because it must report WHICH entries are missing.
+async function staticSnapshotOk(cache) {
+  for (const url of REQUIRED_PRECACHE_URLS) {
+    if (!(await cache.match(url))) return false;
+  }
+  const shellScript = await cache.match('./game.js?v=noise-v4-1');
+  const shellText = shellScript ? await shellScript.text() : '';
+  const buildMatch = /const BUILD_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/.exec(shellText);
+  return !!buildMatch && buildMatch[1] === CACHE_VERSION;
+}
+
+// The static cache of the previous ACTIVATED generation, or null.
+// Activation retains exactly this one cache; every other old cache
+// is deleted. R26: a cache qualifies by carrying the activation
+// marker its own activate handler wrote — a cache left behind by
+// a WAITING (never approved) worker has no marker and is never
+// retained or served from. Legacy exception: generations installed
+// before the marker existed (25.0.2 and earlier) carry none, so if
+// NO marker-bearing cache exists, the newest other static cache
+// holding a shell is assumed to be the previously activated one.
+// That assumption can theoretically misidentify a never-approved
+// cache from that era; it disappears permanently once a
+// marker-era generation has activated. See docs/pwa.md.
 async function findRetainedStaticCache() {
   const names = await caches.keys();
   const others = names
-    .filter((name) => name.startsWith(`${CACHE_PREFIX}static-`) && name !== STATIC_CACHE)
+    .filter((name) => name.startsWith(`${CACHE_PREFIX}static-`)
+      && name !== STATIC_CACHE
+      && !name.endsWith('-install'))
     .reverse();
+  let legacy = null;
   for (const name of others) {
     const cache = await caches.open(name);
-    if (await cache.match('./index.html')) return name;
+    if (await cache.match(ACTIVATED_MARKER_URL)) return name;
+    if (!legacy && (await cache.match('./index.html'))) legacy = name;
   }
-  return null;
+  return legacy;
 }
 
-// Shell lookup across generations, exact URL: this generation's
-// static cache first, then any retained previous static caches
-// (newest first). R18: if the active generation's own cache is
-// incomplete (entries evicted, or the broken cache discarded at
-// activate), the previous generation serves instead of stranding
-// the player. R19: a tab still running the old generation keeps
-// resolving shell assets after the switch for the same reason.
-async function matchShell(request) {
-  const names = await caches.keys();
-  const others = names
-    .filter((name) => name.startsWith(`${CACHE_PREFIX}static-`) && name !== STATIC_CACHE)
-    .reverse();
-  for (const name of [STATIC_CACHE, ...others]) {
+// R26: per-client generation pin. When a client's main navigation
+// is answered by a fallback generation (its own generation's
+// cache was incomplete), the client is pinned to the answering
+// generation: its later shell requests resolve there FIRST, so
+// the page runs one whole generation — never one generation's
+// HTML over another's scripts. Pins live in worker memory only;
+// a worker restart simply returns every client to the default
+// order below, which is still generation-safe for complete
+// caches (the common case by far).
+const shellPins = new Map();
+function pinShellClient(clientId, cacheName) {
+  if (!clientId) return;
+  if (shellPins.size > 100) shellPins.delete(shellPins.keys().next().value);
+  shellPins.set(clientId, cacheName);
+}
+
+// Shell lookup across generations, exact URL. Order: the client's
+// pinned generation (if any), this generation's static cache,
+// then the retained previous ACTIVATED generation — never a
+// waiting generation's cache (R26). Returns the response and the
+// name of the cache that answered, or null. R18: if the active
+// generation's own cache is incomplete (entries evicted, or the
+// broken cache discarded at activate), the previous generation
+// serves instead of stranding the player. R19: a tab still
+// running the old generation keeps resolving shell assets after
+// the switch for the same reason.
+async function matchShell(request, clientId) {
+  const order = [];
+  const pin = clientId ? shellPins.get(clientId) : null;
+  if (pin) order.push(pin);
+  order.push(STATIC_CACHE);
+  const retained = await findRetainedStaticCache();
+  if (retained) order.push(retained);
+  for (const name of [...new Set(order)]) {
     const cache = await caches.open(name);
     const hit = await cache.match(request);
-    if (hit) return hit;
+    if (hit) return { response: hit, cacheName: name };
   }
   return null;
 }
@@ -209,35 +288,61 @@ self.addEventListener('install', (event) => {
   // below), so a run in progress is never interrupted by an update.
   event.waitUntil(
     (async () => {
-      // Required shell: one atomic batch, fetched with cache
-      // 'reload' so the snapshot is as fresh as the origin can make
-      // it (no HTTP-cache skew inside the generation). Any failure
-      // rejects the install — see REQUIRED_PRECACHE_URLS above —
-      // and the failed generation's cache is removed again so a
-      // discarded update leaves nothing behind.
-      const staticCache = await caches.open(STATIC_CACHE);
-      try {
-        await staticCache.addAll(
-          REQUIRED_PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' }))
-        );
-        // R22: generation consistency of the snapshot itself. The
-        // precached game.js must carry THIS worker's version as
-        // its BUILD_VERSION — the two are bumped together in every
-        // release, so a mismatch means a deploy landed mid-install
-        // (new sw.js, old game.js, or vice versa) and the batch,
-        // though complete, mixes generations. Fail the install and
-        // discard the cache rather than ever serving it.
-        const shellScript = await staticCache.match('./game.js?v=noise-v4-1');
-        const shellText = shellScript ? await shellScript.text() : '';
-        const buildMatch = /const BUILD_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/.exec(shellText);
-        if (!buildMatch || buildMatch[1] !== CACHE_VERSION) {
-          throw new Error(
-            `precache generation mismatch: game.js BUILD_VERSION=${buildMatch && buildMatch[1]} vs CACHE_VERSION=${CACHE_VERSION}`
+      // Required shell, R25 edition. Two cases:
+      //
+      // (a) Same-version reinstall: a worker whose bytes changed
+      // but whose CACHE_VERSION did not (a logic-only sw.js fix)
+      // installs into the SAME cache name the running generation
+      // is serving from. If that cache already holds this exact
+      // generation — complete, versions matching — it is left
+      // completely untouched: rebuilding it could only risk the
+      // working cache for zero gain.
+      //
+      // (b) Rebuild: the batch is fetched with cache 'reload' (no
+      // HTTP-cache skew inside the generation) into a STAGING
+      // cache, verified there — completeness plus the R22 check
+      // that the precached game.js carries THIS worker's version
+      // as its BUILD_VERSION (a mismatch means a deploy landed
+      // mid-install and the batch mixes generations) — and only
+      // then swapped into place. Any failure rejects the install,
+      // the staging cache is removed, and the cache the running
+      // generation serves from is never touched: a failed
+      // reinstall cannot destroy a working cache.
+      const existing = await caches.open(STATIC_CACHE);
+      const existingCount = (await existing.keys()).length;
+      if (await staticSnapshotOk(existing)) {
+        console.log('[sw] static cache already holds this generation; shell rebuild skipped');
+      } else {
+        await caches.delete(INSTALL_STAGING_CACHE);
+        const staging = await caches.open(INSTALL_STAGING_CACHE);
+        try {
+          await staging.addAll(
+            REQUIRED_PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' }))
           );
+          if (!(await staticSnapshotOk(staging))) {
+            throw new Error(
+              `precache generation mismatch: cached game.js BUILD_VERSION does not equal CACHE_VERSION=${CACHE_VERSION}`
+            );
+          }
+        } catch (err) {
+          await caches.delete(INSTALL_STAGING_CACHE);
+          // If the target cache was empty when this install
+          // arrived (in practice: created empty by the probe
+          // above, for a generation that never activated), remove
+          // it again so a discarded update leaves nothing behind.
+          // A cache that HELD entries is never deleted here — the
+          // staging design means the failed rebuild wrote nothing
+          // into it, and it stays exactly as it was.
+          if (existingCount === 0) await caches.delete(STATIC_CACHE);
+          throw err;
         }
-      } catch (err) {
         await caches.delete(STATIC_CACHE);
-        throw err;
+        const target = await caches.open(STATIC_CACHE);
+        for (const url of REQUIRED_PRECACHE_URLS) {
+          const staged = await staging.match(url);
+          if (staged) await target.put(url, staged);
+        }
+        await caches.delete(INSTALL_STAGING_CACHE);
       }
       // Optional warm-up: one failure must not kill the install.
       const runtimeCache = await caches.open(RUNTIME_CACHE);
@@ -277,8 +382,14 @@ self.addEventListener('activate', (event) => {
       const retained = await findRetainedStaticCache();
       const names = await caches.keys();
       if (missing.length === 0) {
-        // Complete: delete every cache of ours except the current
-        // pair and the one retained previous static cache.
+        // Complete: stamp this generation as ACTIVATED (R26) —
+        // the marker is what entitles this cache to be retained
+        // as the next generation's fallback — then delete every
+        // cache of ours except the current pair and the one
+        // retained previous static cache.
+        await safePut(staticCache, ACTIVATED_MARKER_URL, new Response(CACHE_VERSION, {
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        }));
         await Promise.all(
           names
             .filter((name) => name.startsWith(CACHE_PREFIX) && !KNOWN_CACHES.includes(name) && name !== retained)
@@ -323,16 +434,36 @@ function isMainPage(url) {
   return url.pathname === scopePath || url.pathname === `${scopePath}index.html`;
 }
 
-async function serveMainNavigation(request) {
+async function serveMainNavigation(request, clientId) {
   // Cache-first (R01): the active worker's generation of the shell
-  // is served as-is until the player approves an update. The
-  // lookup goes through matchShell, so a generation whose own
-  // cache is incomplete falls back to the retained previous
-  // generation instead of failing (R18).
-  const shellHit = (await matchShell(request)) ||
-    (await matchShell('./index.html')) ||
-    (await matchShell('./'));
-  if (shellHit) return shellHit;
+  // is served as-is until the player approves an update.
+  //
+  // Generation-UNIT fallback (R26): completeness of the own
+  // static cache is judged HERE, once per navigation — not per
+  // asset. If the own generation is complete it answers (the
+  // normal case); if even one required entry is missing (storage
+  // eviction after activate), the navigation is answered by the
+  // retained previous generation AS A UNIT and the client is
+  // pinned to it, so the scripts the page then requests resolve
+  // from that same generation instead of mixing per URL.
+  const ownCache = await caches.open(STATIC_CACHE);
+  let ownComplete = true;
+  for (const url of REQUIRED_PRECACHE_URLS) {
+    if (!(await ownCache.match(url))) { ownComplete = false; break; }
+  }
+  const retained = await findRetainedStaticCache();
+  const order = ownComplete ? [STATIC_CACHE, retained] : [retained, STATIC_CACHE];
+  for (const name of order) {
+    if (!name) continue;
+    const cache = await caches.open(name);
+    const hit = (await cache.match(request)) ||
+      (await cache.match('./index.html')) ||
+      (await cache.match('./'));
+    if (hit) {
+      pinShellClient(clientId, name);
+      return hit;
+    }
+  }
   const runtimeCache = await caches.open(RUNTIME_CACHE);
   const runtimeHit = await runtimeCache.match(request);
   if (runtimeHit) return runtimeHit;
@@ -385,13 +516,16 @@ async function cdnCacheFirst(request) {
   return response;
 }
 
-async function sameOriginCacheFirst(request) {
-  // Shell assets resolve across generations (R19): this
-  // generation's static cache, then the retained previous one —
-  // a tab still running the old generation keeps working after
-  // the switch — then the runtime cache, then the network.
-  const staticHit = await matchShell(request);
-  if (staticHit) return staticHit;
+async function sameOriginCacheFirst(request, clientId) {
+  // Shell assets resolve across generations (R19/R26): the
+  // client's pinned generation first (R26 — a page that booted
+  // from the fallback generation keeps resolving there), then
+  // this generation's static cache, then the retained previous
+  // ACTIVATED one — a tab still running the old generation keeps
+  // working after the switch — then the runtime cache, then the
+  // network. A waiting generation's cache is never consulted.
+  const staticHit = await matchShell(request, clientId);
+  if (staticHit) return staticHit.response;
   const runtimeCache = await caches.open(RUNTIME_CACHE);
   const runtimeHit = await runtimeCache.match(request);
   if (runtimeHit) return runtimeHit;
@@ -494,7 +628,7 @@ self.addEventListener('fetch', (event) => {
   // served its own generation's shell (R01); every other page under
   // this scope is cached strictly under its own URL.
   if (request.mode === 'navigate') {
-    event.respondWith(isMainPage(url) ? serveMainNavigation(request) : serveOtherNavigation(request));
+    event.respondWith(isMainPage(url) ? serveMainNavigation(request, event.clientId) : serveOtherNavigation(request));
     return;
   }
 
@@ -513,7 +647,7 @@ self.addEventListener('fetch', (event) => {
   // for approval the running page keeps receiving exactly the
   // generation it booted with.
   if (url.origin === self.location.origin) {
-    event.respondWith(sameOriginCacheFirst(request));
+    event.respondWith(sameOriginCacheFirst(request, event.clientId));
     return;
   }
 

@@ -113,7 +113,7 @@ const SAVE_KEY = 'neo-pixel-assault-save-v2';
 // MUST match CACHE_VERSION in sw.js — the two are the single bump
 // point for a release (see docs/pwa.md). Bump both, in one commit,
 // whenever any cached file changes.
-const BUILD_VERSION = '25.0.2';
+const BUILD_VERSION = '25.0.3';
 // Round 25 review (R03e): the save-import freeze flag. Declared
 // with var at the top on purpose: the boot sequence reaches
 // saveProfile() (via ensureDaily) BEFORE the PWA section at the
@@ -10384,7 +10384,7 @@ async function performSaveImport(writes) {
     setSaveDataFeedback('読み込みを中止しました：このゲームが他のタブ／ウィンドウで開かれています。そちらを閉じてから読み込んでください。現在のセーブは変更されていません。');
     return;
   }
-  if (!window.confirm('現在のセーブデータを、読み込んだファイルで上書きします。ファイルに含まれないデータは現在のまま残ります。よろしいですか？')) {
+  if (!window.confirm('読み込む前に、このゲームを開いている他のタブ・ウィンドウをすべて閉じてください。\n\n現在のセーブデータを、読み込んだファイルで上書きします。ファイルに含まれないデータは現在のまま残ります。よろしいですか？')) {
     setSaveDataFeedback('読み込みをキャンセルしました。');
     return;
   }

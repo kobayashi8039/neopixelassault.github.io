@@ -299,6 +299,10 @@
             <button id="importSaveButton" type="button" class="ghost-btn">セーブを読み込み</button>
             <input id="importSaveFile" type="file" accept="application/json,.json" class="hidden" />
           </div>
+          <!-- Final review: the close-other-tabs instruction must
+               be visible BEFORE an import is attempted (the R16
+               detection in game.js is the enforcement backstop). -->
+          <p class="pwa-import-note">セーブの読み込み（インポート）の前に、このゲームを開いている他のタブ・ウィンドウをすべて閉じてください。</p>
           <!-- Round 25 review (P3): iOS has no programmatic install
                prompt, so the settings carry the manual steps. Shown
                by game.js on iOS (or when the install button is used
