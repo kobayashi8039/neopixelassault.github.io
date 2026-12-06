@@ -71,7 +71,11 @@ const sleep = lib.sleep;
   const navsBeforeUpdate = navigations;
 
   // Publish v2: bump the staged CACHE_VERSION and ask for an update.
+  // A well-formed release bumps BUILD_VERSION in game.js too —
+  // since R22 the worker refuses to install a mixed snapshot.
   fs.writeFileSync(swPath, lib.setSwVersion(originalSw, V2));
+  const gamePath = path.join(siteDir, 'game.js');
+  fs.writeFileSync(gamePath, lib.setBuildVersion(fs.readFileSync(gamePath, 'utf8'), V2));
   await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.getRegistration();
     await reg.update();
@@ -119,7 +123,12 @@ const sleep = lib.sleep;
     profile: JSON.parse(localStorage.getItem('neo-pixel-assault-profile-v1') || 'null'),
     controlled: !!navigator.serviceWorker.controller,
   }));
-  check('new caches only (bumped version), old ones deleted', v2.names.length >= 1 && v2.names.every((n) => n.includes(V2)), v2.names.join(','));
+  // R18: exactly one previous-generation STATIC cache is retained
+  // as the fallback; every other old cache must be gone.
+  const retainedOld = v2.names.filter((n) => !n.includes(V2));
+  check('new generation caches live; at most the one retained previous static cache remains',
+    v2.names.some((n) => n.includes(V2)) && retainedOld.length <= 1 && retainedOld.every((n) => n.includes('static')),
+    v2.names.join(','));
   // The run save's content legitimately belongs to the run started
   // above; what must survive the update is the storage itself and
   // the profile markers the game adopted at boot.

@@ -67,6 +67,10 @@ async function publishSwUpdate(page, siteDir, version) {
   const swPath = path.join(siteDir, 'sw.js');
   const current = fs.readFileSync(swPath, 'utf8');
   fs.writeFileSync(swPath, lib.setSwVersion(current, version));
+  // A well-formed release bumps BOTH version constants — since
+  // R22 the worker rejects a snapshot whose game.js disagrees.
+  const gamePath = path.join(siteDir, 'game.js');
+  fs.writeFileSync(gamePath, lib.setBuildVersion(fs.readFileSync(gamePath, 'utf8'), version));
   await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.getRegistration();
     await reg.update();
@@ -172,7 +176,12 @@ async function publishSwUpdate(page, siteDir, version) {
     check('the approved update reloads into the new generation', reloaded);
     await sleep(2500);
     const names = await page.evaluate(async () => caches.keys());
-    check('new caches only after approval', names.length >= 1 && names.every((n) => n.includes(V2)), names.join(','));
+    // R18: one previous-generation static cache is retained as
+    // the fallback; everything else old must be gone.
+    const retainedOld = names.filter((n) => !n.includes(V2));
+    check('new generation live after approval (one retained previous static cache allowed, R18)',
+      names.some((n) => n.includes(V2)) && retainedOld.length <= 1 && retainedOld.every((n) => n.includes('static')),
+      names.join(','));
     await browser.close();
     server.close();
   }

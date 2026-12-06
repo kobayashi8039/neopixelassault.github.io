@@ -22,8 +22,16 @@
 // the new worker take over and serve its own generation. See
 // docs/pwa.md for the residual risks (first load during a deploy,
 // sw.js discovery lag through HTTP caches).
+//
+// Generation fallback (second review, R18/R19): activation keeps
+// exactly ONE previous generation's static cache. If a new
+// generation's static cache turns out incomplete at activate time,
+// the broken cache is discarded and the fetch handler keeps
+// serving the shell from that retained previous cache (see
+// matchShell), so the game still boots and tabs still running the
+// old generation keep resolving their shell assets.
 
-const CACHE_VERSION = '25.0.1';
+const CACHE_VERSION = '25.0.2';
 const STATIC_CACHE = `neo-pixel-assault-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `neo-pixel-assault-runtime-${CACHE_VERSION}`;
 const KNOWN_CACHES = [STATIC_CACHE, RUNTIME_CACHE];
@@ -33,6 +41,16 @@ const CACHE_PREFIX = 'neo-pixel-assault-';
 // hung connection can neither stall the opening film nor the SW
 // install warm-up; the cache fallback (or the page's own failsafe)
 // takes over instead.
+//
+// R24 — the timeout's exact scope: it covers EVERY fetch this
+// worker issues to the CDN, which is all of them by construction —
+// the install warm-up (warm()) and runtime cache misses
+// (cdnCacheFirst) both go through fetchWithTimeout, and no other
+// code path in this worker fetches cross-origin. What it cannot
+// cover is a page that is not yet SW-controlled (a first visit):
+// its module imports are plain browser loads that no worker can
+// intercept. Once a page is controlled, every CDN request it makes
+// is a worker fetch and is covered. See docs/pwa.md.
 const CDN_FETCH_TIMEOUT_MS = 8000;
 
 // P3: the runtime cache is bounded. Cache Storage keys come back in
@@ -135,6 +153,56 @@ async function trimRuntimeCache() {
   }
 }
 
+// R23: the runtime cap is also enforced during normal use, not
+// only at install/activate: after a runtime put, a trim is
+// scheduled (throttled to one in flight) and runs asynchronously —
+// trimRuntimeCache itself no-ops while the cache is under the cap,
+// so the common case costs one keys() listing.
+let runtimeTrimScheduled = false;
+function scheduleRuntimeTrim() {
+  if (runtimeTrimScheduled) return;
+  runtimeTrimScheduled = true;
+  trimRuntimeCache()
+    .catch(() => {})
+    .finally(() => { runtimeTrimScheduled = false; });
+}
+
+// --- Generation fallback (R18 / R19) -------------------------------
+// The newest static cache of a PREVIOUS generation that still
+// holds a shell (its index.html), or null. Activation retains
+// exactly this one cache; every other old cache is deleted.
+async function findRetainedStaticCache() {
+  const names = await caches.keys();
+  const others = names
+    .filter((name) => name.startsWith(`${CACHE_PREFIX}static-`) && name !== STATIC_CACHE)
+    .reverse();
+  for (const name of others) {
+    const cache = await caches.open(name);
+    if (await cache.match('./index.html')) return name;
+  }
+  return null;
+}
+
+// Shell lookup across generations, exact URL: this generation's
+// static cache first, then any retained previous static caches
+// (newest first). R18: if the active generation's own cache is
+// incomplete (entries evicted, or the broken cache discarded at
+// activate), the previous generation serves instead of stranding
+// the player. R19: a tab still running the old generation keeps
+// resolving shell assets after the switch for the same reason.
+async function matchShell(request) {
+  const names = await caches.keys();
+  const others = names
+    .filter((name) => name.startsWith(`${CACHE_PREFIX}static-`) && name !== STATIC_CACHE)
+    .reverse();
+  for (const name of [STATIC_CACHE, ...others]) {
+    const cache = await caches.open(name);
+    const hit = await cache.match(request);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 self.addEventListener('install', (event) => {
   // No skipWaiting here: a new worker WAITS until the page's update
   // notice is accepted by the player (see the message handler
@@ -152,6 +220,21 @@ self.addEventListener('install', (event) => {
         await staticCache.addAll(
           REQUIRED_PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' }))
         );
+        // R22: generation consistency of the snapshot itself. The
+        // precached game.js must carry THIS worker's version as
+        // its BUILD_VERSION — the two are bumped together in every
+        // release, so a mismatch means a deploy landed mid-install
+        // (new sw.js, old game.js, or vice versa) and the batch,
+        // though complete, mixes generations. Fail the install and
+        // discard the cache rather than ever serving it.
+        const shellScript = await staticCache.match('./game.js?v=noise-v4-1');
+        const shellText = shellScript ? await shellScript.text() : '';
+        const buildMatch = /const BUILD_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/.exec(shellText);
+        if (!buildMatch || buildMatch[1] !== CACHE_VERSION) {
+          throw new Error(
+            `precache generation mismatch: game.js BUILD_VERSION=${buildMatch && buildMatch[1]} vs CACHE_VERSION=${CACHE_VERSION}`
+          );
+        }
       } catch (err) {
         await caches.delete(STATIC_CACHE);
         throw err;
@@ -182,26 +265,39 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // R05: only a COMPLETE new generation may replace the old
-      // one. If the new static cache lost a required entry between
-      // install and activate (storage eviction…), the old caches
-      // stay — the old worker's generation remains fully available
-      // as the fallback instead of stranding the player with a
-      // half-empty shell.
+      // R05 + R18: only a COMPLETE new generation may replace the
+      // old one, and exactly ONE previous generation's static
+      // cache is retained either way (see findRetainedStaticCache)
+      // as the fallback the fetch handler serves from.
       const staticCache = await caches.open(STATIC_CACHE);
       const missing = [];
       for (const url of REQUIRED_PRECACHE_URLS) {
         if (!(await staticCache.match(url))) missing.push(url);
       }
+      const retained = await findRetainedStaticCache();
+      const names = await caches.keys();
       if (missing.length === 0) {
-        const names = await caches.keys();
+        // Complete: delete every cache of ours except the current
+        // pair and the one retained previous static cache.
         await Promise.all(
           names
-            .filter((name) => name.startsWith(CACHE_PREFIX) && !KNOWN_CACHES.includes(name))
+            .filter((name) => name.startsWith(CACHE_PREFIX) && !KNOWN_CACHES.includes(name) && name !== retained)
             .map((name) => caches.delete(name))
         );
       } else {
-        console.warn('[sw] static cache incomplete, keeping old caches. Missing:', missing.join(', '));
+        // The new static cache lost a required entry between
+        // install and activate (storage eviction…). R18: discard
+        // the broken cache outright and keep the previous
+        // generation — matchShell falls back to the retained
+        // cache, so the game still boots instead of stranding the
+        // player with a half-empty shell.
+        console.warn('[sw] static cache incomplete, discarding it; previous generation retained. Missing:', missing.join(', '));
+        await caches.delete(STATIC_CACHE);
+        await Promise.all(
+          names
+            .filter((name) => name.startsWith(CACHE_PREFIX) && name !== retained && name !== RUNTIME_CACHE)
+            .map((name) => caches.delete(name))
+        );
       }
       await trimRuntimeCache();
       await self.clients.claim();
@@ -229,11 +325,13 @@ function isMainPage(url) {
 
 async function serveMainNavigation(request) {
   // Cache-first (R01): the active worker's generation of the shell
-  // is served as-is until the player approves an update.
-  const staticCache = await caches.open(STATIC_CACHE);
-  const shellHit = (await staticCache.match(request)) ||
-    (await staticCache.match('./index.html')) ||
-    (await staticCache.match('./'));
+  // is served as-is until the player approves an update. The
+  // lookup goes through matchShell, so a generation whose own
+  // cache is incomplete falls back to the retained previous
+  // generation instead of failing (R18).
+  const shellHit = (await matchShell(request)) ||
+    (await matchShell('./index.html')) ||
+    (await matchShell('./'));
   if (shellHit) return shellHit;
   const runtimeCache = await caches.open(RUNTIME_CACHE);
   const runtimeHit = await runtimeCache.match(request);
@@ -246,6 +344,7 @@ async function serveMainNavigation(request) {
     const response = await fetch(request);
     if (response && response.ok) {
       await safePut(runtimeCache, request, response.clone());
+      scheduleRuntimeTrim();
     }
     return response;
   } catch (err) {
@@ -262,6 +361,7 @@ async function serveOtherNavigation(request) {
     const response = await fetch(request);
     if (response && response.ok) {
       await safePut(runtimeCache, request.url, response.clone());
+      scheduleRuntimeTrim();
     }
     return response;
   } catch (err) {
@@ -280,13 +380,17 @@ async function cdnCacheFirst(request) {
   const response = await fetchWithTimeout(request, CDN_FETCH_TIMEOUT_MS);
   if (response && (response.ok || response.type === 'opaque')) {
     await safePut(cache, request, response.clone());
+    scheduleRuntimeTrim();
   }
   return response;
 }
 
 async function sameOriginCacheFirst(request) {
-  const staticCache = await caches.open(STATIC_CACHE);
-  const staticHit = await staticCache.match(request);
+  // Shell assets resolve across generations (R19): this
+  // generation's static cache, then the retained previous one —
+  // a tab still running the old generation keeps working after
+  // the switch — then the runtime cache, then the network.
+  const staticHit = await matchShell(request);
   if (staticHit) return staticHit;
   const runtimeCache = await caches.open(RUNTIME_CACHE);
   const runtimeHit = await runtimeCache.match(request);
@@ -294,6 +398,7 @@ async function sameOriginCacheFirst(request) {
   const response = await fetch(request);
   if (response && (response.ok || response.type === 'opaque')) {
     await safePut(runtimeCache, request, response.clone());
+    scheduleRuntimeTrim();
   }
   return response;
 }
@@ -342,6 +447,7 @@ async function serveMediaRange(request) {
     if (!full) return new Response(null, { status: 502, statusText: 'Bad Gateway' });
     if (!full.ok) return full;
     await safePut(cache, request.url, full.clone());
+    scheduleRuntimeTrim();
   }
   const blob = await full.blob();
   const type = blob.type || 'audio/mpeg';

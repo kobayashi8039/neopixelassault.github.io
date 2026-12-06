@@ -289,6 +289,10 @@
         <div class="pwa-data-section">
           <h4>アプリ / データ</h4>
           <p class="pwa-version-line">バージョン: <span id="appVersion">-</span></p>
+          <!-- Round 25 second review (R21): developer-facing warning
+               shown by game.js when the deployed sw.js CACHE_VERSION
+               and this build's BUILD_VERSION disagree. -->
+          <p id="pwaVersionWarning" class="debug-code-feedback hidden" aria-live="polite"></p>
           <div class="pwa-data-row">
             <button id="installAppButton" type="button" class="ghost-btn hidden">アプリをインストール</button>
             <button id="exportSaveButton" type="button" class="ghost-btn">セーブを書き出し</button>

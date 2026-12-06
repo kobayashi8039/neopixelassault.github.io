@@ -113,7 +113,7 @@ const SAVE_KEY = 'neo-pixel-assault-save-v2';
 // MUST match CACHE_VERSION in sw.js — the two are the single bump
 // point for a release (see docs/pwa.md). Bump both, in one commit,
 // whenever any cached file changes.
-const BUILD_VERSION = '25.0.1';
+const BUILD_VERSION = '25.0.2';
 // Round 25 review (R03e): the save-import freeze flag. Declared
 // with var at the top on purpose: the boot sequence reaches
 // saveProfile() (via ensureDaily) BEFORE the PWA section at the
@@ -9818,6 +9818,31 @@ let pwaUpdateApplying = false;
 function pwaStartLocked() {
   return pwaUpdateApplying;
 }
+// Second review (R20): if the approved activation never lands —
+// controllerchange does not arrive — the start lock must not hold
+// the game hostage forever. After this timeout the lock is
+// released, the start buttons come back, and the still-waiting
+// worker can be applied again from the still-visible notice.
+const PWA_APPLY_TIMEOUT_MS = 10000;
+let pwaApplyTimer = null;
+const pwaUpdateTextEl = pwaUpdateNotice ? pwaUpdateNotice.querySelector('.pwa-update-text') : null;
+const PWA_UPDATE_DEFAULT_TEXT = pwaUpdateTextEl ? pwaUpdateTextEl.textContent : '';
+let pwaUpdateNoticeTextOverride = null;
+
+function setPwaStartButtonsDisabled(disabled) {
+  for (const btn of [startButton, continueButton, endlessButton, bossRushButton]) {
+    if (btn) btn.disabled = disabled;
+  }
+}
+
+function releasePwaApplyLock() {
+  if (pwaApplyTimer) { window.clearTimeout(pwaApplyTimer); pwaApplyTimer = null; }
+  pwaUpdateApplying = false;
+  pwaReloadArmed = false;
+  setPwaStartButtonsDisabled(false);
+  pwaUpdateNoticeTextOverride = '更新を適用できませんでした。お手数ですが、もう一度「更新する」を押してください。';
+  refreshPwaUpdateNotice();
+}
 
 // "In play" for update purposes (R02): not just an actively ticking
 // run — the intro/briefing cutscenes, a boss rush, the pause
@@ -9845,6 +9870,7 @@ function refreshPwaUpdateNotice() {
     return;
   }
   pwaUpdateNotice.classList.remove('hidden');
+  if (pwaUpdateTextEl) pwaUpdateTextEl.textContent = pwaUpdateNoticeTextOverride || PWA_UPDATE_DEFAULT_TEXT;
   if (pwaUpdateButton) pwaUpdateButton.classList.toggle('hidden', pwaRunInProgress());
 }
 
@@ -9870,11 +9896,24 @@ if (pwaUpdateButton) {
     // because the player explicitly asked for it. From here on,
     // run starts are locked until the reload (pwaStartLocked).
     pwaUpdateApplying = true;
-    for (const btn of [startButton, continueButton, endlessButton, bossRushButton]) {
-      if (btn) btn.disabled = true;
-    }
+    setPwaStartButtonsDisabled(true);
     pwaReloadArmed = true;
-    pwaWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    pwaUpdateNoticeTextOverride = null;
+    try {
+      pwaWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    } catch {
+      releasePwaApplyLock();
+      return;
+    }
+    // R20: arm the give-up timer. If the activation lands, the
+    // controllerchange handler clears this and reloads; if it
+    // never lands, the lock is released and the player can retry
+    // (the worker is still waiting) or just keep playing.
+    if (pwaApplyTimer) window.clearTimeout(pwaApplyTimer);
+    pwaApplyTimer = window.setTimeout(() => {
+      pwaApplyTimer = null;
+      if (pwaUpdateApplying) releasePwaApplyLock();
+    }, PWA_APPLY_TIMEOUT_MS);
   });
 }
 if (pwaUpdateDismiss) {
@@ -9886,12 +9925,14 @@ if (pwaUpdateDismiss) {
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (pwaApplyTimer) { window.clearTimeout(pwaApplyTimer); pwaApplyTimer = null; }
     if (pwaReloadArmed) window.location.reload();
   });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').then((registration) => {
       if (registration.waiting && navigator.serviceWorker.controller) {
         pwaWaitingWorker = registration.waiting;
+        pwaUpdateNoticeTextOverride = null;
         refreshPwaUpdateNotice();
       }
       registration.addEventListener('updatefound', () => {
@@ -9903,6 +9944,7 @@ if ('serviceWorker' in navigator) {
           if (installing.state === 'installed' && navigator.serviceWorker.controller) {
             pwaWaitingWorker = installing;
             pwaUpdateDismissed = false;
+            pwaUpdateNoticeTextOverride = null;
             refreshPwaUpdateNotice();
           }
         });
@@ -9918,6 +9960,36 @@ if ('serviceWorker' in navigator) {
     });
   });
 }
+
+// --- Runtime version self-check (second review, R21) --------------
+// check-version-sync.js guards the bump in QA; this guards it in
+// the field, because the bump is a manual two-place edit and humans
+// forget. On load, fetch the deployed sw.js bypassing every cache
+// and compare its CACHE_VERSION with this build's BUILD_VERSION.
+// A mismatch only warns — a console.warn plus a developer-facing
+// line in the settings modal — and never blocks play. Caveat: while
+// an update is waiting for approval, the deployed sw.js is
+// legitimately NEWER than the running build, so the warning can
+// also appear in that window; it is a developer signal, not a
+// player error. See docs/pwa.md.
+const pwaVersionWarningEl = document.getElementById('pwaVersionWarning');
+window.addEventListener('load', () => {
+  if (typeof fetch !== 'function') return;
+  fetch('sw.js?pwa-version-check=1', { cache: 'no-store' })
+    .then((response) => (response && response.ok ? response.text() : null))
+    .then((text) => {
+      if (!text) return;
+      const match = /const CACHE_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/.exec(text);
+      if (match && match[1] !== BUILD_VERSION) {
+        console.warn(`[pwa] version mismatch: BUILD_VERSION=${BUILD_VERSION} but deployed sw.js CACHE_VERSION=${match[1]} — bump both together (see docs/pwa.md).`);
+        if (pwaVersionWarningEl) {
+          pwaVersionWarningEl.textContent = `開発者向け警告：バージョン不整合を検出しました（アプリ ${BUILD_VERSION} / SW ${match[1]}）。`;
+          pwaVersionWarningEl.classList.remove('hidden');
+        }
+      }
+    })
+    .catch(() => {});
+});
 
 // --- Install hint -------------------------------------------------
 // Round 25 review (P3): the settings entry is the re-offer path.
@@ -9990,6 +10062,131 @@ if (installAppButton) {
   });
 }
 refreshInstallButton();
+
+// --- Multi-tab coordination (second review, R16) ------------------
+// An import in one tab is only half the battle: every OTHER open
+// tab still holds the OLD in-memory save/profile and would flush
+// it back over the imported data on its next saveProgress /
+// saveProfile. Two mechanisms guard against that:
+//   * Presence: each tab heartbeats into localStorage every 5 s
+//     (key per tab, timestamped; stale after 15 s) and answers a
+//     BroadcastChannel roll-call. An import REFUSES to start while
+//     another live tab is detected — the player is asked to close
+//     the other tabs/windows first. Tabs that never answer are
+//     covered as long as they run this build (their heartbeat is
+//     visible even when a roll-call reply is missed); a tab running
+//     an OLDER build has neither mechanism — that residual risk is
+//     documented in docs/pwa.md.
+//   * Completion broadcast: when an import lands, the importing tab
+//     broadcasts 'pwa-import-done'; every other tab freezes its
+//     own writes on receipt (the same pwaImportFrozen guard the
+//     importer uses) and tells the player to reload — so even a
+//     tab that appeared mid-import cannot clobber the new data.
+// The heartbeat keys are coordination scratch only: they are not
+// part of the save format, are never exported, and a tab removes
+// its own key on unload (crashed tabs' keys simply go stale).
+const PWA_TAB_HEARTBEAT_PREFIX = 'neo-pixel-assault-tab-';
+const PWA_TAB_HEARTBEAT_MS = 5000;
+const PWA_TAB_STALE_MS = 15000;
+const PWA_TAB_PRUNE_MS = 10 * 60 * 1000;
+const PWA_ROLL_CALL_TIMEOUT_MS = 350;
+const pwaTabId = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let pwaChannel = null;
+try {
+  if (typeof BroadcastChannel === 'function') {
+    pwaChannel = new BroadcastChannel('neo-pixel-assault-pwa');
+  }
+} catch {
+  pwaChannel = null;
+}
+
+function pwaHeartbeatKey() {
+  return PWA_TAB_HEARTBEAT_PREFIX + pwaTabId;
+}
+function pwaWriteHeartbeat() {
+  try { localStorage.setItem(pwaHeartbeatKey(), String(Date.now())); } catch { /* storage unavailable */ }
+}
+function pwaClearHeartbeat() {
+  try { localStorage.removeItem(pwaHeartbeatKey()); } catch { /* storage unavailable */ }
+}
+// Count OTHER tabs whose heartbeat is fresh; -1 when storage
+// cannot even be scanned (the importer must fail closed then).
+// Ancient heartbeat keys (crashed tabs) are pruned on sight.
+function pwaCountOtherLiveTabs() {
+  let count = 0;
+  const now = Date.now();
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(PWA_TAB_HEARTBEAT_PREFIX)) continue;
+      if (key === pwaHeartbeatKey()) continue;
+      const ts = Number(localStorage.getItem(key));
+      if (!Number.isFinite(ts)) continue;
+      if (now - ts <= PWA_TAB_STALE_MS) count += 1;
+      else if (now - ts > PWA_TAB_PRUNE_MS) {
+        try { localStorage.removeItem(key); } catch { /* ignore */ }
+      }
+    }
+  } catch {
+    return -1;
+  }
+  return count;
+}
+// Ask every other tab to identify itself; resolves with the number
+// of distinct responders. Catches live tabs whose heartbeat is not
+// (yet) visible; a tab that never responds is still covered by its
+// heartbeat as long as it runs this build.
+function pwaRollCall() {
+  return new Promise((resolve) => {
+    if (!pwaChannel) { resolve(0); return; }
+    const callId = `${pwaTabId}-${Date.now()}`;
+    const responders = new Set();
+    const onMessage = (event) => {
+      const data = event && event.data;
+      if (data && data.type === 'pwa-roll-answer' && data.to === callId && data.from && data.from !== pwaTabId) {
+        responders.add(data.from);
+      }
+    };
+    pwaChannel.addEventListener('message', onMessage);
+    try { pwaChannel.postMessage({ type: 'pwa-roll-call', id: callId, from: pwaTabId }); } catch { /* channel broken */ }
+    window.setTimeout(() => {
+      try { pwaChannel.removeEventListener('message', onMessage); } catch { /* ignore */ }
+      resolve(responders.size);
+    }, PWA_ROLL_CALL_TIMEOUT_MS);
+  });
+}
+// true = another live tab exists; false = none detected;
+// 'unknown' = presence could not be determined (fail closed).
+async function pwaOtherTabsPresent() {
+  const byHeartbeat = pwaCountOtherLiveTabs();
+  if (byHeartbeat < 0) return 'unknown';
+  if (byHeartbeat > 0) return true;
+  const byRollCall = await pwaRollCall();
+  return byRollCall > 0;
+}
+
+if (pwaChannel) {
+  pwaChannel.addEventListener('message', (event) => {
+    const data = event && event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'pwa-roll-call' && data.from && data.from !== pwaTabId) {
+      try { pwaChannel.postMessage({ type: 'pwa-roll-answer', to: data.id, from: pwaTabId }); } catch { /* ignore */ }
+    } else if (data.type === 'pwa-import-done' && data.from && data.from !== pwaTabId) {
+      // Another tab replaced the save data under us. Freeze this
+      // tab's writes immediately — its in-memory state is stale —
+      // and ask the player to reload this tab.
+      pwaImportFrozen = true;
+      setSaveDataFeedback('別のタブでセーブデータが読み込まれました。このタブからの保存は停止しています。再読み込みしてください。');
+      try {
+        showCommsToast('別のタブでセーブが読み込まれたよ。このタブは古い状態だから、再読み込みしてね', 'mira');
+      } catch { /* toast unavailable */ }
+    }
+  });
+}
+pwaWriteHeartbeat();
+window.setInterval(pwaWriteHeartbeat, PWA_TAB_HEARTBEAT_MS);
+window.addEventListener('pagehide', pwaClearHeartbeat);
+window.addEventListener('beforeunload', pwaClearHeartbeat);
 
 // --- Save export / import -----------------------------------------
 function exportSaveData() {
@@ -10166,6 +10363,98 @@ function validateSaveImport(parsed) {
   return writes;
 }
 
+// The write phase of an import, hardened by the second review:
+//   R16 — refuse outright while another live tab is detected: its
+//     stale in-memory state could flush over the imported data.
+//   R17 — the backup READ distinguishes "key absent" (getItem →
+//     null, a legitimate state recorded in the backup) from a read
+//     FAILURE (an exception): a failed backup aborts the import
+//     BEFORE anything is written. After writing, the new values
+//     are re-read and compared before success is claimed; after a
+//     rollback, the restored values are re-read and compared too —
+//     if the rollback itself cannot be verified, the player is
+//     told the restore FAILED, never that it succeeded.
+async function performSaveImport(writes) {
+  const others = await pwaOtherTabsPresent();
+  if (others === 'unknown') {
+    setSaveDataFeedback('読み込みに失敗しました：他のタブの確認ができませんでした。現在のセーブは変更されていません。');
+    return;
+  }
+  if (others) {
+    setSaveDataFeedback('読み込みを中止しました：このゲームが他のタブ／ウィンドウで開かれています。そちらを閉じてから読み込んでください。現在のセーブは変更されていません。');
+    return;
+  }
+  if (!window.confirm('現在のセーブデータを、読み込んだファイルで上書きします。ファイルに含まれないデータは現在のまま残ります。よろしいですか？')) {
+    setSaveDataFeedback('読み込みをキャンセルしました。');
+    return;
+  }
+  // R17a: back up all three keys first. A key that does not exist
+  // reads back as null and is recorded as absent; a read that
+  // THROWS aborts the import before any write happens.
+  const backup = {};
+  for (const key of PWA_KNOWN_KEYS) {
+    try {
+      backup[key] = localStorage.getItem(key);
+    } catch {
+      setSaveDataFeedback('読み込みに失敗しました：現在のセーブを退避できませんでした。現在のセーブは変更されていません。');
+      return;
+    }
+  }
+  // Re-read comparison used for both verifications below. Keys not
+  // present in `expected` are not checked; an expected null means
+  // "must be absent". A throwing read counts as a mismatch.
+  const matchesStored = (expected) => PWA_KNOWN_KEYS.every((key) => {
+    if (!Object.prototype.hasOwnProperty.call(expected, key)) return true;
+    let actual;
+    try { actual = localStorage.getItem(key); } catch { return false; }
+    return actual === expected[key];
+  });
+  let writeOk = true;
+  try {
+    for (const key of PWA_KNOWN_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(writes, key)) {
+        localStorage.setItem(key, writes[key]);
+      }
+    }
+  } catch {
+    writeOk = false;
+  }
+  // R17c: success is claimed only after the written values are
+  // re-read and found exact — a silent short write must not pass.
+  if (writeOk && !matchesStored(writes)) writeOk = false;
+  if (!writeOk) {
+    // Roll back to the backup, then verify the rollback itself
+    // (R17b): only a verified restore may be reported as one.
+    for (const key of PWA_KNOWN_KEYS) {
+      try {
+        if (backup[key] === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, backup[key]);
+      } catch {
+        // Storage is failing outright; verification below decides
+        // what the player is told.
+      }
+    }
+    if (matchesStored(backup)) {
+      setSaveDataFeedback('読み込みに失敗しました：保存領域に書き込めませんでした。現在のセーブを復元しました。');
+    } else {
+      setSaveDataFeedback('読み込みに失敗しました：セーブの復元も確認できませんでした。書き出しておいたバックアップファイルからの読み込みをおすすめします。');
+    }
+    return;
+  }
+  // R03e: freeze the in-memory state out of storage until the
+  // reload lands, so nothing flushes the old run/profile over
+  // the imported data in the meantime.
+  pwaImportFrozen = true;
+  // R16: tell every other tab to freeze as well (see the channel
+  // handler above) — a tab that appeared mid-import must not
+  // clobber the imported data with its stale state either.
+  if (pwaChannel) {
+    try { pwaChannel.postMessage({ type: 'pwa-import-done', from: pwaTabId }); } catch { /* ignore */ }
+  }
+  setSaveDataFeedback('セーブデータを読み込みました。再読み込みします。（ファイルに含まれないデータは変更されていません）');
+  window.setTimeout(() => window.location.reload(), 600);
+}
+
 function importSaveData(file) {
   if (!file) return;
   // R03c: a genuine export is a few KB; refuse anything huge before
@@ -10187,41 +10476,7 @@ function importSaveData(file) {
       setSaveDataFeedback('読み込みに失敗しました：ファイルの形式が正しくありません。現在のセーブは変更されていません。');
       return;
     }
-    if (!window.confirm('現在のセーブデータを、読み込んだファイルで上書きします。ファイルに含まれないデータは現在のまま残ります。よろしいですか？')) {
-      setSaveDataFeedback('読み込みをキャンセルしました。');
-      return;
-    }
-    // R03d: back up all three keys first; if ANY write fails
-    // (quota, storage unavailable…), restore the backup completely
-    // so the player is never left with a half-imported state.
-    const backup = {};
-    for (const key of PWA_KNOWN_KEYS) {
-      try { backup[key] = localStorage.getItem(key); } catch { backup[key] = null; }
-    }
-    try {
-      for (const key of PWA_KNOWN_KEYS) {
-        if (Object.prototype.hasOwnProperty.call(writes, key)) {
-          localStorage.setItem(key, writes[key]);
-        }
-      }
-    } catch {
-      for (const key of PWA_KNOWN_KEYS) {
-        try {
-          if (backup[key] === null) localStorage.removeItem(key);
-          else localStorage.setItem(key, backup[key]);
-        } catch {
-          // Best effort: storage is failing outright.
-        }
-      }
-      setSaveDataFeedback('読み込みに失敗しました：保存領域に書き込めませんでした。現在のセーブを復元しました。');
-      return;
-    }
-    // R03e: freeze the in-memory state out of storage until the
-    // reload lands, so nothing flushes the old run/profile over
-    // the imported data in the meantime.
-    pwaImportFrozen = true;
-    setSaveDataFeedback('セーブデータを読み込みました。再読み込みします。（ファイルに含まれないデータは変更されていません）');
-    window.setTimeout(() => window.location.reload(), 600);
+    performSaveImport(writes);
   });
   reader.addEventListener('error', () => {
     setSaveDataFeedback('読み込みに失敗しました：ファイルを読めませんでした。現在のセーブは変更されていません。');

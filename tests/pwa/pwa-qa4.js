@@ -188,15 +188,21 @@ function envelope(data) {
   }));
   await page.evaluate(() => {
     window.confirm = () => true;
-    // Fail exactly the SECOND setItem from now: the import writes
-    // the run save first (succeeds), then the profile write throws,
-    // so only a real rollback can restore the save.
+    // Fail the FIRST write of the profile key from now: the import
+    // writes the run save first (succeeds), then the profile write
+    // throws, so only a real rollback can restore the save. Keyed
+    // by storage key (not by call count) so the R16 tab heartbeat
+    // writes — which use their own key prefix — cannot disturb
+    // the sequencing; the rollback's own profile write is the
+    // second one and succeeds.
     const original = Storage.prototype.setItem;
-    let calls = 0;
+    let profileWrites = 0;
     window.__restoreSetItem = () => { Storage.prototype.setItem = original; };
     Storage.prototype.setItem = function (k, v) {
-      calls += 1;
-      if (calls === 2) throw new DOMException('simulated quota', 'QuotaExceededError');
+      if (k === 'neo-pixel-assault-profile-v1') {
+        profileWrites += 1;
+        if (profileWrites === 1) throw new DOMException('simulated quota', 'QuotaExceededError');
+      }
       return original.call(this, k, v);
     };
   });
