@@ -186,6 +186,8 @@
     }
   }
   function bossEntry(id,def) {
+    const v4 = typeof noiseV4BossPreview === 'function' ? noiseV4BossPreview(id) : null;
+    if(v4)return v4;
     if(id==='guardian')return SPR2.machineGod;
     if(id==='meteoros')return SPR2.meteoros;
     if(id==='mother'){
@@ -209,7 +211,7 @@
       c.append(make('p','ndp-badge',id===actual?'STAGE '+stage+' の実ボス':'参考計算'),
         make('div','ndp-stat','TOTAL HP '+fmt(hp.total)),
         dl({'本体・コアHP':hp.core,'破壊可能部位数':hp.count,'各部位HP':hp.count?hp.part:'—',
-          'HP係数':id==='mother'?.2:(def.hpMul||1),'描画倍率':def.scale,'定位置Y':def.homeY,'本体判定W':def.boxW??'スプライト依存','本体判定H':def.boxH??'スプライト依存'}));
+          'HP係数':id==='mother'?.2:(def.hpMul||1),'描画倍率':typeof noiseV4BossPreview === 'function' && noiseV4BossPreview(id) ? 'V4 可動パーツ' : def.scale,'定位置Y':def.homeY,'本体判定W':def.boxW??'スプライト依存','本体判定H':def.boxH??'スプライト依存'}));
       if(hp.count)c.append(make('p','ndp-small','部位破壊まで本体ダメージ無効'));
       if(id==='meteoros'||id==='guardian'){
         const parts= id==='meteoros'?['meteorosPodL','meteorosPodR']:['mgArmL','mgArmR'];

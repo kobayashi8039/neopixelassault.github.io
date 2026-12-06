@@ -6612,15 +6612,19 @@ function updateEntities() {
       // strafe inside the canvas margins. Avatar: hovers in place and
       // blink-hops sideways with glitch particles.
       if (boss.form === 'avatar') {
-        boss.bobPhase = (boss.bobPhase || 0) + 0.05;
-        boss.y = (boss.homeY || 120) + Math.sin(boss.bobPhase) * 6;
-        boss.blinkTimer -= 1;
-        if (boss.blinkTimer <= 0) {
-          spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#37e0ff', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
-          const dir = Math.random() < 0.5 ? -1 : 1;
-          boss.x = clamp(boss.x + dir * (60 + Math.random() * 40), 100, canvas.width - 100);
-          spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#37e0ff', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
-          boss.blinkTimer = 130 + Math.floor(Math.random() * 60);
+        if (typeof noiseV4Installed !== 'undefined' && noiseV4Installed) {
+          noiseV4MoveAvatar(boss);
+        } else {
+          boss.bobPhase = (boss.bobPhase || 0) + 0.05;
+          boss.y = (boss.homeY || 120) + Math.sin(boss.bobPhase) * 6;
+          boss.blinkTimer -= 1;
+          if (boss.blinkTimer <= 0) {
+            spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#37e0ff', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            boss.x = clamp(boss.x + dir * (60 + Math.random() * 40), 100, canvas.width - 100);
+            spawnParticles(boss.x, boss.y, { count: 10, colors: ['#cf68ff', '#37e0ff', '#ffffff'], speed: 2.4, size: 2, gravity: 0 });
+            boss.blinkTimer = 130 + Math.floor(Math.random() * 60);
+          }
         }
         if (boss.pendingBurst > 0) {
           boss.pendingBurst -= 1;
@@ -6858,7 +6862,7 @@ function resolveCollisions() {
         hitPartBossWithBullet(state.boss, bullet, bulletBox);
       } else {
         const bossBox = bossBodyBox(state.boss);
-        if (collide(bulletBox, bossBox)) {
+        if (typeof noiseV4BodyHit === 'function' ? noiseV4BodyHit(state.boss, bulletBox) : collide(bulletBox, bossBox)) {
           bullet.y = -100;
           state.boss.hp -= bullet.power;
           state.boss.flash = 4;
@@ -6963,7 +6967,7 @@ function resolveCollisions() {
 
   if (state.boss) {
     const bossBox = bossBodyBox(state.boss);
-    if (collide(playerBox, bossBox)) playerHit();
+    if (typeof noiseV4BodyHit === 'function' ? noiseV4BodyHit(state.boss, playerBox) : collide(playerBox, bossBox)) playerHit();
 
     if (state.boss.hp <= 0) {
       const defeatedForm = state.boss.form;
@@ -9193,6 +9197,7 @@ updateControlModeUI();
 // Round 14: build every pre-rendered sprite canvas before the
 // first stats application / preview render needs them.
 initSpritePipeline();
+if (typeof installNoiseV4 === 'function') installNoiseV4();
 // Round 16: restore the persisted ship selection (profile.ship).
 // A saved PHANTOM whose unlock no longer holds (hand-edited
 // profile) falls back to FALCON — the same rule selectShip and
