@@ -109,6 +109,11 @@ const castMira = document.getElementById('castMira');
 const castGreeting = document.getElementById('castGreeting');
 
 const SAVE_KEY = 'neo-pixel-assault-save-v2';
+// Round 25 (PWA): the app version shown in the settings modal. It
+// MUST match CACHE_VERSION in sw.js — the two are the single bump
+// point for a release (see docs/pwa.md). Bump both, in one commit,
+// whenever any cached file changes.
+const BUILD_VERSION = '25.0.0';
 const WAVES_PER_STAGE = 5;
 // Round 15: waves field three times the old headcount, released
 // from a spawn queue in small staggered sub-groups instead of one
@@ -1851,7 +1856,9 @@ function defaultProfile() {
   // Round 23: `bossRush` holds the gauntlet's best records —
   // bestScore (best run score, clear or not), bestTime (frames,
   // full clears only; 0 = no clear yet) and the full-clear count.
-  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, bossRush: { bestTime: 0, bestScore: 0, clears: 0 } };
+  // Round 25: `pwa.installDismissed` remembers that the player
+  // turned down the install hint, so it is never shown twice.
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, bossRush: { bestTime: 0, bestScore: 0, clears: 0 }, pwa: { installDismissed: false } };
 }
 
 function loadProfile() {
@@ -1876,6 +1883,9 @@ function loadProfile() {
       for (const k of ['bestTime', 'bestScore', 'clears']) {
         if (Number.isFinite(data.bossRush[k])) base.bossRush[k] = Math.max(0, Math.floor(data.bossRush[k]));
       }
+    }
+    if (data.pwa && typeof data.pwa === 'object' && typeof data.pwa.installDismissed === 'boolean') {
+      base.pwa.installDismissed = data.pwa.installDismissed;
     }
     return base;
   } catch {
@@ -9414,6 +9424,10 @@ function backToTitle() {
   // Round 24: back on the title screen — crossfade to the title
   // track (state.ending was cleared above, so the sync is live).
   syncBgmPlayback();
+  // Round 25: back at the title is the one moment an update may be
+  // offered for application — re-check the notice (hoisted function
+  // declared in the PWA section at the end of this file).
+  refreshPwaUpdateNotice();
 }
 
 startButton.addEventListener('click', startFromNewGame);
@@ -9695,3 +9709,237 @@ initTitleCast();
 initLogo();
 ctx.font = '14px "Courier New", monospace';
 frame();
+
+// ==== Round 25 (PWA) =============================================
+// Everything below is additive and fully guarded: on a browser
+// without serviceWorker / beforeinstallprompt support the game runs
+// exactly as before. BUILD_VERSION (top of this file) and
+// CACHE_VERSION in sw.js are kept in sync — see docs/pwa.md.
+const PWA_SAVE_FORMAT = 'neo-pixel-assault-save';
+const PWA_SAVE_FORMAT_VERSION = 1;
+// Every localStorage key the game owns (run save, profile, debug
+// unlock). Export/import covers exactly these — nothing else in the
+// origin's storage is read or written.
+const PWA_KNOWN_KEYS = [SAVE_KEY, PROFILE_KEY, DEBUG_UNLOCK_KEY];
+
+const appVersionEl = document.getElementById('appVersion');
+const installAppButton = document.getElementById('installAppButton');
+const exportSaveButton = document.getElementById('exportSaveButton');
+const importSaveButton = document.getElementById('importSaveButton');
+const importSaveFile = document.getElementById('importSaveFile');
+const saveDataFeedback = document.getElementById('saveDataFeedback');
+const pwaUpdateNotice = document.getElementById('pwaUpdateNotice');
+const pwaUpdateButton = document.getElementById('pwaUpdateButton');
+const pwaUpdateDismiss = document.getElementById('pwaUpdateDismiss');
+
+if (appVersionEl) appVersionEl.textContent = `v${BUILD_VERSION}`;
+
+function setSaveDataFeedback(message) {
+  if (saveDataFeedback) saveDataFeedback.textContent = message;
+}
+
+// --- Service worker registration + update flow -------------------
+// The new worker installs and WAITS. The notice below is the only
+// path to applying it, and the apply button is only offered at the
+// title/menus — an update can never reload the page mid-run.
+let pwaWaitingWorker = null;
+let pwaUpdateDismissed = false;
+let pwaReloadArmed = false;
+
+function pwaRunInProgress() {
+  return typeof state === 'object' && !!state.running;
+}
+
+function refreshPwaUpdateNotice() {
+  if (!pwaUpdateNotice) return;
+  if (!pwaWaitingWorker || pwaUpdateDismissed) {
+    pwaUpdateNotice.classList.add('hidden');
+    return;
+  }
+  pwaUpdateNotice.classList.remove('hidden');
+  if (pwaUpdateButton) pwaUpdateButton.classList.toggle('hidden', pwaRunInProgress());
+}
+
+if (pwaUpdateButton) {
+  pwaUpdateButton.addEventListener('click', () => {
+    if (!pwaWaitingWorker) return;
+    // Reload only via the controllerchange this triggers — and only
+    // because the player explicitly asked for it.
+    pwaReloadArmed = true;
+    pwaWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
+  });
+}
+if (pwaUpdateDismiss) {
+  pwaUpdateDismiss.addEventListener('click', () => {
+    pwaUpdateDismissed = true;
+    refreshPwaUpdateNotice();
+  });
+}
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (pwaReloadArmed) window.location.reload();
+  });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').then((registration) => {
+      if (registration.waiting && navigator.serviceWorker.controller) {
+        pwaWaitingWorker = registration.waiting;
+        refreshPwaUpdateNotice();
+      }
+      registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          // 'installed' with an existing controller = an update is
+          // waiting (a first install has no controller yet).
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            pwaWaitingWorker = installing;
+            pwaUpdateDismissed = false;
+            refreshPwaUpdateNotice();
+          }
+        });
+      });
+      const checkForUpdate = () => { registration.update().catch(() => {}); };
+      window.setInterval(checkForUpdate, 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkForUpdate();
+      });
+    }).catch(() => {
+      // Registration failing (unsupported context, file://, …) must
+      // never break the game — it just stays a plain web page.
+    });
+  });
+}
+
+// --- Install hint -------------------------------------------------
+let deferredInstallPrompt = null;
+
+function refreshInstallButton() {
+  if (!installAppButton) return;
+  const standalone = (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  const dismissed = !!(profile.pwa && profile.pwa.installDismissed);
+  installAppButton.classList.toggle('hidden', !deferredInstallPrompt || standalone || dismissed);
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  refreshInstallButton();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  refreshInstallButton();
+});
+if (installAppButton) {
+  installAppButton.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    let outcome = null;
+    try {
+      const choice = await deferredInstallPrompt.userChoice;
+      outcome = choice && choice.outcome;
+    } catch {
+      outcome = null;
+    }
+    if (outcome === 'dismissed') {
+      // Remembered in the profile: the hint never nags twice.
+      profile.pwa.installDismissed = true;
+      saveProfile();
+    }
+    deferredInstallPrompt = null;
+    refreshInstallButton();
+  });
+}
+refreshInstallButton();
+
+// --- Save export / import -----------------------------------------
+function exportSaveData() {
+  const data = {};
+  for (const key of PWA_KNOWN_KEYS) {
+    const value = localStorage.getItem(key);
+    if (value !== null) data[key] = value;
+  }
+  const payload = {
+    format: PWA_SAVE_FORMAT,
+    version: PWA_SAVE_FORMAT_VERSION,
+    exportedAt: new Date().toISOString(),
+    data,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'neo-pixel-assault-save.json';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setSaveDataFeedback('セーブデータを書き出しました。');
+}
+
+// Full validation happens BEFORE anything is written: any problem
+// returns null and the current save stays untouched.
+function validateSaveImport(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (parsed.format !== PWA_SAVE_FORMAT) return null;
+  if (parsed.version !== PWA_SAVE_FORMAT_VERSION) return null;
+  const data = parsed.data;
+  if (!data || typeof data !== 'object') return null;
+  const keys = Object.keys(data);
+  if (keys.length === 0) return null;
+  for (const key of keys) {
+    if (!PWA_KNOWN_KEYS.includes(key)) return null;
+    if (typeof data[key] !== 'string') return null;
+  }
+  for (const key of [SAVE_KEY, PROFILE_KEY]) {
+    if (key in data) {
+      try {
+        const value = JSON.parse(data[key]);
+        if (!value || typeof value !== 'object') return null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return data;
+}
+
+function importSaveData(file) {
+  const reader = new FileReader();
+  reader.addEventListener('load', () => {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(String(reader.result));
+    } catch {
+      parsed = null;
+    }
+    const data = parsed && validateSaveImport(parsed);
+    if (!data) {
+      setSaveDataFeedback('読み込みに失敗しました：ファイルの形式が正しくありません。現在のセーブは変更されていません。');
+      return;
+    }
+    if (!window.confirm('現在のセーブデータを、読み込んだファイルで上書きします。よろしいですか？')) {
+      setSaveDataFeedback('読み込みをキャンセルしました。');
+      return;
+    }
+    for (const key of Object.keys(data)) {
+      localStorage.setItem(key, data[key]);
+    }
+    setSaveDataFeedback('セーブデータを読み込みました。再読み込みします。');
+    window.setTimeout(() => window.location.reload(), 600);
+  });
+  reader.addEventListener('error', () => {
+    setSaveDataFeedback('読み込みに失敗しました：ファイルを読めませんでした。現在のセーブは変更されていません。');
+  });
+  reader.readAsText(file);
+}
+
+if (exportSaveButton) exportSaveButton.addEventListener('click', exportSaveData);
+if (importSaveButton && importSaveFile) {
+  importSaveButton.addEventListener('click', () => importSaveFile.click());
+  importSaveFile.addEventListener('change', () => {
+    const file = importSaveFile.files && importSaveFile.files[0];
+    if (file) importSaveData(file);
+    importSaveFile.value = '';
+  });
+}

@@ -2,8 +2,18 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Neo Pixel Assault</title>
+    <!-- Round 25 (PWA): manifest + install metadata. All hrefs are
+         relative so they resolve under the GitHub Pages project
+         subpath. Non-PWA browsers simply ignore these. -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#0a1030" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ネオピクセル" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -273,6 +283,20 @@
           <span id="debugCodeState" class="debug-code-state" aria-live="polite"></span>
         </div>
         <p id="debugCodeFeedback" class="debug-code-feedback" aria-live="polite"></p>
+        <!-- Round 25 (PWA): app data — version, save export/import,
+             and the install hint (hidden unless the browser offers
+             an install prompt and it was not dismissed). -->
+        <div class="pwa-data-section">
+          <h4>アプリ / データ</h4>
+          <p class="pwa-version-line">バージョン: <span id="appVersion">-</span></p>
+          <div class="pwa-data-row">
+            <button id="installAppButton" type="button" class="ghost-btn hidden">アプリをインストール</button>
+            <button id="exportSaveButton" type="button" class="ghost-btn">セーブを書き出し</button>
+            <button id="importSaveButton" type="button" class="ghost-btn">セーブを読み込み</button>
+            <input id="importSaveFile" type="file" accept="application/json,.json" class="hidden" />
+          </div>
+          <p id="saveDataFeedback" class="debug-code-feedback" aria-live="polite"></p>
+        </div>
         <button id="settingsClose" type="button" class="primary-btn help-close">閉じる</button>
       </div>
     </div>
@@ -298,6 +322,15 @@
         </div>
         <button id="debugMenuClose" type="button" class="primary-btn help-close">閉じる</button>
       </div>
+    </div>
+    <!-- Round 25 (PWA): update notice. Shown when a new service
+         worker is waiting; the update applies ONLY when the player
+         taps 更新する (never automatically, never mid-run — the
+         button stays hidden until the player is back at the title). -->
+    <div id="pwaUpdateNotice" class="pwa-update-notice hidden" role="status">
+      <span class="pwa-update-text">新しいバージョンがあります</span>
+      <button id="pwaUpdateButton" type="button" class="primary-btn pwa-update-btn hidden">更新する</button>
+      <button id="pwaUpdateDismiss" type="button" class="ghost-btn pwa-update-btn">あとで</button>
     </div>
     <script src="portraits.js"></script>
     <script src="sprites2.js"></script>

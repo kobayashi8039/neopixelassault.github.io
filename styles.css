@@ -1172,3 +1172,56 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   body:not(.in-game) .paint-chip .paint-cond { display: none; }
   body:not(.in-game) .start-main { padding: 13px; }
 }
+
+/* ==== Round 25 (PWA) ============================================
+   Everything in this block is additive: the update notice, the
+   settings data section, and safe-area padding that applies ONLY
+   in standalone display mode (installed app). In a normal browser
+   tab the layout is byte-for-byte the old one. */
+.pwa-update-notice {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(94vw, 560px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  background: rgba(10, 16, 48, 0.94);
+  color: var(--text);
+  font-size: 0.86rem;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+.pwa-update-notice.hidden,
+.pwa-update-notice .hidden,
+#installAppButton.hidden,
+#importSaveFile.hidden { display: none; }
+.pwa-update-text { white-space: nowrap; }
+.pwa-update-btn { padding: 6px 14px; font-size: 0.84rem; }
+
+.pwa-data-section { margin-top: 14px; border-top: 1px solid var(--panel-border); padding-top: 10px; }
+.pwa-data-section h4 { margin: 0 0 6px; font-size: 0.9rem; color: var(--text); }
+.pwa-version-line { margin: 0 0 8px; font-size: 0.82rem; color: var(--text-dim); }
+.pwa-data-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (display-mode: standalone) {
+  /* Installed app: keep the HUD and touch deck clear of the notch
+     and the home indicator. env() is 0 on devices without cutouts,
+     so this degrades to the usual padding there. */
+  body {
+    padding-top: calc(18px + env(safe-area-inset-top));
+    padding-right: calc(10px + env(safe-area-inset-right));
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+    padding-left: calc(10px + env(safe-area-inset-left));
+  }
+  body.in-game {
+    padding-top: calc(6px + env(safe-area-inset-top));
+    padding-right: calc(6px + env(safe-area-inset-right));
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+    padding-left: calc(6px + env(safe-area-inset-left));
+  }
+}
