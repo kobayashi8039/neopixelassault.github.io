@@ -22,6 +22,7 @@
   titleLink.hidden = true;
   debugButton.after(titleLink);
   const settingsLink = button('開発者ポータルを開く', open);
+  settingsLink.id = 'developerPortalSettingsButton';
   settingsLink.className = 'ghost-btn';
   settingsLink.hidden = true;
   settingsLink.style.margin = '10px 0';
@@ -41,6 +42,7 @@
   style.textContent = [
     '#neoDevPortal{--ndp-bg:#09111e;--ndp-panel:#111f30;--ndp-line:#2c455b;--ndp-accent:#64eadb;color:#e4effc;background:var(--ndp-bg);border:1px solid var(--ndp-line);border-radius:16px;padding:0;width:min(1120px,96vw);max-width:96vw;height:92vh;height:92dvh;max-height:92dvh;box-sizing:border-box;font:14px/1.5 system-ui,sans-serif;overflow:auto;color-scheme:dark;overscroll-behavior:contain}',
     '#neoDevPortal::backdrop{background:#03060de8}',
+    '#developerPortalButton[hidden],#developerPortalSettingsButton[hidden]{display:none!important}',
     '#neoDevPortal *{box-sizing:border-box}',
     '#neoDevPortal .ndp-header{position:sticky;top:0;background:#09111ef7;z-index:2;padding:16px 20px;border-bottom:1px solid var(--ndp-line)}',
     '#neoDevPortal .ndp-top,#neoDevPortal .ndp-filters,#neoDevPortal .ndp-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
@@ -251,6 +253,7 @@
   }
   // Only known repository-local demo pages are loaded, on explicit user action.
   const demos=[
+    {name:'PIXELCORE OPENING',type:'PIXELCORE',path:'opening-demo/index.html',desc:'ピクセルアートの7秒オープニング独立デモ'},
     {name:'COMBAT EFFECTS',type:'PIXELFX',path:'fx-opening-lab/effects.html',desc:'戦闘・爆発・装甲破壊などのエフェクト試作'},
     {name:'BREAK THE NOISE',type:'THREE.JS',path:'fx-opening-lab/opening.html',desc:'7秒オープニング演出の独立デモ'},
     {name:'VFX & OPENING LAB',type:'R&D INDEX',path:'fx-opening-lab/index.html',desc:'既存の演出ラボのトップ'}
