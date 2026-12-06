@@ -64,6 +64,14 @@ const endingPanel = document.getElementById('endingPanel');
 const endingStatsEl = document.getElementById('endingStats');
 const endingTitleButton = document.getElementById('endingTitleButton');
 const endlessButton = document.getElementById('endlessButton');
+// Round 23: boss-rush title entry + results panel elements.
+const bossRushButton = document.getElementById('bossRushButton');
+const rushPanel = document.getElementById('rushPanel');
+const rushTitleEl = document.getElementById('rushTitle');
+const rushSubEl = document.getElementById('rushSub');
+const rushStatsEl = document.getElementById('rushStats');
+const rushTitleButton = document.getElementById('rushTitleButton');
+const bossRushRewardEl = document.getElementById('bossRushReward');
 const settingsButton = document.getElementById('settingsButton');
 const settingsPanel = document.getElementById('settingsPanel');
 const settingsClose = document.getElementById('settingsClose');
@@ -1224,7 +1232,14 @@ const difficultyTable = {
 // Playable ships: stats are keyed by the playerSkin setting values.
 const SHIPS = {
   falcon: { name: 'FALCON', trait: '制式戦闘機', speed: 6, cooldown: 10, bulletPower: 1, twin: false },
-  raptor: { name: 'RAPTOR', trait: '高速迎撃機', speed: 7.5, cooldown: 5, bulletPower: 0.8, twin: false },
+  // Round 23 nerf: RAPTOR's raw output was 0.8 / 5f = 0.160
+  // power/frame — 60% above FALCON (1.0 / 10f = 0.100) and level
+  // with NOVA's twin cannons combined (2.0 / 12f = 0.167), on top
+  // of the best speed and handling. Power 0.8 -> 0.72 is a flat
+  // -10% DPS (0.144/frame): still the fastest ship with the
+  // densest single-lane fire, now clearly below NOVA's combined
+  // output and no longer strictly dominant.
+  raptor: { name: 'RAPTOR', trait: '高速迎撃機', speed: 7.5, cooldown: 5, bulletPower: 0.72, twin: false },
   nova: { name: 'NOVA', trait: '重装砲撃機', speed: 5, cooldown: 12, bulletPower: 1, twin: true },
   // Round 16: the hidden ship. Speed sits between FALCON and
   // RAPTOR; its stats row is nominal — the real identity is the
@@ -1416,6 +1431,14 @@ const state = {
   // and playFrames are per-run results stats.
   campaignCleared: false,
   ending: false,
+  // Round 23: boss-rush run state, null outside a rush. While it
+  // is set, the run is a self-contained gauntlet: boss defeats
+  // route here instead of the stage-clear / ending flow, the
+  // campaign save is never written (see saveProgress), and the
+  // build earned from intermission choices lives and dies with
+  // the rush. Shape: { idx, phase: 'fight'|'intermission'|
+  // 'results', defeated, cleared }.
+  bossRush: null,
   purifySuppress: 0,
   purifiedStages: 0,
   playFrames: 0,
@@ -1423,7 +1446,7 @@ const state = {
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
 
-const audioState = { ctx: null, unlocked: false, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null };
+const audioState = { ctx: null, unlocked: false, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null, bgmPool: {}, bgmCurrentKey: null };
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
 function detectTouchDevice() {
@@ -1475,7 +1498,10 @@ function getSeGain() {
 }
 
 function applyVolumeSettings() {
-  if (audioState.bgmAudio) audioState.bgmAudio.volume = BGM_BASE_VOLUME * volumeFactor(state.settings.bgmVolume);
+  // Round 24: every pooled BGM element (the audible track plus any
+  // track still fading out) is re-levelled from its fade level, so
+  // the slider tracks a crossfade in progress too.
+  updateBgmVolumes();
   if (audioState.seGain && audioState.ctx) audioState.seGain.gain.value = volumeFactor(state.settings.seVolume);
 }
 
@@ -1497,19 +1523,160 @@ function perfLight() {
   return !!state.settings.perfMode;
 }
 
-function getBgmAudio() {
-  if (!audioState.bgmAudio) {
-    const bgm = new Audio(BGM_FILE);
-    bgm.loop = true;
-    bgm.volume = BGM_BASE_VOLUME * volumeFactor(state.settings.bgmVolume);
-    bgm.preload = 'auto';
-    bgm.playsInline = true;
-    bgm.addEventListener('error', () => {
-      audioState.bgmUnavailable = true;
-    });
-    audioState.bgmAudio = bgm;
+// ---------- Round 24: multi-track BGM ----------
+// The single shipped track (Untitled.mp3) is joined by the user's
+// Suno tracks, switched by context with a ~1s crossfade:
+//
+//   title screen ............ bgm-title.mp3
+//   boss fight (any form) ... bgm-boss.mp3
+//   abyss-theme stage ....... bgm-abyss.mp3
+//   crystal-theme stage ..... bgm-ascension.mp3
+//   other stages ............ Untitled.mp3 on odd stages,
+//                             bgm-descent.mp3 on even stages
+//                             (deterministic per stage number)
+//
+// One Audio element per track lives in audioState.bgmPool, created
+// lazily (the title track is pre-created at boot with
+// preload='auto'; the rest use preload='metadata' until first
+// needed). Fades are driven by tickBgmFade() from the frame loop —
+// no extra timers — stepping each element's fade level toward its
+// target; the element volume is always slider level x fade level,
+// so the Round 18 BGM slider and the mute compose with crossfades.
+//
+// Failure handling mirrors the old single-track contract, per
+// track: a track that errors (e.g. 404) is marked failed and the
+// switch silently falls back to Untitled.mp3; if Untitled itself
+// fails, audioState.bgmUnavailable routes to the synth fallback,
+// exactly as before. A play() rejected with NotAllowedError (no
+// user gesture yet — iOS) is NOT a failure: the attempt is simply
+// retried on the next gesture/sync.
+const BGM_TRACK_FILES = {
+  title: 'bgm-title.mp3',
+  descent: 'bgm-descent.mp3',
+  ascension: 'bgm-ascension.mp3',
+  abyss: 'bgm-abyss.mp3',
+  boss: 'bgm-boss.mp3',
+  stage: BGM_FILE, // Untitled.mp3 — original track + universal fallback
+};
+const BGM_FADE_FRAMES = 60; // ~1s at 60fps
+
+function bgmTargetVolume() {
+  return BGM_BASE_VOLUME * volumeFactor(state.settings.bgmVolume);
+}
+
+function getBgmTrack(key) {
+  let entry = audioState.bgmPool[key];
+  if (entry) return entry;
+  const el = new Audio(BGM_TRACK_FILES[key]);
+  el.loop = true; // the files are seamless loops; no loop-point hacks
+  el.preload = key === 'title' ? 'auto' : 'metadata';
+  el.playsInline = true;
+  el.volume = 0;
+  entry = { el, failed: false, level: 0, target: 0, playing: false, pendingPlay: false };
+  el.addEventListener('error', () => {
+    entry.failed = true;
+    entry.playing = false;
+    entry.pendingPlay = false;
+    if (key === 'stage') audioState.bgmUnavailable = true;
+    if (audioState.bgmCurrentKey === key) {
+      audioState.bgmCurrentKey = null;
+      entry.target = 0;
+      entry.level = 0;
+      syncBgmPlayback();
+    }
+  });
+  audioState.bgmPool[key] = entry;
+  return entry;
+}
+
+function updateBgmVolumes() {
+  const base = bgmTargetVolume();
+  for (const key of Object.keys(audioState.bgmPool)) {
+    const entry = audioState.bgmPool[key];
+    entry.el.volume = base * entry.level;
   }
-  return audioState.bgmAudio;
+}
+
+function desiredBgmKey() {
+  if (!state.started) return 'title';
+  if (state.boss) return 'boss';
+  const theme = currentTheme();
+  if (theme === 'abyss') return 'abyss';
+  if (theme === 'crystal') return 'ascension';
+  return state.stage % 2 === 0 ? 'descent' : 'stage';
+}
+
+function playBgmEntry(key, entry) {
+  entry.pendingPlay = true;
+  entry.el.play().then(() => {
+    entry.pendingPlay = false;
+    entry.playing = true;
+    // A real track is audible: the synth fallback stands down.
+    if (audioState.bgmTimer) {
+      clearInterval(audioState.bgmTimer);
+      audioState.bgmTimer = null;
+    }
+  }).catch((err) => {
+    entry.pendingPlay = false;
+    // NotAllowedError: no gesture yet — retry on the next sync.
+    // AbortError: a pause/stop raced the play — also transient.
+    if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) return;
+    entry.failed = true;
+    if (key === 'stage') audioState.bgmUnavailable = true;
+    if (audioState.bgmCurrentKey === key) {
+      audioState.bgmCurrentKey = null;
+      entry.target = 0;
+      entry.level = 0;
+      syncBgmPlayback();
+    }
+  });
+}
+
+function switchBgmTo(key) {
+  let entry = getBgmTrack(key);
+  if (entry.failed) {
+    if (key === 'stage') {
+      audioState.bgmUnavailable = true;
+      startSynthBgmFallback();
+      return;
+    }
+    key = 'stage';
+    entry = getBgmTrack(key);
+    if (entry.failed) {
+      audioState.bgmUnavailable = true;
+      startSynthBgmFallback();
+      return;
+    }
+  }
+  if (audioState.bgmCurrentKey === key) {
+    if (!entry.playing && !entry.pendingPlay) playBgmEntry(key, entry);
+    return;
+  }
+  const prev = audioState.bgmPool[audioState.bgmCurrentKey];
+  if (prev) prev.target = 0;
+  audioState.bgmCurrentKey = key;
+  audioState.bgmAudio = entry.el;
+  entry.target = 1;
+  if (!entry.playing && !entry.pendingPlay) playBgmEntry(key, entry);
+}
+
+// Frame-loop fade driver: levels step toward targets; an element
+// faded fully out is paused (its position is kept, so returning to
+// a context resumes its track where it left off).
+function tickBgmFade() {
+  const keys = Object.keys(audioState.bgmPool);
+  if (keys.length === 0) return;
+  const step = 1 / BGM_FADE_FRAMES;
+  for (const key of keys) {
+    const entry = audioState.bgmPool[key];
+    if (entry.level < entry.target) entry.level = Math.min(entry.target, entry.level + step);
+    else if (entry.level > entry.target) entry.level = Math.max(entry.target, entry.level - step);
+    if (entry.target === 0 && entry.level === 0 && entry.playing) {
+      entry.el.pause();
+      entry.playing = false;
+    }
+  }
+  updateBgmVolumes();
 }
 
 function ensureAudio() {
@@ -1545,10 +1712,20 @@ function startSynthBgmFallback() {
 }
 
 function stopBgm() {
-  if (audioState.bgmAudio) {
-    audioState.bgmAudio.pause();
-    audioState.bgmAudio.currentTime = 0;
+  // Round 24: hard stop — every pooled element is paused and
+  // rewound (the old single-element contract), fade state reset so
+  // the next start fades in cleanly from silence.
+  for (const key of Object.keys(audioState.bgmPool)) {
+    const entry = audioState.bgmPool[key];
+    entry.target = 0;
+    entry.level = 0;
+    entry.playing = false;
+    entry.pendingPlay = false;
+    entry.el.pause();
+    entry.el.currentTime = 0;
   }
+  audioState.bgmCurrentKey = null;
+  audioState.bgmAudio = null;
 
   if (audioState.bgmTimer) {
     clearInterval(audioState.bgmTimer);
@@ -1562,27 +1739,25 @@ function syncBgmPlayback() {
     return;
   }
 
-  if (state.started) startBgm();
-}
-
-function startBgm() {
-  if (!state.settings.soundEnabled) return;
-
-  const bgm = getBgmAudio();
   if (audioState.bgmUnavailable) {
     startSynthBgmFallback();
     return;
   }
 
-  bgm.play().then(() => {
-    if (audioState.bgmTimer) {
-      clearInterval(audioState.bgmTimer);
-      audioState.bgmTimer = null;
-    }
-  }).catch(() => {
-    audioState.bgmUnavailable = true;
-    startSynthBgmFallback();
-  });
+  // The campaign ending plays in silence (startCampaignEnding
+  // stops the BGM on purpose) — no sync may restart it.
+  if (state.ending) return;
+  // A scene that opens a run (intro/briefing before gameplay)
+  // keeps the old silence-until-it-ends rule: while the run is not
+  // live yet, whatever is (not) playing is left alone; the hooks
+  // that fire as gameplay starts pick the track up.
+  if (state.cutscene && !state.running) return;
+
+  switchBgmTo(desiredBgmKey());
+}
+
+function startBgm() {
+  syncBgmPlayback();
 }
 
 function playSfx(type) {
@@ -1673,7 +1848,10 @@ function defaultProfile() {
   // loadProfile, so a pre-round-17 profile simply has none.
   // Round 18: `audio` (BGM/SE volume %) and `perfMode` (the
   // performance toggle) persist here too, same merge treatment.
-  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false };
+  // Round 23: `bossRush` holds the gauntlet's best records —
+  // bestScore (best run score, clear or not), bestTime (frames,
+  // full clears only; 0 = no clear yet) and the full-clear count.
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, bossRush: { bestTime: 0, bestScore: 0, clears: 0 } };
 }
 
 function loadProfile() {
@@ -1694,6 +1872,11 @@ function loadProfile() {
       if (Number.isFinite(data.audio.se)) base.audio.se = clamp(Math.round(data.audio.se), 0, 100);
     }
     if (typeof data.perfMode === 'boolean') base.perfMode = data.perfMode;
+    if (data.bossRush && typeof data.bossRush === 'object') {
+      for (const k of ['bestTime', 'bestScore', 'clears']) {
+        if (Number.isFinite(data.bossRush[k])) base.bossRush[k] = Math.max(0, Math.floor(data.bossRush[k]));
+      }
+    }
     return base;
   } catch {
     return base;
@@ -2074,6 +2257,18 @@ function renderRecordsPanel() {
       ? '★ 隠し機体 PHANTOM 解放済み — タイトルの機体カードから選択できます'
       : `隠し機体 PHANTOM：実績を ${PHANTOM_ACHIEVEMENTS_REQUIRED} 個解除で解放（現在 ${unlockedAchievementCount()} / ${PHANTOM_ACHIEVEMENTS_REQUIRED}）`;
   }
+  // Round 23: the boss-rush records live in the profile next to
+  // the hidden-ship reward — best clear time, best score, clears.
+  if (bossRushRewardEl) {
+    const rec = profile.bossRush || { bestTime: 0, bestScore: 0, clears: 0 };
+    const unlocked = state.campaignCleared || !!(loadProgress() && loadProgress().campaignCleared);
+    bossRushRewardEl.className = `phantom-reward${rec.clears > 0 ? ' unlocked' : ''}`;
+    bossRushRewardEl.textContent = !unlocked
+      ? 'ボスラッシュ：キャンペーンクリアで解放（全6ボスの連戦モード）'
+      : rec.bestScore > 0
+        ? `ボスラッシュ：ベストタイム ${rec.bestTime ? formatPlayTime(rec.bestTime) : '—'} / ベストスコア ${rec.bestScore.toLocaleString('ja-JP')} / 全撃破 ${rec.clears} 回`
+        : 'ボスラッシュ：解放済み — タイトルの「ボスラッシュ」から挑戦できます';
+  }
 }
 
 function openRecordsPanel() {
@@ -2450,6 +2645,13 @@ function sanitizeUpgrades(raw) {
 }
 
 function saveProgress(stageOverride) {
+  // Round 23: a boss-rush run must never write the campaign save.
+  // The rush borrows state.stage / state.score for its own fights,
+  // so an unguarded save here (boss-stage clear, game over, back
+  // to title) would overwrite the player's campaign stage, score
+  // AND upgrade build with rush values. Rush results persist
+  // through the profile's bossRush records instead (rushFinish).
+  if (state.bossRush) return;
   const data = {
     stage: stageOverride ?? state.stage,
     score: state.score,
@@ -2501,6 +2703,13 @@ function updateContinueButton() {
   if (endlessButton) {
     const cleared = state.campaignCleared || !!(save && save.campaignCleared);
     endlessButton.hidden = !cleared;
+  }
+  // Round 23: the boss-rush entry shares the endless button's
+  // condition — the gauntlet ends at NOISE本体, which is a spoiler
+  // before the campaign clear that unlocks it.
+  if (bossRushButton) {
+    const cleared = state.campaignCleared || !!(save && save.campaignCleared);
+    bossRushButton.hidden = !cleared;
   }
 }
 
@@ -2564,8 +2773,11 @@ function updateHud() {
   const lifeSlots = Array.from({ length: LIFE_METER_SLOTS }, (_, i) => `<span class="life-dot ${i < state.lives ? 'active' : ''}"></span>`);
   if (state.lives > LIFE_METER_SLOTS) lifeSlots.push(`<span class="meter-more">×${state.lives}</span>`);
   lifeMeter.innerHTML = lifeSlots.join('');
-  stageEl.textContent = `STAGE: ${state.stage}`;
-  waveEl.textContent = `WAVE: ${state.waveInStage}/${WAVES_PER_STAGE}`;
+  // Round 23: in the rush the borrowed stage number is an
+  // internal power setting, not a place — the HUD shows the
+  // gauntlet position instead.
+  stageEl.textContent = state.bossRush ? `BOSS RUSH: ${state.bossRush.idx + 1}/${BOSS_RUSH_ORDER.length}` : `STAGE: ${state.stage}`;
+  waveEl.textContent = state.bossRush ? 'WAVE: BOSS' : `WAVE: ${state.waveInStage}/${WAVES_PER_STAGE}`;
   const weaponTimerSec = state.player.weapon === 'TRIPLE' && state.player.weaponTimer > 0
     ? ` (${Math.ceil(state.player.weaponTimer / 60)}s)`
     : '';
@@ -3014,6 +3226,12 @@ function resetGame(stage = 1, score = 0, lives = 3, savedBuild = null) {
   state.purifiedStages = 0;
   state.playFrames = 0;
   if (endingPanel) endingPanel.classList.add('hidden');
+  // Round 23: every run entry funnels through resetGame, so this
+  // is the one place that guarantees a stale rush can never leak
+  // into a campaign / endless / debug run. startBossRush assigns
+  // state.bossRush AFTER its resetGame call for the same reason.
+  state.bossRush = null;
+  if (rushPanel) rushPanel.classList.add('hidden');
   // Round 13: entering a stage (new game, continue, endless, debug
   // jump) is what "reaching" it means for the progress records.
   noteStageReached();
@@ -3276,8 +3494,15 @@ function spawnWave() {
       state.boss.laserAngle = Math.PI / 2;
       state.boss.summonCooldown = 320;
     }
+    // Round 24: the boss track takes over as the intro scene plays.
+    syncBgmPlayback();
     playScene(
-      form === 'noiseCore' ? SCENES.finalBossIntro : bossSceneLines(formDef.name, form, state.stage),
+      // Round 23: in the boss rush the full intro scenes would
+      // stall the gauntlet — one Mira line per boss instead. The
+      // campaign / endless path is untouched.
+      state.bossRush
+        ? rushIntroLines(form)
+        : form === 'noiseCore' ? SCENES.finalBossIntro : bossSceneLines(formDef.name, form, state.stage),
       null,
     );
     return;
@@ -3300,6 +3525,9 @@ function spawnWave() {
   }
   // The first sub-group walks in immediately; the rest trickle.
   state.spawnTimer = 0;
+  // Round 24: a fresh wave is where stage context is settled (run
+  // start, stage advance, post-boss return) — re-pick the BGM track.
+  syncBgmPlayback();
 }
 
 // Round 15: the release valve for the wave queue. Runs inside
@@ -3633,6 +3861,11 @@ function renderPurification() {
 }
 
 function addPurification(amount) {
+  // Round 23: the purification meter stays out of the boss rush
+  // entirely — no accrual, no threshold toasts, and above all no
+  // celebratePurified side effects (sector stats, score bonus)
+  // leaking into a mode that has no sectors.
+  if (state.bossRush) return;
   if (amount <= 0 || state.purification >= 100) return;
   // Round 9: the purification-boost upgrade scales every gain
   // (kills, grazes, bomb kills) by 1.5. completePurification passes
@@ -3802,7 +4035,7 @@ function drawUpgradeIcon(cv, glyph) {
   });
 }
 
-function openUpgradeChoice() {
+function openUpgradeChoice(bannerLabel = 'WAVE CLEAR') {
   state.upgradeOffers = buildUpgradeOffers();
   state.upgradeChoosing = true;
   if (upgradeMiraEl) {
@@ -3854,7 +4087,11 @@ function openUpgradeChoice() {
   state.upgradeLockTimer = 0;
   state.upgradePickedIdx = -1;
   if (upgradePanel) upgradePanel.classList.add('hidden');
-  setBanner('WAVE CLEAR', '', UPGRADE_BANNER_FRAMES, '#ffe96d');
+  // Round 23: the rush intermission reuses this whole sequence;
+  // only the beat's banner and the panel title differ.
+  const upgradeTitleEl = upgradePanel ? upgradePanel.querySelector('.upgrade-title') : null;
+  if (upgradeTitleEl) upgradeTitleEl.textContent = state.bossRush ? 'BOSS DOWN — 機体強化' : 'WAVE CLEAR — 機体強化';
+  setBanner(bannerLabel, '', UPGRADE_BANNER_FRAMES, '#ffe96d');
 }
 
 function closeUpgradeChoice() {
@@ -3951,6 +4188,14 @@ function tickUpgradePacing() {
 
 function finishUpgradeChoice() {
   closeUpgradeChoice();
+  // Round 23: a rush intermission pick applies to the rush build
+  // only — no wave counter, no wave-clear bonus, no save; the
+  // next boss simply walks in.
+  if (state.bossRush) {
+    rushSpawnBoss(state.bossRush.idx + 1);
+    updateHud();
+    return;
+  }
   // The wave-clear rewards and the next wave land only after the
   // full sequence, so the frozen field the player left is the one
   // they return to (plus the new wave dropping in).
@@ -5141,7 +5386,13 @@ function playerHit() {
     state.running = false; stopBgm(); saveProgress();
     if (!state.gameOverSceneShown) {
       state.gameOverSceneShown = true;
-      playScene(SCENES.gameover, null);
+      // Round 23: a rush death ends the gauntlet — when the
+      // game-over scene closes (or is skipped), the partial
+      // results go up instead of a campaign restart offer. The
+      // saveProgress above is a no-op in rush by design.
+      playScene(SCENES.gameover, state.bossRush ? () => rushFinish(false) : null);
+    } else if (state.bossRush) {
+      rushFinish(false);
     }
   }
 }
@@ -6780,6 +7031,153 @@ function showEndingResults() {
   playSfx('powerup');
 }
 
+// ---------- Round 23: boss rush （ボスラッシュ） ----------
+// A post-campaign gauntlet: all six boss forms back-to-back with
+// no normal waves, unlocked by the same campaign clear as the
+// endless sectors (NOISE本体 closes the set, so it stays a
+// spoiler until then). Between bosses the player gets a small
+// recovery (+1 life / +1 bomb, both capped) and one standard
+// upgrade choice; the build persists inside the rush only — the
+// campaign save is never written (saveProgress refuses while
+// state.bossRush is set) and rush records live in the profile.
+// No continues: death ends the run with partial results.
+//
+// Stage powers: each slot borrows the campaign stage whose
+// bossFormForStage mapping yields that form, so HP scaling, part
+// splits and attack cadence are exactly the campaign's numbers
+// for that power. Totals on NORMAL: guardian s9 = 4767,
+// cruiser s14 = 7767, avatar s11 = 5000, mother s8 = 867 (the
+// mother's 0.2x secret-boss pool), meteoros s10 = 5167,
+// NOISE s12 = 8367 (its full campaign value).
+const BOSS_RUSH_ORDER = [
+  { form: 'guardian', stage: 9 },
+  { form: 'cruiser', stage: 14 },
+  { form: 'avatar', stage: 11 },
+  { form: 'mother', stage: 8 },
+  { form: 'meteoros', stage: 10 },
+  { form: 'noiseCore', stage: 12 },
+];
+
+// One Mira line per boss — the full intro scenes would stall
+// the gauntlet's pace.
+const BOSS_RUSH_INTROS = {
+  guardian: 'ボスラッシュ開幕！ まずはガーディアンから行くよ！',
+  cruiser: '2戦目、ツインクルーザー！ 両脇のポッドから崩して！',
+  avatar: '3戦目、NOISEアバター。瞬間移動とグリッチに注意！',
+  mother: '4戦目、マザーコア！ 部位を壊して中心を晒して！',
+  meteoros: '5戦目、隕石要塞メテオロス！ 隕石と極太レーザーを避け切って！',
+  noiseCore: '最終戦、NOISE本体…！ ここが本当の決戦だよ！',
+};
+
+function rushIntroLines(form) {
+  return [{ who: 'mira', text: BOSS_RUSH_INTROS[form] || '次のボス、来るよ！' }];
+}
+
+function startBossRush() {
+  applySettingsFromUI();
+  ensureAudio();
+  state.started = true;
+  setInGame(true);
+  menuPanel.classList.add('hidden');
+  updateControlModeUI();
+  syncBgmPlayback();
+  // resetGame is the standard fresh-run reset (zero build, full
+  // Mira charge); it also clears state.bossRush, so the gauntlet
+  // state is assigned after it and the first boss is spawned
+  // over the reset's opening wave (spawnWave's boss branch
+  // sweeps the queued roster away).
+  resetGame(BOSS_RUSH_ORDER[0].stage, 0, 3);
+  state.bossRush = { idx: 0, phase: 'fight', defeated: 0, cleared: false };
+  rushSpawnBoss(0);
+}
+
+function rushSpawnBoss(idx) {
+  const rush = state.bossRush;
+  if (!rush) return;
+  rush.idx = idx;
+  rush.phase = 'fight';
+  const slot = BOSS_RUSH_ORDER[idx];
+  state.stage = slot.stage;
+  state.waveInStage = WAVES_PER_STAGE;
+  // The arena is clean for every fight: no gimmicks (they never
+  // act during a boss wave anyway, but the intermission freeze
+  // makes "never" worth enforcing), no leftover summons or
+  // bullets from the previous boss.
+  state.gimmicks = [];
+  state.gravityWell = null;
+  state.enemies = [];
+  state.enemyBullets = [];
+  pendingEnemySpawns.length = 0;
+  spawnWave();
+  updateHud();
+}
+
+function rushOnBossDefeated() {
+  const rush = state.bossRush;
+  if (!rush) return;
+  rush.defeated += 1;
+  if (rush.idx >= BOSS_RUSH_ORDER.length - 1) {
+    rushFinish(true);
+    return;
+  }
+  // Intermission: the recovery lands first (life cap 5 — the
+  // same ceiling the life pickup and fbRepair use; bombs cap at
+  // bombCap()), then the standard 3-card choice. The pick is
+  // applied by the shared applyUpgrade, and finishUpgradeChoice
+  // routes back here for the next boss.
+  rush.phase = 'intermission';
+  state.lives = Math.min(5, state.lives + 1);
+  state.bombs = Math.min(bombCap(), state.bombs + 1);
+  addPopup(state.player.x, state.player.y - 56, 'REPAIR +1 / BOMB +1', '#62ffb0');
+  openUpgradeChoice('BOSS DOWN');
+  updateHud();
+}
+
+function rushFinish(cleared) {
+  const rush = state.bossRush;
+  if (!rush || rush.phase === 'results') return;
+  rush.cleared = cleared;
+  rush.phase = 'results';
+  state.running = false;
+  stopBgm();
+  // Records persist in the profile, never the campaign save:
+  // best score from any finished rush, best time and the clear
+  // count from full clears only. Elapsed time is state.playFrames
+  // (resetGame zeroed it at the rush's start; it only advances
+  // during active play, so scenes and intermissions are free).
+  const rec = profile.bossRush || (profile.bossRush = { bestTime: 0, bestScore: 0, clears: 0 });
+  if (state.score > rec.bestScore) rec.bestScore = state.score;
+  if (cleared) {
+    rec.clears += 1;
+    if (!rec.bestTime || state.playFrames < rec.bestTime) rec.bestTime = state.playFrames;
+  }
+  saveProfile();
+  showRushResults(cleared);
+}
+
+function showRushResults(cleared) {
+  const rush = state.bossRush;
+  const rec = profile.bossRush || { bestTime: 0, bestScore: 0, clears: 0 };
+  if (rushTitleEl) rushTitleEl.textContent = cleared ? 'BOSS RUSH CLEAR' : 'BOSS RUSH RESULT';
+  if (rushSubEl) rushSubEl.textContent = cleared
+    ? '全ボス撃破 ― 連戦制覇！'
+    : `${rush ? rush.defeated : 0} / ${BOSS_RUSH_ORDER.length} 体撃破で力尽きた`;
+  if (rushStatsEl) {
+    const rows = [
+      ['撃破ボス', `${rush ? rush.defeated : 0} / ${BOSS_RUSH_ORDER.length}`],
+      ['SCORE', String(state.score).padStart(6, '0')],
+      ['TIME', formatPlayTime(state.playFrames)],
+      ['ベストタイム', rec.bestTime ? formatPlayTime(rec.bestTime) : '—'],
+      ['ベストスコア', rec.bestScore.toLocaleString('ja-JP')],
+    ];
+    rushStatsEl.innerHTML = rows
+      .map(([k, v]) => `<div class="ending-stat"><span>${k}</span><strong>${v}</strong></div>`)
+      .join('');
+  }
+  if (rushPanel) rushPanel.classList.remove('hidden');
+  playSfx('powerup');
+}
+
 function resolveCollisions() {
   for (const bullet of state.bullets) {
     const bulletBox = { x: bullet.x, y: bullet.y, w: bullet.laser ? 8 : bullet.orb ? 11 : 6, h: bullet.laser ? 20 : bullet.orb ? 11 : 10 };
@@ -7023,11 +7421,19 @@ function resolveCollisions() {
       // Round 11: with NOISE gone the compression lifts at once —
       // the ending plays over a fully restored world.
       state.purifySuppress = 0;
-      completePurification();
-      // Round 11: the final boss does not advance to stage 13 —
-      // it ends the campaign.
-      if (defeatedForm === 'noiseCore') startCampaignEnding();
-      else advanceAfterWaveClear();
+      // Round 23: in the boss rush a defeat feeds the gauntlet
+      // instead — no purification completion (no sectors here),
+      // no campaign ending for the rush's NOISE本体, no stage
+      // advance, and no campaign save (saveProgress also guards).
+      if (state.bossRush) {
+        rushOnBossDefeated();
+      } else {
+        completePurification();
+        // Round 11: the final boss does not advance to stage 13 —
+        // it ends the campaign.
+        if (defeatedForm === 'noiseCore') startCampaignEnding();
+        else advanceAfterWaveClear();
+      }
     }
   } else if (state.enemies.length === 0 && state.spawnQueue.length === 0 && pendingEnemySpawns.length === 0) {
     // Round 15: an empty field is not a clear while the spawn
@@ -8461,9 +8867,18 @@ function drawScreenTexts() {
   if (!state.running && state.started && !state.cutscene) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#ffee7a'; ctx.textAlign = 'center'; ctx.font = 'bold 32px "Courier New", monospace';
-    ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 24);
-    ctx.font = '20px "Courier New", monospace'; ctx.fillStyle = '#9effe7';
-    ctx.fillText('ENTER で再挑戦 / CONTINUEでセーブ再開', canvas.width / 2, canvas.height / 2 + 20);
+    // Round 23: behind the rush results panel the canvas carries
+    // the outcome, not the campaign's restart hint (rush runs
+    // cannot be continued or restarted).
+    if (state.bossRush) {
+      ctx.fillText(state.bossRush.cleared ? 'BOSS RUSH CLEAR!' : 'GAME OVER', canvas.width / 2, canvas.height / 2 - 24);
+      ctx.font = '20px "Courier New", monospace'; ctx.fillStyle = '#9effe7';
+      ctx.fillText('結果はパネルに表示中', canvas.width / 2, canvas.height / 2 + 20);
+    } else {
+      ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 24);
+      ctx.font = '20px "Courier New", monospace'; ctx.fillStyle = '#9effe7';
+      ctx.fillText('ENTER で再挑戦 / CONTINUEでセーブ再開', canvas.width / 2, canvas.height / 2 + 20);
+    }
   }
 }
 
@@ -8490,6 +8905,9 @@ function updateDebugPanel() {
 
 function frame() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  // Round 24: BGM crossfades ride the frame loop (no extra timers).
+  tickBgmFade();
 
   // Round 8 hit-stop: freeze the whole frame — the last image simply
   // stays on screen. Key/touch listeners keep updating state during
@@ -8925,6 +9343,10 @@ function startFromEndless() {
 
 function restartFromGameOver() {
   if (!state.started || state.running) return;
+  // Round 23: no continues inside a boss rush — a finished rush
+  // leaves through its results panel, never into a campaign
+  // restart (which would also resurrect the campaign save flow).
+  if (state.bossRush) return;
   setInGame(true);
   const save = loadProgress();
   // Round 22: same restore as the title Continue — build included.
@@ -8945,7 +9367,8 @@ function backToTitle() {
   setInGame(false);
   state.running = false;
   state.paused = false;
-  stopBgm();
+  // Round 24: no hard stop here — the sync at the end of this
+  // function crossfades whatever is playing to the title track.
   state.enemies = [];
   state.bullets = [];
   state.enemyBullets = [];
@@ -8976,12 +9399,21 @@ function backToTitle() {
   state.ending = false;
   state.purifySuppress = 0;
   if (endingPanel) endingPanel.classList.add('hidden');
+  // Round 23: leaving a rush (results button, ESC, touch TITLE)
+  // closes its panel and ends the gauntlet. The saveProgress at
+  // the top of this function already ran — and skipped itself,
+  // because state.bossRush was still set at that point.
+  if (rushPanel) rushPanel.classList.add('hidden');
+  state.bossRush = null;
   state.keys.clear();
   resetStick();
   menuPanel.classList.remove('hidden');
   updateContinueButton();
   updateControlModeUI();
   updateHud();
+  // Round 24: back on the title screen — crossfade to the title
+  // track (state.ending was cleared above, so the sync is live).
+  syncBgmPlayback();
 }
 
 startButton.addEventListener('click', startFromNewGame);
@@ -9030,6 +9462,16 @@ if (dbgInfBombsInput) dbgInfBombsInput.addEventListener('change', () => { debugT
 if (dbgStageStart) dbgStageStart.addEventListener('click', startDebugStage);
 backToTitleButton.addEventListener('click', backToTitle);
 if (endlessButton) endlessButton.addEventListener('click', startFromEndless);
+// Round 23: boss-rush entry + its results panel's exit (same
+// shape as the ending panel's: close the panel, then the shared
+// back-to-title cleanup ends the rush).
+if (bossRushButton) bossRushButton.addEventListener('click', startBossRush);
+if (rushTitleButton) {
+  rushTitleButton.addEventListener('click', () => {
+    if (rushPanel) rushPanel.classList.add('hidden');
+    backToTitle();
+  });
+}
 if (endingTitleButton) {
   endingTitleButton.addEventListener('click', () => {
     if (endingPanel) endingPanel.classList.add('hidden');
@@ -9229,6 +9671,23 @@ if (bgmVolumeVal) bgmVolumeVal.textContent = `${state.settings.bgmVolume}%`;
 if (seVolumeVal) seVolumeVal.textContent = `${state.settings.seVolume}%`;
 if (perfModeInput) perfModeInput.checked = state.settings.perfMode;
 applyVolumeSettings();
+// Round 24: pre-create the title track (preload='auto') so the
+// title screen's music is ready the moment a gesture unlocks
+// audio; the other tracks stay lazy (preload='metadata').
+// The first pointer/key interaction anywhere also re-runs the
+// BGM sync — that is what starts the title track on iOS, where
+// audio may only begin after a user gesture. (The OP replay
+// button is exempt: the opening film carries its own synth.)
+getBgmTrack('title');
+window.addEventListener('pointerdown', (e) => {
+  if (e && e.target && e.target.id === 'replayOpening') return;
+  ensureAudio();
+  syncBgmPlayback();
+});
+window.addEventListener('keydown', () => {
+  ensureAudio();
+  syncBgmPlayback();
+});
 renderShipPreviews();
 renderShipBars();
 updateShipCards();

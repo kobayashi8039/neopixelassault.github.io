@@ -91,6 +91,13 @@
           <button id="endingTitleButton" type="button" class="primary-btn">タイトルへ</button>
           <p class="ending-hint">無限セクター（STAGE 13〜）が解放されました</p>
         </div>
+        <div id="rushPanel" class="ending-panel rush-panel hidden">
+          <p class="ending-title" id="rushTitle">BOSS RUSH CLEAR</p>
+          <p class="ending-sub" id="rushSub">全ボス撃破 ― 連戦制覇！</p>
+          <div id="rushStats" class="ending-stats"></div>
+          <button id="rushTitleButton" type="button" class="primary-btn">タイトルへ</button>
+          <p class="ending-hint">記録は「ミッション／実績」に保存されます</p>
+        </div>
       </div>
 
       <section id="touchDeck" class="touch-deck" aria-label="タッチ操作">
@@ -154,6 +161,7 @@
         <div class="menu-actions">
           <button id="continueButton" type="button" class="ghost-btn" hidden>つづきから</button>
           <button id="endlessButton" type="button" class="ghost-btn" hidden>無限セクター（STAGE 13〜）</button>
+          <button id="bossRushButton" type="button" class="ghost-btn" hidden>ボスラッシュ</button>
         </div>
         <div class="menu-sub-actions">
           <button id="settingsButton" type="button" class="ghost-btn">設定</button>
@@ -207,6 +215,10 @@
         <div class="help-section">
           <h4>隠し機体</h4>
           <p id="phantomReward" class="phantom-reward"></p>
+        </div>
+        <div class="help-section">
+          <h4>ボスラッシュ</h4>
+          <p id="bossRushReward" class="phantom-reward"></p>
         </div>
         <button id="recordsClose" type="button" class="primary-btn help-close">閉じる</button>
       </div>

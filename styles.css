@@ -824,6 +824,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   text-align: center;
 }
 .ending-panel.hidden { display: none; }
+/* Round 23: the boss-rush results panel shares the ending
+   panel's glass, with a hotter rim for the gauntlet. */
+.rush-panel { border-color: rgba(255, 79, 109, 0.5); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 32px rgba(255, 79, 109, 0.16); }
 .ending-title { margin: 0 0 4px; font-weight: 800; letter-spacing: 0.22em; font-size: 1.35rem; color: #ffe96d; }
 .ending-sub { margin: 0 0 14px; font-size: 0.85rem; line-height: 1.5; color: var(--accent); }
 .ending-stats { display: grid; gap: 6px; margin: 0 auto 16px; max-width: 320px; }
