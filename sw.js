@@ -3,32 +3,64 @@
 // Versioning: CACHE_VERSION below and BUILD_VERSION in game.js carry
 // the SAME value and are the single bump point for a release — change
 // both, in one commit, whenever any cached file changes. See
-// docs/pwa.md for the full release procedure.
+// docs/pwa.md for the full release procedure. The equality is
+// asserted by tests/pwa/check-version-sync.js.
 //
 // Cache safety: every cache name starts with "neo-pixel-assault-", and
 // activation deletes ONLY caches with that prefix, so other projects
 // on this *.github.io origin are never touched. The worker's scope is
 // the project subpath it is served from — nothing outside it is
 // intercepted at all.
+//
+// Generation consistency (review R01): while this worker is active
+// it serves the WHOLE app shell — the main page and every script /
+// style it loads — cache-first out of its own versioned static
+// cache, keyed by the exact request URL (no ignoreSearch anywhere).
+// A deploy therefore never mixes generations on a running client:
+// the new files sit on the server (and in the WAITING worker's
+// caches) until the player approves the update, and only then does
+// the new worker take over and serve its own generation. See
+// docs/pwa.md for the residual risks (first load during a deploy,
+// sw.js discovery lag through HTTP caches).
 
-const CACHE_VERSION = '25.0.0';
+const CACHE_VERSION = '25.0.1';
 const STATIC_CACHE = `neo-pixel-assault-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `neo-pixel-assault-runtime-${CACHE_VERSION}`;
 const KNOWN_CACHES = [STATIC_CACHE, RUNTIME_CACHE];
+const CACHE_PREFIX = 'neo-pixel-assault-';
 
-// App shell. Relative on purpose: the site lives under a project
-// subpath (/neopixelassault.github.io/) and the worker resolves these
-// against its own scope.
-const PRECACHE_URLS = [
+// P2: cross-origin (CDN) runtime fetches get an abort timeout so a
+// hung connection can neither stall the opening film nor the SW
+// install warm-up; the cache fallback (or the page's own failsafe)
+// takes over instead.
+const CDN_FETCH_TIMEOUT_MS = 8000;
+
+// P3: the runtime cache is bounded. Cache Storage keys come back in
+// insertion order, so trimming drops the oldest entries first. The
+// cap is generous next to the working set (11 CDN modules, ~7 BGM
+// tracks, demo assets) — it exists to stop unbounded growth from
+// arbitrary same-origin URLs, not to evict the game itself.
+const RUNTIME_MAX_ENTRIES = 80;
+
+// REQUIRED app shell (review R05): fetched and stored as one atomic
+// batch at install time (cache.addAll). If ANY of these fails — a
+// 404, a cut connection — the install itself fails, the new worker
+// is discarded, and the previous generation keeps serving untouched.
+// The URLs are the exact ones the page requests, including the ?v=
+// cache-busting variants index.html actually uses, because shell
+// matching is exact (no ignoreSearch). Relative on purpose: the
+// site lives under a project subpath (/neopixelassault.github.io/)
+// and the worker resolves these against its own scope.
+const REQUIRED_PRECACHE_URLS = [
   './',
   './index.html',
   './styles.css',
-  './game.js',
-  './sprites2.js',
   './portraits.js',
+  './sprites2.js',
+  './noise-v4.js?v=1',
+  './game.js?v=noise-v4-1',
+  './developer-portal.js?v=noise-v4-1',
   './opening.js',
-  './noise-v4.js',
-  './developer-portal.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -36,18 +68,21 @@ const PRECACHE_URLS = [
   './icons/apple-touch-icon.png',
 ];
 
-// The exact module graph opening.js pulls from the Three.js CDN
-// (its own imports plus their transitive imports, three@0.160.0).
-// Warmed into the runtime cache at install time — on a first visit
-// the page is not yet controlled while these load, so without this
-// the opening film could not play offline until a second visit.
-// jsdelivr serves CORS headers, so cross-origin cache.add works.
-// Same reasoning for the title BGM (under 1 MB): it is the first
-// thing a player hears, and on a first visit its <audio> load also
-// bypasses the not-yet-controlling worker. The remaining stage/boss
-// tracks are cached lazily by the media-range path the first time
-// they play during an online session — warming all of them would
-// mean a ~10 MB silent download on first visit.
+// OPTIONAL warm-up: best-effort, per-file tolerant. The exact module
+// graph opening.js pulls from the Three.js CDN (its own imports
+// plus their transitive imports, three@0.160.0) — warmed at install
+// time because on a first visit the page is not yet controlled
+// while these load, so without this the opening film could not play
+// offline until a second visit. jsdelivr serves CORS headers, so
+// cross-origin caching works. Same reasoning for the title BGM
+// (under 1 MB): the first thing a player hears, also loaded before
+// the worker takes control on a first visit. The remaining
+// stage/boss tracks are cached lazily by the media-range path the
+// first time they play during an online session — warming all of
+// them would mean a ~10 MB silent download on first visit. A CDN
+// outage must not block a game update, which is why these are NOT
+// in the required set (the opening has its own failsafe and the BGM
+// has a synth fallback).
 const MEDIA_WARMUP_URLS = ['./bgm-title.mp3'];
 
 const CDN_WARMUP_URLS = [
@@ -64,36 +99,113 @@ const CDN_WARMUP_URLS = [
   'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/shaders/OutputShader.js',
 ];
 
+const CDN_ORIGIN = 'https://cdn.jsdelivr.net';
+
+// cache.put failures (quota, a body already consumed elsewhere…)
+// must never break the response the page is waiting for (P2):
+// writes that matter for correctness are awaited, and every write
+// goes through this guard.
+async function safePut(cache, key, response) {
+  try {
+    await cache.put(key, response);
+  } catch (err) {
+    console.warn('[sw] cache.put failed:', err && err.message);
+  }
+}
+
+async function fetchWithTimeout(request, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(request, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function trimRuntimeCache() {
+  try {
+    const cache = await caches.open(RUNTIME_CACHE);
+    const keys = await cache.keys();
+    for (let i = 0; i < keys.length - RUNTIME_MAX_ENTRIES; i += 1) {
+      await cache.delete(keys[i]);
+    }
+  } catch (err) {
+    console.warn('[sw] runtime trim failed:', err && err.message);
+  }
+}
+
 self.addEventListener('install', (event) => {
   // No skipWaiting here: a new worker WAITS until the page's update
-  // notice is accepted by the player (see the message handler below),
-  // so a run in progress is never interrupted by an update.
+  // notice is accepted by the player (see the message handler
+  // below), so a run in progress is never interrupted by an update.
   event.waitUntil(
     (async () => {
-      // Add files one by one: a single failed precache (e.g. a file
-      // renamed in the same deploy, or the CDN being unreachable)
-      // must not kill the whole install.
-      const tolerate = (cache, url) =>
-        cache.add(url).catch((err) => {
-          console.warn('[sw] precache skipped:', url, err && err.message);
-        });
+      // Required shell: one atomic batch, fetched with cache
+      // 'reload' so the snapshot is as fresh as the origin can make
+      // it (no HTTP-cache skew inside the generation). Any failure
+      // rejects the install — see REQUIRED_PRECACHE_URLS above —
+      // and the failed generation's cache is removed again so a
+      // discarded update leaves nothing behind.
       const staticCache = await caches.open(STATIC_CACHE);
-      await Promise.all(PRECACHE_URLS.map((url) => tolerate(staticCache, url)));
+      try {
+        await staticCache.addAll(
+          REQUIRED_PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' }))
+        );
+      } catch (err) {
+        await caches.delete(STATIC_CACHE);
+        throw err;
+      }
+      // Optional warm-up: one failure must not kill the install.
       const runtimeCache = await caches.open(RUNTIME_CACHE);
-      await Promise.all([...CDN_WARMUP_URLS, ...MEDIA_WARMUP_URLS].map((url) => tolerate(runtimeCache, url)));
+      const warm = async (url, timeoutMs) => {
+        try {
+          const response = timeoutMs
+            ? await fetchWithTimeout(url, timeoutMs)
+            : await fetch(url);
+          if (response && (response.ok || response.type === 'opaque')) {
+            await safePut(runtimeCache, url, response);
+          }
+        } catch (err) {
+          console.warn('[sw] warm-up skipped:', url, err && err.message);
+        }
+      };
+      await Promise.all([
+        ...CDN_WARMUP_URLS.map((url) => warm(url, CDN_FETCH_TIMEOUT_MS)),
+        ...MEDIA_WARMUP_URLS.map((url) => warm(url, 0)),
+      ]);
+      await trimRuntimeCache();
     })()
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((names) =>
-      Promise.all(
-        names
-          .filter((name) => name.startsWith('neo-pixel-assault-') && !KNOWN_CACHES.includes(name))
-          .map((name) => caches.delete(name))
-      )
-    ).then(() => self.clients.claim())
+    (async () => {
+      // R05: only a COMPLETE new generation may replace the old
+      // one. If the new static cache lost a required entry between
+      // install and activate (storage eviction…), the old caches
+      // stay — the old worker's generation remains fully available
+      // as the fallback instead of stranding the player with a
+      // half-empty shell.
+      const staticCache = await caches.open(STATIC_CACHE);
+      const missing = [];
+      for (const url of REQUIRED_PRECACHE_URLS) {
+        if (!(await staticCache.match(url))) missing.push(url);
+      }
+      if (missing.length === 0) {
+        const names = await caches.keys();
+        await Promise.all(
+          names
+            .filter((name) => name.startsWith(CACHE_PREFIX) && !KNOWN_CACHES.includes(name))
+            .map((name) => caches.delete(name))
+        );
+      } else {
+        console.warn('[sw] static cache incomplete, keeping old caches. Missing:', missing.join(', '));
+      }
+      await trimRuntimeCache();
+      await self.clients.claim();
+    })()
   );
 });
 
@@ -103,45 +215,154 @@ self.addEventListener('message', (event) => {
   }
 });
 
-async function cacheFirst(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(request, { ignoreSearch: true });
+// --- Navigation handling -------------------------------------------
+// Review R04: navigations are cached PER URL, and the main shell is
+// a fallback for the main page ONLY. Demo pages living under the
+// same scope (developer-portal iframes: opening-demo/, fx-opening-
+// lab/) get their own cached copies and can neither overwrite the
+// game's cached index.html nor be served the game's shell offline.
+
+function isMainPage(url) {
+  const scopePath = new URL(self.registration.scope).pathname;
+  return url.pathname === scopePath || url.pathname === `${scopePath}index.html`;
+}
+
+async function serveMainNavigation(request) {
+  // Cache-first (R01): the active worker's generation of the shell
+  // is served as-is until the player approves an update.
+  const staticCache = await caches.open(STATIC_CACHE);
+  const shellHit = (await staticCache.match(request)) ||
+    (await staticCache.match('./index.html')) ||
+    (await staticCache.match('./'));
+  if (shellHit) return shellHit;
+  const runtimeCache = await caches.open(RUNTIME_CACHE);
+  const runtimeHit = await runtimeCache.match(request);
+  if (runtimeHit) return runtimeHit;
+  // The shell is missing entirely (cache evicted): fall back to the
+  // network. The response is kept in the RUNTIME cache under its
+  // own URL — never written into the static cache, so a newer (or
+  // older) network copy can never pollute this generation.
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) {
+      await safePut(runtimeCache, request, response.clone());
+    }
+    return response;
+  } catch (err) {
+    return new Response('Offline', { status: 503, statusText: 'Offline' });
+  }
+}
+
+async function serveOtherNavigation(request) {
+  // Demo / lab pages: network-first for freshness, cached under
+  // their own URL, and offline they get their own last copy — or a
+  // plain offline response, never the game's shell.
+  const runtimeCache = await caches.open(RUNTIME_CACHE);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) {
+      await safePut(runtimeCache, request.url, response.clone());
+    }
+    return response;
+  } catch (err) {
+    const hit = await runtimeCache.match(request);
+    if (hit) return hit;
+    return new Response('Offline', { status: 503, statusText: 'Offline' });
+  }
+}
+
+// --- Runtime cache-first (CDN + same-origin assets) -----------------
+
+async function cdnCacheFirst(request) {
+  const cache = await caches.open(RUNTIME_CACHE);
+  const hit = await cache.match(request);
   if (hit) return hit;
-  const response = await fetch(request);
+  const response = await fetchWithTimeout(request, CDN_FETCH_TIMEOUT_MS);
   if (response && (response.ok || response.type === 'opaque')) {
-    cache.put(request, response.clone());
+    await safePut(cache, request, response.clone());
   }
   return response;
 }
 
+async function sameOriginCacheFirst(request) {
+  const staticCache = await caches.open(STATIC_CACHE);
+  const staticHit = await staticCache.match(request);
+  if (staticHit) return staticHit;
+  const runtimeCache = await caches.open(RUNTIME_CACHE);
+  const runtimeHit = await runtimeCache.match(request);
+  if (runtimeHit) return runtimeHit;
+  const response = await fetch(request);
+  if (response && (response.ok || response.type === 'opaque')) {
+    await safePut(runtimeCache, request, response.clone());
+  }
+  return response;
+}
+
+// --- Media ranges ----------------------------------------------------
 // Media (the BGM <audio> elements) is requested with Range headers,
 // and the Cache API cannot store partial (206) responses. So media
 // ranges are served out of the whole-file cache entry instead: on a
 // miss the full file is fetched once (without the Range header),
 // cached, and the requested slice is answered as a proper 206.
+//
+// Range handling (P2): single ranges only. A suffix range
+// (bytes=-N) serves the last N bytes; an end beyond EOF is clamped;
+// a start at/past EOF or an inverted range gets a 416 with a
+// Content-Range of bytes */<size>; anything unparseable (including
+// multi-range requests, which <audio> never sends) is answered with
+// the full body and a 200, which media elements accept.
+function parseByteRange(header, size) {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (match[1] === '' && match[2] === '')) return null;
+  let start;
+  let end;
+  if (match[1] === '') {
+    const suffix = Number(match[2]);
+    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+  }
+  if (size === 0 || start >= size || start > end) return 'unsatisfiable';
+  return { start, end };
+}
+
 async function serveMediaRange(request) {
   const cache = await caches.open(RUNTIME_CACHE);
-  let full = await cache.match(request.url, { ignoreSearch: true });
+  let full = await cache.match(request.url);
   if (!full) {
-    full = await fetch(request.url);
-    if (!full || !full.ok) return full;
-    await cache.put(request.url, full.clone());
+    try {
+      full = await fetch(request.url);
+    } catch (err) {
+      return new Response(null, { status: 504, statusText: 'Gateway Timeout' });
+    }
+    if (!full) return new Response(null, { status: 502, statusText: 'Bad Gateway' });
+    if (!full.ok) return full;
+    await safePut(cache, request.url, full.clone());
   }
   const blob = await full.blob();
   const type = blob.type || 'audio/mpeg';
-  const match = /bytes=(\d+)-(\d*)/.exec(request.headers.get('range') || '');
-  if (!match) return new Response(blob, { headers: { 'Content-Type': type } });
-  const start = Number(match[1]);
-  if (start >= blob.size) {
-    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${blob.size}` } });
+  const range = parseByteRange(request.headers.get('range'), blob.size);
+  if (range === 'unsatisfiable') {
+    return new Response(null, {
+      status: 416,
+      headers: { 'Content-Range': `bytes */${blob.size}`, 'Accept-Ranges': 'bytes' },
+    });
   }
-  const end = match[2] ? Math.min(Number(match[2]), blob.size - 1) : blob.size - 1;
-  const slice = blob.slice(start, end + 1);
+  if (!range) {
+    return new Response(blob, {
+      headers: { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': String(blob.size) },
+    });
+  }
+  const slice = blob.slice(range.start, range.end + 1);
   return new Response(slice, {
     status: 206,
     headers: {
       'Content-Type': type,
-      'Content-Range': `bytes ${start}-${end}/${blob.size}`,
+      'Content-Range': `bytes ${range.start}-${range.end}/${blob.size}`,
       'Content-Length': String(slice.size),
       'Accept-Ranges': 'bytes',
     },
@@ -163,25 +384,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Page navigations: network-first so a fresh deploy is picked up
-  // promptly, with the cached shell as the offline fallback.
+  // Page navigations, split by destination (R04): the main page is
+  // served its own generation's shell (R01); every other page under
+  // this scope is cached strictly under its own URL.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put('./index.html', copy));
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cache = await caches.open(STATIC_CACHE);
-          return (await cache.match(request, { ignoreSearch: true })) ||
-            (await cache.match('./index.html')) ||
-            (await cache.match('./'));
-        })
-    );
+    event.respondWith(isMainPage(url) ? serveMainNavigation(request) : serveOtherNavigation(request));
     return;
   }
 
@@ -189,26 +396,18 @@ self.addEventListener('fetch', (event) => {
   // index.html): cache-first so the opening film works offline. The
   // addons pull in further modules from the same origin; the fetch
   // handler covers every one of them as it is requested.
-  if (url.origin === 'https://cdn.jsdelivr.net') {
-    event.respondWith(cacheFirst(request, RUNTIME_CACHE));
+  if (url.origin === CDN_ORIGIN) {
+    event.respondWith(cdnCacheFirst(request));
     return;
   }
 
-  // Same-origin assets (scripts, styles, icons, the BGM mp3s):
-  // cache-first. Versioned cache names mean a stale copy can only
-  // live until the next CACHE_VERSION bump activates.
+  // Same-origin assets (scripts, styles, icons, the BGM mp3s, demo
+  // assets): cache-first, exact URL. The static (shell) cache is
+  // consulted before the runtime cache, so while an update waits
+  // for approval the running page keeps receiving exactly the
+  // generation it booted with.
   if (url.origin === self.location.origin) {
-    event.respondWith(
-      (async () => {
-        // Match inside our own caches only — never another project's.
-        for (const name of KNOWN_CACHES) {
-          const cache = await caches.open(name);
-          const hit = await cache.match(request, { ignoreSearch: true });
-          if (hit) return hit;
-        }
-        return cacheFirst(request, RUNTIME_CACHE);
-      })()
-    );
+    event.respondWith(sameOriginCacheFirst(request));
     return;
   }
 

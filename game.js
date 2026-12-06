@@ -113,7 +113,14 @@ const SAVE_KEY = 'neo-pixel-assault-save-v2';
 // MUST match CACHE_VERSION in sw.js — the two are the single bump
 // point for a release (see docs/pwa.md). Bump both, in one commit,
 // whenever any cached file changes.
-const BUILD_VERSION = '25.0.0';
+const BUILD_VERSION = '25.0.1';
+// Round 25 review (R03e): the save-import freeze flag. Declared
+// with var at the top on purpose: the boot sequence reaches
+// saveProfile() (via ensureDaily) BEFORE the PWA section at the
+// end of this file evaluates, and a let/const there would still be
+// in its temporal dead zone. As a var it reads as undefined
+// (unfrozen) until the PWA section assigns it.
+var pwaImportFrozen = false;
 const WAVES_PER_STAGE = 5;
 // Round 15: waves field three times the old headcount, released
 // from a spawn queue in small staggered sub-groups instead of one
@@ -1896,6 +1903,10 @@ function loadProfile() {
 const profile = loadProfile();
 
 function saveProfile() {
+  // Round 25 review (R03e): between a save import and the reload it
+  // triggers, the still-running in-memory profile must not flush
+  // itself over the imported data.
+  if (pwaWritesFrozen()) return;
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   } catch {
@@ -2231,7 +2242,29 @@ function renderRecordsPanel() {
       const pct = Math.min(100, Math.floor((mission.progress / mission.target) * 100));
       const shown = mission.type === 'score' ? mission.progress.toLocaleString('ja-JP') : `${mission.progress}`;
       const target = mission.type === 'score' ? mission.target.toLocaleString('ja-JP') : `${mission.target}`;
-      row.innerHTML = `<div class="mission-head"><span class="mission-name">${mission.label}</span><span class="mission-count">${mission.done ? '達成！' : `${shown} / ${target}`}</span></div><div class="mission-bar"><div class="mission-bar-fill" style="width:${pct}%"></div></div>`;
+      // Round 25 review (R03b): the mission label comes out of the
+      // stored profile (profile.daily) — untrusted text. Build the
+      // row with DOM APIs and textContent only, so a crafted label
+      // can never become markup (stored DOM XSS). The numbers are
+      // coerced through the same formatting as before.
+      const head = document.createElement('div');
+      head.className = 'mission-head';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'mission-name';
+      nameEl.textContent = String(mission.label ?? '');
+      const countEl = document.createElement('span');
+      countEl.className = 'mission-count';
+      countEl.textContent = mission.done ? '達成！' : `${shown} / ${target}`;
+      head.appendChild(nameEl);
+      head.appendChild(countEl);
+      const bar = document.createElement('div');
+      bar.className = 'mission-bar';
+      const fill = document.createElement('div');
+      fill.className = 'mission-bar-fill';
+      fill.style.width = `${pct}%`;
+      bar.appendChild(fill);
+      row.appendChild(head);
+      row.appendChild(bar);
       missionListEl.appendChild(row);
     }
   }
@@ -2371,7 +2404,8 @@ function unlockDebug() {
   if (debugTools.unlocked) { updateDebugUI(); return; }
   debugTools.unlocked = true;
   try {
-    localStorage.setItem(DEBUG_UNLOCK_KEY, '1');
+    // Round 25 review (R03e): the import freeze covers this key too.
+    if (!pwaWritesFrozen()) localStorage.setItem(DEBUG_UNLOCK_KEY, '1');
   } catch {
     // Storage unavailable: the unlock lasts for this session.
   }
@@ -2503,12 +2537,14 @@ function stepDebugUpgrade(id, delta) {
 // across resetGame's zeroing and becomes the run's starting build.
 function startDebugStage() {
   if (!debugTools.unlocked) return;
+  if (pwaStartLocked()) return;
   const stage = clamp(Math.floor(Number(dbgStageInput && dbgStageInput.value) || 1), 1, 20);
   const build = { ...state.upgrades };
   closeDebugMenu();
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -2662,6 +2698,10 @@ function saveProgress(stageOverride) {
   // AND upgrade build with rush values. Rush results persist
   // through the profile's bossRush records instead (rushFinish).
   if (state.bossRush) return;
+  // Round 25 review (R03e): same import freeze as saveProfile —
+  // the in-memory run must not overwrite an imported save before
+  // the post-import reload lands.
+  if (pwaWritesFrozen()) return;
   const data = {
     stage: stageOverride ?? state.stage,
     score: state.score,
@@ -7084,9 +7124,11 @@ function rushIntroLines(form) {
 }
 
 function startBossRush() {
+  if (pwaStartLocked()) return;
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -9304,9 +9346,13 @@ function setInGame(on) {
 }
 
 function startFromNewGame() {
+  // Round 25 review (R02): once the player approved an update, no
+  // new run may start in the window before the reload lands.
+  if (pwaStartLocked()) return;
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -9318,10 +9364,12 @@ function startFromNewGame() {
 }
 
 function startFromSave() {
+  if (pwaStartLocked()) return;
   applySettingsFromUI();
   ensureAudio();
   const save = loadProgress();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -9340,9 +9388,11 @@ function startFromSave() {
 // campaign clear). A fresh run dropped straight into the deep
 // sectors — stage 13+, rotating gimmicks and bosses, score from 0.
 function startFromEndless() {
+  if (pwaStartLocked()) return;
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -9352,6 +9402,7 @@ function startFromEndless() {
 }
 
 function restartFromGameOver() {
+  if (pwaStartLocked()) return;
   if (!state.started || state.running) return;
   // Round 23: no continues inside a boss rush — a finished rush
   // leaves through its results panel, never into a campaign
@@ -9731,6 +9782,7 @@ const saveDataFeedback = document.getElementById('saveDataFeedback');
 const pwaUpdateNotice = document.getElementById('pwaUpdateNotice');
 const pwaUpdateButton = document.getElementById('pwaUpdateButton');
 const pwaUpdateDismiss = document.getElementById('pwaUpdateDismiss');
+const iosInstallGuide = document.getElementById('iosInstallGuide');
 
 if (appVersionEl) appVersionEl.textContent = `v${BUILD_VERSION}`;
 
@@ -9738,16 +9790,52 @@ function setSaveDataFeedback(message) {
   if (saveDataFeedback) saveDataFeedback.textContent = message;
 }
 
+// --- Import freeze (R03e) -----------------------------------------
+// pwaImportFrozen (declared with var at the top of this file — see
+// the note there) is set the moment a save import has been written
+// and never cleared: the page reloads right after, and until it
+// does, saveProgress / saveProfile / the debug-unlock write all
+// refuse to flush the still-running in-memory state over the
+// imported data. This accessor is a hoisted function declaration
+// so the save paths above can consult it.
+function pwaWritesFrozen() {
+  return !!pwaImportFrozen;
+}
+
 // --- Service worker registration + update flow -------------------
 // The new worker installs and WAITS. The notice below is the only
-// path to applying it, and the apply button is only offered at the
-// title/menus — an update can never reload the page mid-run.
+// path to applying it, and the apply button is only offered while
+// the player is at the title/menus — an update can never reload
+// the page mid-run.
 let pwaWaitingWorker = null;
 let pwaUpdateDismissed = false;
 let pwaReloadArmed = false;
+// Round 25 review (R02): from the moment the player approves an
+// update until the reload lands, every run-start path is locked
+// (see pwaStartLocked checks in the start functions), so a run can
+// never begin inside the apply window.
+let pwaUpdateApplying = false;
+function pwaStartLocked() {
+  return pwaUpdateApplying;
+}
 
+// "In play" for update purposes (R02): not just an actively ticking
+// run — the intro/briefing cutscenes, a boss rush, the pause
+// overlay, the upgrade choice and the ending sequence all count.
+// state.started stays true from a run's first scene until the
+// player is back at the title, which covers most of these; the
+// rest are named explicitly so no state slips through.
 function pwaRunInProgress() {
-  return typeof state === 'object' && !!state.running;
+  if (typeof state !== 'object' || !state) return false;
+  return !!(
+    state.started ||
+    state.running ||
+    state.paused ||
+    state.cutscene ||
+    state.bossRush ||
+    state.ending ||
+    state.upgradeChoosing
+  );
 }
 
 function refreshPwaUpdateNotice() {
@@ -9762,9 +9850,29 @@ function refreshPwaUpdateNotice() {
 
 if (pwaUpdateButton) {
   pwaUpdateButton.addEventListener('click', () => {
-    if (!pwaWaitingWorker) return;
+    if (!pwaWaitingWorker || pwaUpdateApplying) return;
+    // R02: eligibility is re-evaluated HERE, at click time — the
+    // button's visibility is only a hint. A notice received at the
+    // title followed by starting a run must not let a stale (or
+    // forcibly unhidden) button apply the update mid-play.
+    if (pwaRunInProgress()) {
+      refreshPwaUpdateNotice();
+      return;
+    }
+    // Multi-tab (P2): if another tab already applied this update,
+    // the worker is no longer waiting — it already controls this
+    // page, so a plain reload lands on the new generation.
+    if (pwaWaitingWorker.state && pwaWaitingWorker.state !== 'installed') {
+      window.location.reload();
+      return;
+    }
     // Reload only via the controllerchange this triggers — and only
-    // because the player explicitly asked for it.
+    // because the player explicitly asked for it. From here on,
+    // run starts are locked until the reload (pwaStartLocked).
+    pwaUpdateApplying = true;
+    for (const btn of [startButton, continueButton, endlessButton, bossRushButton]) {
+      if (btn) btn.disabled = true;
+    }
     pwaReloadArmed = true;
     pwaWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
   });
@@ -9812,13 +9920,31 @@ if ('serviceWorker' in navigator) {
 }
 
 // --- Install hint -------------------------------------------------
+// Round 25 review (P3): the settings entry is the re-offer path.
+// The button now stays available in the settings modal whenever
+// the game is not already running standalone — even after the
+// player dismissed the browser prompt once (the dismissal is still
+// recorded, it just no longer removes the manual entry; opening
+// settings and tapping the button is itself the player's choice).
+// On iOS there is no beforeinstallprompt at all, so the button
+// (and a standing note on iOS) surfaces the manual steps instead.
 let deferredInstallPrompt = null;
+
+function pwaIsStandalone() {
+  return (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+}
+
+function pwaIsIos() {
+  const ua = window.navigator.userAgent || '';
+  return /iphone|ipad|ipod/i.test(ua) || (ua.includes('Macintosh') && window.navigator.maxTouchPoints > 1);
+}
 
 function refreshInstallButton() {
   if (!installAppButton) return;
-  const standalone = (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-  const dismissed = !!(profile.pwa && profile.pwa.installDismissed);
-  installAppButton.classList.toggle('hidden', !deferredInstallPrompt || standalone || dismissed);
+  installAppButton.classList.toggle('hidden', pwaIsStandalone());
+  if (iosInstallGuide) {
+    iosInstallGuide.classList.toggle('hidden', pwaIsStandalone() || !pwaIsIos());
+  }
 }
 
 window.addEventListener('beforeinstallprompt', (event) => {
@@ -9832,7 +9958,15 @@ window.addEventListener('appinstalled', () => {
 });
 if (installAppButton) {
   installAppButton.addEventListener('click', async () => {
-    if (!deferredInstallPrompt) return;
+    if (!deferredInstallPrompt) {
+      // No browser prompt available (iOS, or it was already used):
+      // show the manual steps instead of doing nothing.
+      if (iosInstallGuide) iosInstallGuide.classList.remove('hidden');
+      if (!pwaIsIos()) {
+        setSaveDataFeedback('このブラウザでは自動インストールを表示できません。ブラウザのメニューから「アプリをインストール」／「ホーム画面に追加」を選んでください。');
+      }
+      return;
+    }
     deferredInstallPrompt.prompt();
     let outcome = null;
     try {
@@ -9842,8 +9976,13 @@ if (installAppButton) {
       outcome = null;
     }
     if (outcome === 'dismissed') {
-      // Remembered in the profile: the hint never nags twice.
+      // Remembered in the profile (the settings entry remains as
+      // the deliberate re-offer path — see the section comment).
       profile.pwa.installDismissed = true;
+      saveProfile();
+    }
+    if (outcome === 'accepted') {
+      profile.pwa.installDismissed = false;
       saveProfile();
     }
     deferredInstallPrompt = null;
@@ -9877,34 +10016,164 @@ function exportSaveData() {
   setSaveDataFeedback('セーブデータを書き出しました。');
 }
 
-// Full validation happens BEFORE anything is written: any problem
-// returns null and the current save stays untouched.
+// --- Save import validation (Round 25 review, R03) -----------------
+// Policy (also in docs/pwa.md):
+// * The whole file is validated BEFORE anything is written; any
+//   violation rejects the import and the current data is untouched.
+// * Known fields are checked strictly — JSON types, integer/range
+//   bounds, and enum membership (paint / ship / mission types…).
+//   A daily mission's label must equal the canonical label for its
+//   type+target: labels are a pure function of those two, so any
+//   other string is by definition not something this game wrote.
+// * Unknown EXTRA fields inside the save/profile objects are
+//   tolerated and carried verbatim: the game's own loaders ignore
+//   them, and tolerating them keeps an export→import round-trip
+//   byte-identical. (Unknown top-level storage keys are still
+//   rejected — those would write outside the game's own data.)
+// * Keys MISSING from the file are left untouched on import.
+// * The debug-unlock key is only carried over when its value is
+//   exactly '1' (the only value the game writes); anything else is
+//   dropped from the write set.
+const PWA_IMPORT_MAX_BYTES = 1024 * 1024;
+const PWA_IMPORT_NUMBER_CAP = 1e12;
+
+function pwaIsPlainObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function pwaIsIntInRange(value, min, max) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+function pwaIsNumberInRange(value, min, max) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function validateImportedRunSave(value) {
+  if (!pwaIsPlainObject(value)) return false;
+  // loadProgress treats a save without a stage as "no save", and
+  // the exporter always writes one — require it, strictly.
+  if (!pwaIsIntInRange(value.stage, 1, 9999)) return false;
+  if ('score' in value && !pwaIsIntInRange(value.score, 0, PWA_IMPORT_NUMBER_CAP)) return false;
+  if ('lives' in value && !pwaIsIntInRange(value.lives, 0, 99)) return false;
+  if ('campaignCleared' in value && typeof value.campaignCleared !== 'boolean') return false;
+  if ('timestamp' in value && !pwaIsNumberInRange(value.timestamp, 0, Number.MAX_SAFE_INTEGER)) return false;
+  if ('upgrades' in value) {
+    if (!pwaIsPlainObject(value.upgrades)) return false;
+    for (const [id, level] of Object.entries(value.upgrades)) {
+      const def = UPGRADE_DEFS.find((d) => d.id === id);
+      if (!def) return false;
+      if (!pwaIsIntInRange(level, 0, def.max)) return false;
+    }
+  }
+  return true;
+}
+
+function validateImportedProfile(value) {
+  if (!pwaIsPlainObject(value)) return false;
+  if ('stats' in value) {
+    if (!pwaIsPlainObject(value.stats)) return false;
+    for (const statValue of Object.values(value.stats)) {
+      if (!pwaIsNumberInRange(statValue, 0, PWA_IMPORT_NUMBER_CAP)) return false;
+    }
+  }
+  if ('achievements' in value) {
+    if (!pwaIsPlainObject(value.achievements)) return false;
+    for (const flag of Object.values(value.achievements)) {
+      if (typeof flag !== 'boolean') return false;
+    }
+  }
+  if ('paint' in value) {
+    if (typeof value.paint !== 'string' || !PAINTS.some((def) => def.id === value.paint)) return false;
+  }
+  if ('ship' in value) {
+    if (typeof value.ship !== 'string' || !Object.prototype.hasOwnProperty.call(SHIPS, value.ship)) return false;
+  }
+  if ('daily' in value && value.daily !== null) {
+    const daily = value.daily;
+    if (!pwaIsPlainObject(daily)) return false;
+    if (typeof daily.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(daily.date)) return false;
+    if (!Array.isArray(daily.missions) || daily.missions.length < 1 || daily.missions.length > 3) return false;
+    for (const mission of daily.missions) {
+      if (!pwaIsPlainObject(mission)) return false;
+      const def = MISSION_POOL.find((d) => d.type === mission.type);
+      if (!def) return false;
+      if (!def.targets.includes(mission.target)) return false;
+      if (!pwaIsNumberInRange(mission.progress, 0, mission.target)) return false;
+      if (typeof mission.done !== 'boolean') return false;
+      // The label is derived (type, target) -> string; anything
+      // else — including markup — is not a label this game wrote.
+      if (mission.label !== def.label(mission.target)) return false;
+    }
+    if ('allDone' in daily && typeof daily.allDone !== 'boolean') return false;
+  }
+  if ('codePaints' in value) {
+    if (!pwaIsPlainObject(value.codePaints)) return false;
+    for (const flag of Object.values(value.codePaints)) {
+      if (typeof flag !== 'boolean') return false;
+    }
+  }
+  if ('audio' in value) {
+    if (!pwaIsPlainObject(value.audio)) return false;
+    if ('bgm' in value.audio && !pwaIsNumberInRange(value.audio.bgm, 0, 100)) return false;
+    if ('se' in value.audio && !pwaIsNumberInRange(value.audio.se, 0, 100)) return false;
+  }
+  if ('perfMode' in value && typeof value.perfMode !== 'boolean') return false;
+  if ('bossRush' in value) {
+    if (!pwaIsPlainObject(value.bossRush)) return false;
+    for (const field of ['bestTime', 'bestScore', 'clears']) {
+      if (field in value.bossRush && !pwaIsNumberInRange(value.bossRush[field], 0, PWA_IMPORT_NUMBER_CAP)) return false;
+    }
+  }
+  if ('pwa' in value) {
+    if (!pwaIsPlainObject(value.pwa)) return false;
+    if ('installDismissed' in value.pwa && typeof value.pwa.installDismissed !== 'boolean') return false;
+  }
+  return true;
+}
+
+// Returns the {storageKey: stringValue} write set, or null when the
+// file must be rejected. Passing values are written back VERBATIM
+// (the original strings), which is what makes a genuine backup
+// restore byte-identical.
 function validateSaveImport(parsed) {
-  if (!parsed || typeof parsed !== 'object') return null;
+  if (!pwaIsPlainObject(parsed)) return null;
   if (parsed.format !== PWA_SAVE_FORMAT) return null;
   if (parsed.version !== PWA_SAVE_FORMAT_VERSION) return null;
   const data = parsed.data;
-  if (!data || typeof data !== 'object') return null;
+  if (!pwaIsPlainObject(data)) return null;
   const keys = Object.keys(data);
   if (keys.length === 0) return null;
   for (const key of keys) {
     if (!PWA_KNOWN_KEYS.includes(key)) return null;
     if (typeof data[key] !== 'string') return null;
   }
-  for (const key of [SAVE_KEY, PROFILE_KEY]) {
-    if (key in data) {
-      try {
-        const value = JSON.parse(data[key]);
-        if (!value || typeof value !== 'object') return null;
-      } catch {
-        return null;
-      }
-    }
+  const writes = {};
+  if (SAVE_KEY in data) {
+    let save = null;
+    try { save = JSON.parse(data[SAVE_KEY]); } catch { return null; }
+    if (!validateImportedRunSave(save)) return null;
+    writes[SAVE_KEY] = data[SAVE_KEY];
   }
-  return data;
+  if (PROFILE_KEY in data) {
+    let profileData = null;
+    try { profileData = JSON.parse(data[PROFILE_KEY]); } catch { return null; }
+    if (!validateImportedProfile(profileData)) return null;
+    writes[PROFILE_KEY] = data[PROFILE_KEY];
+  }
+  if (DEBUG_UNLOCK_KEY in data && data[DEBUG_UNLOCK_KEY] === '1') {
+    writes[DEBUG_UNLOCK_KEY] = '1';
+  }
+  if (Object.keys(writes).length === 0) return null;
+  return writes;
 }
 
 function importSaveData(file) {
+  if (!file) return;
+  // R03c: a genuine export is a few KB; refuse anything huge before
+  // it is even read into memory.
+  if (typeof file.size === 'number' && file.size > PWA_IMPORT_MAX_BYTES) {
+    setSaveDataFeedback('読み込みに失敗しました：ファイルが大きすぎます（上限は 1MB です）。現在のセーブは変更されていません。');
+    return;
+  }
   const reader = new FileReader();
   reader.addEventListener('load', () => {
     let parsed = null;
@@ -9913,19 +10182,45 @@ function importSaveData(file) {
     } catch {
       parsed = null;
     }
-    const data = parsed && validateSaveImport(parsed);
-    if (!data) {
+    const writes = parsed && validateSaveImport(parsed);
+    if (!writes) {
       setSaveDataFeedback('読み込みに失敗しました：ファイルの形式が正しくありません。現在のセーブは変更されていません。');
       return;
     }
-    if (!window.confirm('現在のセーブデータを、読み込んだファイルで上書きします。よろしいですか？')) {
+    if (!window.confirm('現在のセーブデータを、読み込んだファイルで上書きします。ファイルに含まれないデータは現在のまま残ります。よろしいですか？')) {
       setSaveDataFeedback('読み込みをキャンセルしました。');
       return;
     }
-    for (const key of Object.keys(data)) {
-      localStorage.setItem(key, data[key]);
+    // R03d: back up all three keys first; if ANY write fails
+    // (quota, storage unavailable…), restore the backup completely
+    // so the player is never left with a half-imported state.
+    const backup = {};
+    for (const key of PWA_KNOWN_KEYS) {
+      try { backup[key] = localStorage.getItem(key); } catch { backup[key] = null; }
     }
-    setSaveDataFeedback('セーブデータを読み込みました。再読み込みします。');
+    try {
+      for (const key of PWA_KNOWN_KEYS) {
+        if (Object.prototype.hasOwnProperty.call(writes, key)) {
+          localStorage.setItem(key, writes[key]);
+        }
+      }
+    } catch {
+      for (const key of PWA_KNOWN_KEYS) {
+        try {
+          if (backup[key] === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, backup[key]);
+        } catch {
+          // Best effort: storage is failing outright.
+        }
+      }
+      setSaveDataFeedback('読み込みに失敗しました：保存領域に書き込めませんでした。現在のセーブを復元しました。');
+      return;
+    }
+    // R03e: freeze the in-memory state out of storage until the
+    // reload lands, so nothing flushes the old run/profile over
+    // the imported data in the meantime.
+    pwaImportFrozen = true;
+    setSaveDataFeedback('セーブデータを読み込みました。再読み込みします。（ファイルに含まれないデータは変更されていません）');
     window.setTimeout(() => window.location.reload(), 600);
   });
   reader.addEventListener('error', () => {

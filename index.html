@@ -295,6 +295,11 @@
             <button id="importSaveButton" type="button" class="ghost-btn">セーブを読み込み</button>
             <input id="importSaveFile" type="file" accept="application/json,.json" class="hidden" />
           </div>
+          <!-- Round 25 review (P3): iOS has no programmatic install
+               prompt, so the settings carry the manual steps. Shown
+               by game.js on iOS (or when the install button is used
+               without an available prompt). -->
+          <p id="iosInstallGuide" class="pwa-ios-guide hidden">iPhone / iPad の場合： Safari の共有ボタン（□↑）→「ホーム画面に追加」でインストールできます。</p>
           <p id="saveDataFeedback" class="debug-code-feedback" aria-live="polite"></p>
         </div>
         <button id="settingsClose" type="button" class="primary-btn help-close">閉じる</button>

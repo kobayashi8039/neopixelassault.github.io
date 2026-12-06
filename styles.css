@@ -1225,3 +1225,12 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
     padding-left: calc(6px + env(safe-area-inset-left));
   }
 }
+
+/* ==== Round 25 review fixes (P3) =================================
+   The iOS install guide line inside the settings data section, and
+   the look of run-start buttons while an approved update is being
+   applied (they are disabled by game.js until the reload lands). */
+.pwa-ios-guide { margin: 8px 0 0; font-size: 0.8rem; color: var(--text-dim); line-height: 1.5; }
+.pwa-ios-guide.hidden { display: none; }
+.primary-btn[disabled],
+.ghost-btn[disabled] { opacity: 0.45; pointer-events: none; }

@@ -1,79 +1,45 @@
-// Round 25 PWA QA part 2: the update flow. Serves v25.0.0, installs
-// it, seeds a save, starts a run, then swaps the served sw.js to a
-// bumped CACHE_VERSION (25.0.1) and triggers an update check.
+// Round 25 PWA QA part 2: the update flow. Serves the current
+// version, installs it, seeds a save, starts a run, then swaps the
+// staged sw.js to a bumped CACHE_VERSION (patch + 1, derived from
+// the files themselves) and triggers an update check.
 // Expectations: the in-game notice appears, the apply button stays
 // hidden while the run is active, NOTHING reloads on its own, and
 // only after returning to the title and tapping 更新する does the
 // page reload — into the new caches, with the save intact and the
 // old caches deleted.
-const puppeteer = require('/home/hatch/qa-tools/node_modules/puppeteer');
 const fs = require('fs');
 const path = require('path');
-const BASE = 'http://localhost:8902';
-const SW_PATH = '/tmp/pwa-test-v1/sw.js';
-const MIRROR = '/tmp/cdn-mirror/package';
-let pass = 0, fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) { pass += 1; console.log('  ok -', name, extra); }
-  else { fail += 1; console.log('  FAIL -', name, extra); }
-}
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lib = require('./qa-lib');
 
-function mirrorFile(url) {
-  if (!url.startsWith('https://cdn.jsdelivr.net/npm/three@0.160.0/')) return null;
-  const file = path.join(MIRROR, url.replace('https://cdn.jsdelivr.net/npm/three@0.160.0/', ''));
-  return fs.existsSync(file) ? file : null;
-}
-function interceptSwCdn(browser) {
-  browser.on('targetcreated', async (target) => {
-    if (target.type() !== 'service_worker') return;
-    try {
-      const session = await target.createCDPSession();
-      await session.send('Fetch.enable', { patterns: [{ urlPattern: '*cdn.jsdelivr.net*', requestStage: 'Request' }] });
-      session.on('Fetch.requestPaused', async (evt) => {
-        const file = mirrorFile(evt.request.url);
-        try {
-          if (file) {
-            await session.send('Fetch.fulfillRequest', {
-              requestId: evt.requestId,
-              responseCode: 200,
-              responseHeaders: [
-                { name: 'Content-Type', value: 'text/javascript; charset=utf-8' },
-                { name: 'Access-Control-Allow-Origin', value: '*' },
-              ],
-              body: fs.readFileSync(file).toString('base64'),
-            });
-          } else {
-            await session.send('Fetch.continueRequest', { requestId: evt.requestId });
-          }
-        } catch { /* session closed */ }
-      });
-    } catch { /* target gone */ }
-  });
-}
+const { check, summary } = lib.makeChecker();
+const sleep = lib.sleep;
 
 (async () => {
-  const originalSw = fs.readFileSync(SW_PATH, 'utf8');
-  if (!originalSw.includes("'25.0.0'")) throw new Error('test dir sw.js is not at 25.0.0');
-  const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
-  interceptSwCdn(browser);
+  const puppeteer = lib.loadPuppeteer();
+  const siteDir = lib.stageSite();
+  const swPath = path.join(siteDir, 'sw.js');
+  const originalSw = fs.readFileSync(swPath, 'utf8');
+  const V1 = lib.readSwVersion(originalSw);
+  if (!V1) throw new Error('could not read CACHE_VERSION from staged sw.js');
+  const V2 = lib.bumpPatch(V1);
+  const { server, base } = await lib.startStaticServer(siteDir);
+
+  const browser = await lib.launchBrowser(puppeteer);
+  lib.interceptSwCdn(browser);
   const page = await browser.newPage();
-  await page.emulate({
-    viewport: { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
-    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-  });
+  await lib.emulatePhone(page);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
   let navigations = 0;
   page.on('framenavigated', () => { navigations += 1; });
 
-  await page.goto(`${BASE}/index.html`, { waitUntil: 'networkidle2', timeout: 60000 });
+  await page.goto(`${base}/index.html`, { waitUntil: 'networkidle2', timeout: 60000 });
   await sleep(3000);
   const v1 = await page.evaluate(async () => ({
     names: await caches.keys(),
     controlled: !!navigator.serviceWorker.controller,
   }));
-  check('v1 SW installed and controlling', v1.controlled && v1.names.some((n) => n.includes('25.0.0')), v1.names.join(','));
+  check('v1 SW installed and controlling', v1.controlled && v1.names.some((n) => n.includes(V1)), v1.names.join(','));
 
   // Seed storage, then reload so the game boots WITH this data (its
   // in-memory profile now carries the markers, so the saveProfile()
@@ -104,8 +70,8 @@ function interceptSwCdn(browser) {
   await page.evaluate(() => { debugTools.unlocked = true; debugTools.invincible = true; });
   const navsBeforeUpdate = navigations;
 
-  // Publish v2: bump the served CACHE_VERSION and ask for an update.
-  fs.writeFileSync(SW_PATH, originalSw.replace("const CACHE_VERSION = '25.0.0';", "const CACHE_VERSION = '25.0.1';"));
+  // Publish v2: bump the staged CACHE_VERSION and ask for an update.
+  fs.writeFileSync(swPath, lib.setSwVersion(originalSw, V2));
   await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.getRegistration();
     await reg.update();
@@ -153,7 +119,7 @@ function interceptSwCdn(browser) {
     profile: JSON.parse(localStorage.getItem('neo-pixel-assault-profile-v1') || 'null'),
     controlled: !!navigator.serviceWorker.controller,
   }));
-  check('new caches only (25.0.1), old ones deleted', v2.names.length >= 1 && v2.names.every((n) => n.includes('25.0.1')), v2.names.join(','));
+  check('new caches only (bumped version), old ones deleted', v2.names.length >= 1 && v2.names.every((n) => n.includes(V2)), v2.names.join(','));
   // The run save's content legitimately belongs to the run started
   // above; what must survive the update is the storage itself and
   // the profile markers the game adopted at boot.
@@ -161,12 +127,8 @@ function interceptSwCdn(browser) {
   check('page is controlled by the new worker', v2.controlled);
   check('no page errors through the update flow', errors.length === 0, errors.join(' | '));
 
-  fs.writeFileSync(SW_PATH, originalSw);
-  console.log(`\n${pass} passed, ${fail} failed`);
+  const failed = summary();
   await browser.close();
-  process.exit(fail ? 1 : 0);
-})().catch((e) => {
-  try { fs.writeFileSync(SW_PATH, fs.readFileSync('/home/hatch/workspace/projects/neopixelassault.github.io/sw.js', 'utf8')); } catch { /* ignore */ }
-  console.error('QA crashed:', e.message);
-  process.exit(2);
-});
+  server.close();
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error('QA crashed:', e.message); process.exit(2); });
