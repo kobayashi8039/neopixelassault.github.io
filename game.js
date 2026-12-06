@@ -214,9 +214,12 @@ const LIFE_METER_SLOTS = 5;
 // inside the gameplay instead of only in cutscenes. Upgrades are a
 // per-run build: chosen after each non-boss wave, kept until the run
 // ends (game over / back to title / new game all funnel through
-// resetGame, which zeroes them). Continue restores stage + score
-// only — upgrades reset there too, by the same resetGame path; that
-// is the documented, consistent choice.
+// resetGame, which zeroes them). Round 9's rule was that Continue
+// restored stage + score only and the build started over; Round 22
+// reverses that — the build is part of the run save now, and
+// Continue (title or game-over restart) restores it through the
+// same resetGame path. New Game and the endless entry still start
+// un-upgraded: they pass no saved build.
 // Stat composition rule: upgrade effects are computed from the ship's
 // base stats at the point of use, and OVERDRIVE multiplies on top, so
 // the two systems never fight (power: (base + 0.5/lv) x OD; cooldown:
@@ -311,7 +314,8 @@ const UPGRADE_DEFS = [
 ];
 // One-shot offers used to fill the card row when fewer than three
 // real upgrades remain (deep in a run): always applicable in some
-// form, never capped.
+// form, never capped. Round 22: once no real upgrades remain at
+// all, these three are the whole row (see buildUpgradeOffers).
 const UPGRADE_FALLBACKS = {
   fbScore: { id: 'fbScore', name: 'スコアボーナス', desc: 'スコア +2000', glyph: [
     '.....9.....',
@@ -2431,11 +2435,30 @@ function drawDebugHpNumbers() {
   ctx.textAlign = 'left';
 }
 
+// Round 22: a saved build is untrusted input (older saves have no
+// upgrades field at all; a hand-edited one could hold anything).
+// Rebuild it from UPGRADE_DEFS so unknown ids are dropped, missing
+// or non-numeric levels become 0, and every level is clamped to its
+// own cap — the restored build can never exceed what play allows.
+function sanitizeUpgrades(raw) {
+  const out = {};
+  for (const def of UPGRADE_DEFS) {
+    const n = raw && typeof raw === 'object' ? Math.floor(Number(raw[def.id])) : NaN;
+    out[def.id] = Number.isFinite(n) ? clamp(n, 0, def.max) : 0;
+  }
+  return out;
+}
+
 function saveProgress(stageOverride) {
   const data = {
     stage: stageOverride ?? state.stage,
     score: state.score,
     lives: state.lives,
+    // Round 22: the run's upgrade build rides along in every save,
+    // so Continue restores it (see resetGame's savedBuild). Saves
+    // written before this round simply lack the field and load
+    // with zero levels via sanitizeUpgrades.
+    upgrades: { ...state.upgrades },
     // Round 11: the campaign-clear flag rides along in every save so
     // the endless unlock can never be lost by a later mid-run save.
     campaignCleared: !!state.campaignCleared,
@@ -2910,7 +2933,7 @@ function resetPlayerLoadout() {
   state.player.weaponTimer = 0;
 }
 
-function resetGame(stage = 1, score = 0, lives = 3) {
+function resetGame(stage = 1, score = 0, lives = 3, savedBuild = null) {
   state.running = true;
   state.paused = false;
   state.score = score;
@@ -2952,11 +2975,13 @@ function resetGame(stage = 1, score = 0, lives = 3) {
   state.slowScale = 1;
   state.slowTimer = 0;
   state.timeAcc = 0;
-  // Round 9: every run starts un-upgraded with Mira fully charged.
-  // This also settles the continue rule: resetGame is the single
-  // entry for new game / continue / game-over restart, so a continue
-  // keeps stage + score but the build starts over.
-  state.upgrades = { rapid: 0, power: 0, spread: 0, speed: 0, shield: 0, bomb: 0, graze: 0, purify: 0 };
+  // Round 9: every run starts with Mira fully charged. Round 22:
+  // resetGame is still the single entry for new game / continue /
+  // game-over restart, but Continue now hands in the saved build
+  // (savedBuild) and picks it back up — sanitized, so a pre-Round-22
+  // save restores as all zeros. New Game, the endless entry and the
+  // debug stage jump pass nothing and start un-upgraded, as before.
+  state.upgrades = sanitizeUpgrades(savedBuild);
   state.upgradeChoosing = false;
   state.upgradeOffers = [];
   state.upgradePhase = null;
@@ -3728,6 +3753,17 @@ function grazeRange() {
 
 function buildUpgradeOffers() {
   const avail = UPGRADE_DEFS.filter((d) => upgradeLv(d.id) < d.max);
+  // Round 22: with the pool exhausted, the choice row IS the three
+  // fallbacks — always all three. The filler gates below used to
+  // exclude fbRepair at full lives and fbBomb at the bomb cap, so a
+  // maxed-out run at full stock (the common case: lives refill from
+  // drops, bombs from stage clears) was offered two or three copies
+  // of the score card and nothing else. applyUpgrade still clamps
+  // lives to 5 and bombs to bombCap(), so a fallback picked at full
+  // stock is simply spent — it can never overflow the stock.
+  if (avail.length === 0) {
+    return [{ id: 'fbRepair' }, { id: 'fbBomb' }, { id: 'fbScore' }];
+  }
   for (let i = avail.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
     [avail[i], avail[j]] = [avail[j], avail[i]];
@@ -7002,6 +7038,15 @@ function resolveCollisions() {
   // a wingtip still collects it.
   const pickupBox = getPlayerSpriteBounds();
   for (const power of state.powerups) {
+    // Round 22: a bomb item is NOT consumed while the stock sits
+    // at bombCap(). It used to vanish with its "BOMB" popup and
+    // sound while the count never moved, which read as pickups
+    // being broken — and a run first saturates its bombs right
+    // around the stage-3 boss (2 at start, +1 per stage clear,
+    // cap 5), so that is where it started to look stage-linked.
+    // Leaving the item falling lets the player collect it after
+    // spending a bomb.
+    if (power.kind === 'bomb' && state.bombs >= bombCap()) continue;
     if (!collide(pickupBox, { x: power.x, y: power.y, w: 16, h: 16 })) continue;
     addPopup(power.x, power.y - 12, power.kind.toUpperCase(), '#7bd9ff');
     spawnParticles(power.x, power.y, { count: 10, colors: ['#7bd9ff', '#ffffff'], speed: 2, size: 1.8, gravity: 0 });
@@ -8850,7 +8895,9 @@ function startFromSave() {
   updateControlModeUI();
   syncBgmPlayback();
   // Continue restores stage + score; lives and bombs always restart full-ish.
-  if (save) resetGame(save.stage, save.score, 3);
+  // Round 22: the saved upgrade build comes back too (a pre-Round-22
+  // save has no upgrades field and restores as all zeros).
+  if (save) resetGame(save.stage, save.score, 3, save.upgrades);
   else resetGame(1, 0, 3);
   // Briefing for the restored stage (no intro on continue). Gameplay stays
   // frozen while the scene is open.
@@ -8876,7 +8923,8 @@ function restartFromGameOver() {
   if (!state.started || state.running) return;
   setInGame(true);
   const save = loadProgress();
-  if (save) resetGame(save.stage, save.score, 3);
+  // Round 22: same restore as the title Continue — build included.
+  if (save) resetGame(save.stage, save.score, 3, save.upgrades);
   else resetGame(1, 0, 3);
   startBgm();
 }
