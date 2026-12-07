@@ -46,8 +46,27 @@
 // generation, and that client is pinned to the answering
 // generation for its later shell requests, so a page never runs
 // one generation's HTML over another generation's scripts.
+//
+// Final fix round (R28–R30, 25.0.4): (R28) the navigation pin is
+// keyed by the fetch event's resultingClientId — the id of the
+// client the navigation CREATES; event.clientId names the (often
+// nonexistent) source client of a navigation and silently left
+// navigations unpinned. (R29) the pre-marker legacy exception in
+// findRetainedStaticCache is gone: this is the PWA's first
+// release, every generation that ever activated carries the
+// marker, and a marker-less cache is NEVER a fallback candidate —
+// with no valid fallback the handlers fall through to the
+// runtime cache / network / a plain offline response instead.
+// (R30) the install swap no longer deletes the target cache on
+// the strength of the staging cache alone: staging is first
+// copied into a separate snapshot cache and the COPY is verified
+// complete; only then is the target replaced, from that verified
+// snapshot, with one retry — and if the swap still fails, the
+// snapshot is retained so the next install restores from it
+// without the network. See docs/pwa.md for the exact guarantee
+// and the residual risk.
 
-const CACHE_VERSION = '25.0.3';
+const CACHE_VERSION = '25.0.4';
 const STATIC_CACHE = `neo-pixel-assault-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `neo-pixel-assault-runtime-${CACHE_VERSION}`;
 const KNOWN_CACHES = [STATIC_CACHE, RUNTIME_CACHE];
@@ -56,8 +75,9 @@ const CACHE_PREFIX = 'neo-pixel-assault-';
 // R26: entry written into a static cache by its own activate
 // handler once the generation is known complete. Its presence is
 // the only proof a cache's generation was ever approved and
-// activated; findRetainedStaticCache relies on it (with one
-// documented legacy exception for pre-marker generations).
+// activated; findRetainedStaticCache relies on it exclusively
+// (R29 removed the pre-marker legacy exception: a marker-less
+// cache is never a fallback candidate).
 const ACTIVATED_MARKER_URL = './.pwa-generation-activated';
 
 // R25: a rebuild during install is assembled under this name and
@@ -66,6 +86,17 @@ const ACTIVATED_MARKER_URL = './.pwa-generation-activated';
 // from, never retained (excluded in findRetainedStaticCache),
 // and cleaned up by the next activate.
 const INSTALL_STAGING_CACHE = `${STATIC_CACHE}-install`;
+
+// R30: the verified staging snapshot is copied HERE and the copy
+// verified complete before STATIC_CACHE is touched at all. The
+// swap then copies out of this snapshot (never out of staging),
+// and the snapshot is deleted only after the swapped-in cache
+// itself verifies. If the swap fails irrecoverably the snapshot
+// is left in place, and the next install restores from it
+// without the network. Never served from, never retained
+// (excluded in findRetainedStaticCache), cleaned up by the next
+// activate like the staging cache.
+const INSTALL_SNAPSHOT_CACHE = `${STATIC_CACHE}-next`;
 
 // P2: cross-origin (CDN) runtime fetches get an abort timeout so a
 // hung connection can neither stall the opening film nor the SW
@@ -215,30 +246,30 @@ async function staticSnapshotOk(cache) {
 
 // The static cache of the previous ACTIVATED generation, or null.
 // Activation retains exactly this one cache; every other old cache
-// is deleted. R26: a cache qualifies by carrying the activation
-// marker its own activate handler wrote — a cache left behind by
-// a WAITING (never approved) worker has no marker and is never
-// retained or served from. Legacy exception: generations installed
-// before the marker existed (25.0.2 and earlier) carry none, so if
-// NO marker-bearing cache exists, the newest other static cache
-// holding a shell is assumed to be the previously activated one.
-// That assumption can theoretically misidentify a never-approved
-// cache from that era; it disappears permanently once a
-// marker-era generation has activated. See docs/pwa.md.
+// is deleted. R26: a cache qualifies ONLY by carrying the
+// activation marker its own activate handler wrote — a cache left
+// behind by a WAITING (never approved) worker has no marker and is
+// never retained or served from. R29: the pre-marker legacy
+// exception that earlier rounds kept is removed — this is the
+// PWA's first release, so every generation that ever activated
+// carries the marker, and a marker-less cache is excluded
+// unconditionally. When this returns null there is simply no
+// fallback generation: the fetch handlers fall through to the
+// runtime cache, then the network, then a plain offline response
+// — an unapproved generation is never served instead.
 async function findRetainedStaticCache() {
   const names = await caches.keys();
   const others = names
     .filter((name) => name.startsWith(`${CACHE_PREFIX}static-`)
       && name !== STATIC_CACHE
-      && !name.endsWith('-install'))
+      && !name.endsWith('-install')
+      && !name.endsWith('-next'))
     .reverse();
-  let legacy = null;
   for (const name of others) {
     const cache = await caches.open(name);
     if (await cache.match(ACTIVATED_MARKER_URL)) return name;
-    if (!legacy && (await cache.match('./index.html'))) legacy = name;
   }
-  return legacy;
+  return null;
 }
 
 // R26: per-client generation pin. When a client's main navigation
@@ -288,7 +319,7 @@ self.addEventListener('install', (event) => {
   // below), so a run in progress is never interrupted by an update.
   event.waitUntil(
     (async () => {
-      // Required shell, R25 edition. Two cases:
+      // Required shell, R25 edition + R30 swap safety. Two cases:
       //
       // (a) Same-version reinstall: a worker whose bytes changed
       // but whose CACHE_VERSION did not (a logic-only sw.js fix)
@@ -303,46 +334,107 @@ self.addEventListener('install', (event) => {
       // cache, verified there — completeness plus the R22 check
       // that the precached game.js carries THIS worker's version
       // as its BUILD_VERSION (a mismatch means a deploy landed
-      // mid-install and the batch mixes generations) — and only
-      // then swapped into place. Any failure rejects the install,
-      // the staging cache is removed, and the cache the running
-      // generation serves from is never touched: a failed
-      // reinstall cannot destroy a working cache.
+      // mid-install and the batch mixes generations). R30: the
+      // verified staging content is then copied into a separate
+      // SNAPSHOT cache and the COPY is verified; only with a
+      // complete verified snapshot in hand is the target cache
+      // replaced, by copying out of the snapshot. The swap copy
+      // is retried once from the snapshot, and if it still fails
+      // the install fails BUT the snapshot is retained, so the
+      // next install restores from it without the network (the
+      // snapshot probe at the top of the rebuild path). Any
+      // earlier failure rejects the install, the build caches
+      // are removed, and the cache the running generation serves
+      // from is never touched: a failed reinstall cannot destroy
+      // a working cache.
       const existing = await caches.open(STATIC_CACHE);
       const existingCount = (await existing.keys()).length;
       if (await staticSnapshotOk(existing)) {
         console.log('[sw] static cache already holds this generation; shell rebuild skipped');
+        // Drop build leftovers from an interrupted earlier
+        // attempt; the live cache makes them redundant.
+        await caches.delete(INSTALL_STAGING_CACHE);
+        await caches.delete(INSTALL_SNAPSHOT_CACHE);
       } else {
-        await caches.delete(INSTALL_STAGING_CACHE);
-        const staging = await caches.open(INSTALL_STAGING_CACHE);
-        try {
-          await staging.addAll(
-            REQUIRED_PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' }))
-          );
-          if (!(await staticSnapshotOk(staging))) {
-            throw new Error(
-              `precache generation mismatch: cached game.js BUILD_VERSION does not equal CACHE_VERSION=${CACHE_VERSION}`
-            );
-          }
-        } catch (err) {
+        // Obtain a verified snapshot to swap in. A snapshot left
+        // behind by an earlier swap failure (R30 recovery) is
+        // reused as-is — restoring needs no network at all.
+        let snapshot = await caches.open(INSTALL_SNAPSHOT_CACHE);
+        if (await staticSnapshotOk(snapshot)) {
+          console.log('[sw] restoring the shell from the retained install snapshot');
+        } else {
+          await caches.delete(INSTALL_SNAPSHOT_CACHE);
           await caches.delete(INSTALL_STAGING_CACHE);
-          // If the target cache was empty when this install
-          // arrived (in practice: created empty by the probe
-          // above, for a generation that never activated), remove
-          // it again so a discarded update leaves nothing behind.
-          // A cache that HELD entries is never deleted here — the
-          // staging design means the failed rebuild wrote nothing
-          // into it, and it stays exactly as it was.
-          if (existingCount === 0) await caches.delete(STATIC_CACHE);
-          throw err;
+          const staging = await caches.open(INSTALL_STAGING_CACHE);
+          try {
+            await staging.addAll(
+              REQUIRED_PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' }))
+            );
+            if (!(await staticSnapshotOk(staging))) {
+              throw new Error(
+                `precache generation mismatch: cached game.js BUILD_VERSION does not equal CACHE_VERSION=${CACHE_VERSION}`
+              );
+            }
+          } catch (err) {
+            await caches.delete(INSTALL_STAGING_CACHE);
+            // If the target cache was empty when this install
+            // arrived (in practice: created empty by the probe
+            // above, for a generation that never activated), remove
+            // it again so a discarded update leaves nothing behind.
+            // A cache that HELD entries is never deleted here — the
+            // staging design means the failed rebuild wrote nothing
+            // into it, and it stays exactly as it was.
+            if (existingCount === 0) await caches.delete(STATIC_CACHE);
+            throw err;
+          }
+          // Copy staging -> snapshot and verify the copy BEFORE
+          // the target cache is touched (R30).
+          snapshot = await caches.open(INSTALL_SNAPSHOT_CACHE);
+          try {
+            for (const url of REQUIRED_PRECACHE_URLS) {
+              const staged = await staging.match(url);
+              if (!staged) throw new Error(`staging lost ${url} before the snapshot copy`);
+              await snapshot.put(url, staged);
+            }
+            if (!(await staticSnapshotOk(snapshot))) {
+              throw new Error('install snapshot copy did not verify complete');
+            }
+          } catch (err) {
+            await caches.delete(INSTALL_STAGING_CACHE);
+            await caches.delete(INSTALL_SNAPSHOT_CACHE);
+            if (existingCount === 0) await caches.delete(STATIC_CACHE);
+            throw err;
+          }
+          await caches.delete(INSTALL_STAGING_CACHE);
         }
-        await caches.delete(STATIC_CACHE);
-        const target = await caches.open(STATIC_CACHE);
-        for (const url of REQUIRED_PRECACHE_URLS) {
-          const staged = await staging.match(url);
-          if (staged) await target.put(url, staged);
+        // Swap: only now is the target cache replaced, out of the
+        // verified snapshot. One retry; on irrecoverable failure
+        // the snapshot stays in place for the next install (see
+        // the probe above) and the error rejects this install —
+        // the fetch handler's generation fallback keeps players
+        // on the previous activated generation meanwhile.
+        let swapped = false;
+        let swapError = null;
+        for (let attempt = 0; attempt < 2 && !swapped; attempt += 1) {
+          try {
+            await caches.delete(STATIC_CACHE);
+            const target = await caches.open(STATIC_CACHE);
+            for (const url of REQUIRED_PRECACHE_URLS) {
+              const snap = await snapshot.match(url);
+              if (!snap) throw new Error(`install snapshot lost ${url} during the swap`);
+              await target.put(url, snap);
+            }
+            if (!(await staticSnapshotOk(target))) {
+              throw new Error('swapped-in static cache did not verify complete');
+            }
+            swapped = true;
+          } catch (err) {
+            swapError = err;
+            console.warn('[sw] static cache swap attempt failed:', err && err.message);
+          }
         }
-        await caches.delete(INSTALL_STAGING_CACHE);
+        if (!swapped) throw swapError || new Error('static cache swap failed');
+        await caches.delete(INSTALL_SNAPSHOT_CACHE);
       }
       // Optional warm-up: one failure must not kill the install.
       const runtimeCache = await caches.open(RUNTIME_CACHE);
@@ -627,8 +719,18 @@ self.addEventListener('fetch', (event) => {
   // Page navigations, split by destination (R04): the main page is
   // served its own generation's shell (R01); every other page under
   // this scope is cached strictly under its own URL.
+  //
+  // R28: the generation pin (R26) is keyed by resultingClientId —
+  // the id of the client this navigation CREATES. event.clientId
+  // names the client that initiated the fetch, which for a
+  // navigation is the previous page (or nobody), so pinning by it
+  // silently never attached to the new page and its later asset
+  // requests resolved unpinned. Subresource fetches below keep
+  // event.clientId: there the initiating client IS the page whose
+  // requests must follow the pin, and its id equals the
+  // resultingClientId its navigation was keyed by.
   if (request.mode === 'navigate') {
-    event.respondWith(isMainPage(url) ? serveMainNavigation(request, event.clientId) : serveOtherNavigation(request));
+    event.respondWith(isMainPage(url) ? serveMainNavigation(request, event.resultingClientId) : serveOtherNavigation(request));
     return;
   }
 

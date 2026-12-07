@@ -113,7 +113,7 @@ const SAVE_KEY = 'neo-pixel-assault-save-v2';
 // MUST match CACHE_VERSION in sw.js — the two are the single bump
 // point for a release (see docs/pwa.md). Bump both, in one commit,
 // whenever any cached file changes.
-const BUILD_VERSION = '25.0.3';
+const BUILD_VERSION = '25.0.4';
 // Round 25 review (R03e): the save-import freeze flag. Declared
 // with var at the top on purpose: the boot sequence reaches
 // saveProfile() (via ensureDaily) BEFORE the PWA section at the
