@@ -1,0 +1,687 @@
+{
+  "label": "before",
+  "measuredAt": "2026-12-07T15:56:24.815Z",
+  "runs": [
+    {
+      "run": 1,
+      "titleReadyMs": 1317,
+      "totalMs": 5416,
+      "swState": "active",
+      "pageErrors": [],
+      "titleReadyPage": {
+        "totalBytes": 376969,
+        "count": 18,
+        "rows": [
+          {
+            "url": "/portraits.js",
+            "bytes": 145137,
+            "decoded": 192176
+          },
+          {
+            "url": "/game.js?v=noise-v4-1",
+            "bytes": 144634,
+            "decoded": 472304
+          },
+          {
+            "url": "/opening.js",
+            "bytes": 20708,
+            "decoded": 64395
+          },
+          {
+            "url": "/noise-v4.js?v=1",
+            "bytes": 16099,
+            "decoded": 27330
+          },
+          {
+            "url": "/styles.css",
+            "bytes": 13011,
+            "decoded": 49736
+          },
+          {
+            "url": "/developer-portal.js?v=noise-v4-1",
+            "bytes": 11253,
+            "decoded": 28863
+          },
+          {
+            "url": "/sw.js?pwa-version-check=1",
+            "bytes": 11071,
+            "decoded": 34448
+          },
+          {
+            "url": "/sprites2.js",
+            "bytes": 9413,
+            "decoded": 69053
+          },
+          {
+            "url": "/icons/icon-192.png",
+            "bytes": 4380,
+            "decoded": 4080
+          },
+          {
+            "url": "/manifest.webmanifest",
+            "bytes": 645,
+            "decoded": 599
+          },
+          {
+            "url": "/bgm-title.mp3",
+            "bytes": 309,
+            "decoded": 9
+          },
+          {
+            "url": "/favicon.ico",
+            "bytes": 309,
+            "decoded": 9
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/ShaderPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/OutputPass.js",
+            "bytes": 0,
+            "decoded": 0
+          }
+        ]
+      },
+      "serverAtTitle": {
+        "totalBytes": 762005,
+        "requests": 23,
+        "rows": [
+          {
+            "url": "/portraits.js",
+            "bytes": 289674
+          },
+          {
+            "url": "/game.js?v=noise-v4-1",
+            "bytes": 288668
+          },
+          {
+            "url": "/opening.js",
+            "bytes": 40816
+          },
+          {
+            "url": "/noise-v4.js?v=1",
+            "bytes": 31598
+          },
+          {
+            "url": "/styles.css",
+            "bytes": 25422
+          },
+          {
+            "url": "/developer-portal.js?v=noise-v4-1",
+            "bytes": 21906
+          },
+          {
+            "url": "/sprites2.js",
+            "bytes": 18226
+          },
+          {
+            "url": "/index.html",
+            "bytes": 13152
+          },
+          {
+            "url": "/sw.js?pwa-version-check=1",
+            "bytes": 10771
+          },
+          {
+            "url": "/sw.js",
+            "bytes": 10771
+          },
+          {
+            "url": "/",
+            "bytes": 6576
+          },
+          {
+            "url": "/icons/icon-192.png",
+            "bytes": 4080
+          },
+          {
+            "url": "/manifest.webmanifest",
+            "bytes": 345
+          },
+          {
+            "url": "/bgm-title.mp3",
+            "bytes": 0
+          },
+          {
+            "url": "/favicon.ico",
+            "bytes": 0
+          }
+        ]
+      },
+      "serverTotal": {
+        "totalBytes": 789026,
+        "requests": 29,
+        "rows": [
+          {
+            "url": "/portraits.js",
+            "bytes": 289674
+          },
+          {
+            "url": "/game.js?v=noise-v4-1",
+            "bytes": 288668
+          },
+          {
+            "url": "/opening.js",
+            "bytes": 40816
+          },
+          {
+            "url": "/noise-v4.js?v=1",
+            "bytes": 31598
+          },
+          {
+            "url": "/styles.css",
+            "bytes": 25422
+          },
+          {
+            "url": "/developer-portal.js?v=noise-v4-1",
+            "bytes": 21906
+          },
+          {
+            "url": "/sprites2.js",
+            "bytes": 18226
+          },
+          {
+            "url": "/index.html",
+            "bytes": 13152
+          },
+          {
+            "url": "/sw.js?pwa-version-check=1",
+            "bytes": 10771
+          },
+          {
+            "url": "/sw.js",
+            "bytes": 10771
+          },
+          {
+            "url": "/icons/icon-512.png",
+            "bytes": 9397
+          },
+          {
+            "url": "/icons/icon-maskable-512.png",
+            "bytes": 9375
+          },
+          {
+            "url": "/icons/icon-192.png",
+            "bytes": 8160
+          },
+          {
+            "url": "/",
+            "bytes": 6576
+          },
+          {
+            "url": "/icons/apple-touch-icon.png",
+            "bytes": 3824
+          },
+          {
+            "url": "/manifest.webmanifest",
+            "bytes": 690
+          },
+          {
+            "url": "/bgm-title.mp3",
+            "bytes": 0
+          },
+          {
+            "url": "/favicon.ico",
+            "bytes": 0
+          }
+        ]
+      },
+      "firstVisitPage": {
+        "totalBytes": 376969,
+        "count": 18,
+        "rows": [
+          {
+            "url": "/portraits.js",
+            "bytes": 145137,
+            "decoded": 192176
+          },
+          {
+            "url": "/game.js?v=noise-v4-1",
+            "bytes": 144634,
+            "decoded": 472304
+          },
+          {
+            "url": "/opening.js",
+            "bytes": 20708,
+            "decoded": 64395
+          },
+          {
+            "url": "/noise-v4.js?v=1",
+            "bytes": 16099,
+            "decoded": 27330
+          },
+          {
+            "url": "/styles.css",
+            "bytes": 13011,
+            "decoded": 49736
+          },
+          {
+            "url": "/developer-portal.js?v=noise-v4-1",
+            "bytes": 11253,
+            "decoded": 28863
+          },
+          {
+            "url": "/sw.js?pwa-version-check=1",
+            "bytes": 11071,
+            "decoded": 34448
+          },
+          {
+            "url": "/sprites2.js",
+            "bytes": 9413,
+            "decoded": 69053
+          },
+          {
+            "url": "/icons/icon-192.png",
+            "bytes": 4380,
+            "decoded": 4080
+          },
+          {
+            "url": "/manifest.webmanifest",
+            "bytes": 645,
+            "decoded": 599
+          },
+          {
+            "url": "/bgm-title.mp3",
+            "bytes": 309,
+            "decoded": 9
+          },
+          {
+            "url": "/favicon.ico",
+            "bytes": 309,
+            "decoded": 9
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/ShaderPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/OutputPass.js",
+            "bytes": 0,
+            "decoded": 0
+          }
+        ]
+      }
+    },
+    {
+      "run": 2,
+      "titleReadyMs": 1061,
+      "totalMs": 5090,
+      "swState": "active",
+      "pageErrors": [],
+      "titleReadyPage": {
+        "totalBytes": 376969,
+        "count": 17,
+        "rows": [
+          {
+            "url": "/portraits.js",
+            "bytes": 145137,
+            "decoded": 192176
+          },
+          {
+            "url": "/game.js?v=noise-v4-1",
+            "bytes": 144634,
+            "decoded": 472304
+          },
+          {
+            "url": "/opening.js",
+            "bytes": 20708,
+            "decoded": 64395
+          },
+          {
+            "url": "/noise-v4.js?v=1",
+            "bytes": 16099,
+            "decoded": 27330
+          },
+          {
+            "url": "/styles.css",
+            "bytes": 13011,
+            "decoded": 49736
+          },
+          {
+            "url": "/developer-portal.js?v=noise-v4-1",
+            "bytes": 11253,
+            "decoded": 28863
+          },
+          {
+            "url": "/sw.js?pwa-version-check=1",
+            "bytes": 11071,
+            "decoded": 34448
+          },
+          {
+            "url": "/sprites2.js",
+            "bytes": 9413,
+            "decoded": 69053
+          },
+          {
+            "url": "/icons/icon-192.png",
+            "bytes": 4380,
+            "decoded": 4080
+          },
+          {
+            "url": "/manifest.webmanifest",
+            "bytes": 645,
+            "decoded": 599
+          },
+          {
+            "url": "/bgm-title.mp3",
+            "bytes": 309,
+            "decoded": 9
+          },
+          {
+            "url": "/favicon.ico",
+            "bytes": 309,
+            "decoded": 9
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/ShaderPass.js",
+            "bytes": 0,
+            "decoded": 0
+          }
+        ]
+      },
+      "serverAtTitle": {
+        "totalBytes": 416561,
+        "requests": 17,
+        "rows": [
+          {
+            "url": "/portraits.js",
+            "bytes": 144837
+          },
+          {
+            "url": "/game.js?v=noise-v4-1",
+            "bytes": 144334
+          },
+          {
+            "url": "/styles.css",
+            "bytes": 25422
+          },
+          {
+            "url": "/opening.js",
+            "bytes": 20408
+          },
+          {
+            "url": "/noise-v4.js?v=1",
+            "bytes": 15799
+          },
+          {
+            "url": "/index.html",
+            "bytes": 13152
+          },
+          {
+            "url": "/developer-portal.js?v=noise-v4-1",
+            "bytes": 10953
+          },
+          {
+            "url": "/sw.js?pwa-version-check=1",
+            "bytes": 10771
+          },
+          {
+            "url": "/sw.js",
+            "bytes": 10771
+          },
+          {
+            "url": "/sprites2.js",
+            "bytes": 9113
+          },
+          {
+            "url": "/",
+            "bytes": 6576
+          },
+          {
+            "url": "/icons/icon-192.png",
+            "bytes": 4080
+          },
+          {
+            "url": "/manifest.webmanifest",
+            "bytes": 345
+          },
+          {
+            "url": "/bgm-title.mp3",
+            "bytes": 0
+          },
+          {
+            "url": "/favicon.ico",
+            "bytes": 0
+          }
+        ]
+      },
+      "serverTotal": {
+        "totalBytes": 789026,
+        "requests": 29,
+        "rows": [
+          {
+            "url": "/portraits.js",
+            "bytes": 289674
+          },
+          {
+            "url": "/game.js?v=noise-v4-1",
+            "bytes": 288668
+          },
+          {
+            "url": "/opening.js",
+            "bytes": 40816
+          },
+          {
+            "url": "/noise-v4.js?v=1",
+            "bytes": 31598
+          },
+          {
+            "url": "/styles.css",
+            "bytes": 25422
+          },
+          {
+            "url": "/developer-portal.js?v=noise-v4-1",
+            "bytes": 21906
+          },
+          {
+            "url": "/sprites2.js",
+            "bytes": 18226
+          },
+          {
+            "url": "/index.html",
+            "bytes": 13152
+          },
+          {
+            "url": "/sw.js?pwa-version-check=1",
+            "bytes": 10771
+          },
+          {
+            "url": "/sw.js",
+            "bytes": 10771
+          },
+          {
+            "url": "/icons/icon-512.png",
+            "bytes": 9397
+          },
+          {
+            "url": "/icons/icon-maskable-512.png",
+            "bytes": 9375
+          },
+          {
+            "url": "/icons/icon-192.png",
+            "bytes": 8160
+          },
+          {
+            "url": "/",
+            "bytes": 6576
+          },
+          {
+            "url": "/icons/apple-touch-icon.png",
+            "bytes": 3824
+          },
+          {
+            "url": "/manifest.webmanifest",
+            "bytes": 690
+          },
+          {
+            "url": "/bgm-title.mp3",
+            "bytes": 0
+          },
+          {
+            "url": "/favicon.ico",
+            "bytes": 0
+          }
+        ]
+      },
+      "firstVisitPage": {
+        "totalBytes": 376969,
+        "count": 18,
+        "rows": [
+          {
+            "url": "/portraits.js",
+            "bytes": 145137,
+            "decoded": 192176
+          },
+          {
+            "url": "/game.js?v=noise-v4-1",
+            "bytes": 144634,
+            "decoded": 472304
+          },
+          {
+            "url": "/opening.js",
+            "bytes": 20708,
+            "decoded": 64395
+          },
+          {
+            "url": "/noise-v4.js?v=1",
+            "bytes": 16099,
+            "decoded": 27330
+          },
+          {
+            "url": "/styles.css",
+            "bytes": 13011,
+            "decoded": 49736
+          },
+          {
+            "url": "/developer-portal.js?v=noise-v4-1",
+            "bytes": 11253,
+            "decoded": 28863
+          },
+          {
+            "url": "/sw.js?pwa-version-check=1",
+            "bytes": 11071,
+            "decoded": 34448
+          },
+          {
+            "url": "/sprites2.js",
+            "bytes": 9413,
+            "decoded": 69053
+          },
+          {
+            "url": "/icons/icon-192.png",
+            "bytes": 4380,
+            "decoded": 4080
+          },
+          {
+            "url": "/manifest.webmanifest",
+            "bytes": 645,
+            "decoded": 599
+          },
+          {
+            "url": "/bgm-title.mp3",
+            "bytes": 309,
+            "decoded": 9
+          },
+          {
+            "url": "/favicon.ico",
+            "bytes": 309,
+            "decoded": 9
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/ShaderPass.js",
+            "bytes": 0,
+            "decoded": 0
+          },
+          {
+            "url": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/OutputPass.js",
+            "bytes": 0,
+            "decoded": 0
+          }
+        ]
+      }
+    }
+  ]
+}

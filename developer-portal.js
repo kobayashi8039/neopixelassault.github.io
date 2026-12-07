@@ -32,7 +32,7 @@
     settingsLink.hidden = !allowed();
     if (dialog && dialog.open && !allowed()) dialog.close();
   };
-  let dialog = null, content, stageSelect, diffSelect, search, tab = 'enemies', frame = null;
+  let dialog = null, content, stageSelect, diffSelect, search, tab = 'enemies', frame = null, perfTimer = null, perfLiveEl = null, perfGraphEl = null;
   const observer = new MutationObserver(sync);
   observer.observe(debugButton, { attributes: true, attributeFilter: ['hidden'] });
   observer.observe(titleMenu, { attributes: true, attributeFilter: ['class'] });
@@ -72,7 +72,7 @@
   ].join('\n');
   document.head.append(style);
 
-  const tabs = [['enemies','敵図鑑'],['bosses','ボス・部位'],['stages','ステージ'],['ships','自機・強化'],['config','ゲーム設定'],['demos','演出ラボ']];
+  const tabs = [['enemies','敵図鑑'],['bosses','ボス・部位'],['stages','ステージ'],['ships','自機・強化'],['config','ゲーム設定'],['perf','性能計測'],['demos','演出ラボ']];
   function build() {
     dialog = make('dialog'); dialog.id = 'neoDevPortal';
     dialog.setAttribute('aria-labelledby', 'ndp-title');
@@ -107,7 +107,7 @@
     for(const type of ['keydown','keyup','keypress','pointerdown','pointerup','click','touchstart','touchend']){
       dialog.addEventListener(type,e=>e.stopPropagation());
     }
-    dialog.addEventListener('close',()=>{stopDemo();content.replaceChildren(); if(allowed())titleLink.focus();});
+    dialog.addEventListener('close',()=>{stopDemo();stopPerfTimer();content.replaceChildren(); if(allowed())titleLink.focus();});
   }
   function open() {
     if (!allowed()) return;
@@ -279,13 +279,179 @@
     }
     content.append(host);
   }
+  // ---------- Round 26 / Phase 1: Performance Profiler ----------
+  // Reads game.js's perfProbe ring buffer. The portal itself is
+  // title-only, so the workflow is: start measurement here, play,
+  // come back to the title, and read/export the recorded frames.
+  // Anything the browser cannot provide is shown as 取得不可 —
+  // never estimated.
+  function stopPerfTimer(){ if(perfTimer){ clearInterval(perfTimer); perfTimer=null; } perfLiveEl=null; perfGraphEl=null; }
+  function perfSummary(frames){
+    if(!frames || frames.length<2) return null;
+    const iv=[];
+    for(let i=1;i<frames.length;i++){ const d=frames[i].t-frames[i-1].t; if(d>0) iv.push(d); }
+    if(!iv.length) return null;
+    const sorted=[...iv].sort((a,b)=>a-b);
+    const mean=iv.reduce((a,b)=>a+b,0)/iv.length;
+    const worstN=Math.max(1,Math.floor(iv.length*0.01));
+    const worst=sorted.slice(sorted.length-worstN);
+    const worstMean=worst.reduce((a,b)=>a+b,0)/worstN;
+    const recent=iv.slice(-30);
+    const recentMean=recent.reduce((a,b)=>a+b,0)/recent.length;
+    return {
+      frames: frames.length,
+      fpsNow: 1000/recentMean,
+      fpsAvg: 1000/mean,
+      fps1Low: 1000/worstMean,
+      msAvg: mean,
+      msMax: sorted[sorted.length-1],
+      msP95: sorted[Math.min(sorted.length-1, Math.ceil(sorted.length*0.95)-1)],
+    };
+  }
+  function perfSections(frames){
+    const keys=['bg','logic','collision','draw','fx','hud','other','total'];
+    const out={};
+    for(const k of keys){
+      if(!frames || !frames.length){ out[k]=null; continue; }
+      const vals=frames.map(f=>f[k]).filter(v=>typeof v==='number');
+      out[k]= vals.length? vals.reduce((a,b)=>a+b,0)/vals.length : null;
+    }
+    return out;
+  }
+  function perfAssets(){
+    try {
+      return performance.getEntriesByType('resource').map(e=>({
+        name: e.name.split('/').pop() || e.name,
+        durationMs: Math.round(e.duration*10)/10,
+        transfer: e.transferSize>0? e.transferSize : null,
+        decoded: e.decodedBodySize>0? e.decodedBodySize : null,
+      }));
+    } catch { return []; }
+  }
+  function renderPerfLive(){
+    if(!perfLiveEl || !perfLiveEl.isConnected) return;
+    const frames = (typeof perfProbe==='object' && perfProbe)? perfProbe.frames : [];
+    const s = perfSummary(frames);
+    const sec = perfSections(frames);
+    const mem = (typeof performance!=='undefined' && performance.memory)
+      ? (performance.memory.usedJSHeapSize/1048576).toFixed(1)+' MB (JS heap)'
+      : '取得不可（このブラウザは performance.memory 非対応）';
+    const rows = {
+      '計測状態': (typeof perfProbe==='object' && perfProbe && perfProbe.enabled)? '計測中':'停止中',
+      '記録フレーム数': frames.length,
+      '現在 FPS（直近30フレーム）': s? s.fpsNow.toFixed(1) : '—',
+      '平均 FPS': s? s.fpsAvg.toFixed(1) : '—',
+      '1% Low FPS': s? s.fps1Low.toFixed(1) : '—',
+      'フレーム時間 平均 / 最大 / P95 (ms)': s? `${s.msAvg.toFixed(2)} / ${s.msMax.toFixed(1)} / ${s.msP95.toFixed(2)}` : '—',
+      '区間平均 背景 (ms)': sec.bg!=null? sec.bg.toFixed(3):'—',
+      '区間平均 ロジック (ms)': sec.logic!=null? sec.logic.toFixed(3):'—',
+      '区間平均 当たり判定 (ms)': sec.collision!=null? sec.collision.toFixed(3):'—',
+      '区間平均 描画 (ms)': sec.draw!=null? sec.draw.toFixed(3):'—',
+      '区間平均 エフェクト (ms)': sec.fx!=null? sec.fx.toFixed(3):'—',
+      '区間平均 HUD (ms)': sec.hud!=null? sec.hud.toFixed(3):'—',
+      '区間平均 その他 (ms)': sec.other!=null? sec.other.toFixed(3):'—',
+      '区間平均 フレーム内処理合計 (ms)': sec.total!=null? sec.total.toFixed(3):'—',
+      '敵 / 自機弾 / 敵弾 / パーティクル': `${state.enemies.length} / ${state.bullets.length} / ${state.enemyBullets.length} / ${state.particles.length}`,
+      'メモリ使用量': mem,
+      '現在のグラフィック品質': (typeof qualityDisplay==='function')? qualityDisplay() : '—',
+      'AUTO 品質切替回数': (typeof qualityDebug==='function')? qualityDebug().switches.length : '—',
+    };
+    perfLiveEl.replaceChildren(dl(rows));
+    if(perfGraphEl && s){
+      const g = perfGraphEl.getContext('2d');
+      const W = perfGraphEl.width, H = perfGraphEl.height;
+      g.clearRect(0,0,W,H);
+      g.fillStyle = '#0b1626'; g.fillRect(0,0,W,H);
+      const maxMs = 50;
+      const y60 = H - (1000/60)/maxMs*H;
+      g.strokeStyle = '#2c455b'; g.beginPath(); g.moveTo(0,y60); g.lineTo(W,y60); g.stroke();
+      g.fillStyle = '#a4b8cb'; g.font = '10px system-ui'; g.fillText('16.7ms (60fps)', 6, Math.max(10,y60-4));
+      const tail = frames.slice(-Math.min(frames.length-1, W));
+      g.strokeStyle = '#64eadb'; g.beginPath();
+      for(let i=1;i<tail.length;i++){
+        const ms = Math.min(maxMs, tail[i].t - tail[i-1].t);
+        const x = i-1, y = H - ms/maxMs*H;
+        if(i===1) g.moveTo(x,y); else g.lineTo(x,y);
+      }
+      g.stroke();
+    }
+  }
+  function perfExportData(){
+    const frames = (typeof perfProbe==='object' && perfProbe)? perfProbe.frames : [];
+    return {
+      exported_at: new Date().toISOString(),
+      quality: (typeof qualityDisplay==='function')? qualityDisplay() : null,
+      quality_switches: (typeof qualityDebug==='function')? qualityDebug().switches : [],
+      summary: perfSummary(frames),
+      sections_avg_ms: perfSections(frames),
+      counts_now: { enemies: state.enemies.length, player_bullets: state.bullets.length, enemy_bullets: state.enemyBullets.length, particles: state.particles.length },
+      memory: (typeof performance!=='undefined' && performance.memory)? { usedJSHeapSize: performance.memory.usedJSHeapSize } : '取得不可',
+      assets: perfAssets(),
+      frames,
+    };
+  }
+  function download(name, text, type){
+    const a = make('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+  }
+  function perfPage(){
+    note('計測を開始してからゲームをプレイし、タイトルに戻ると記録されたフレームの集計が見られます。計測は game.js の perfProbe が行い、無効時は通常プレイへ影響しません。再現可能なベンチマーク一式は tests/perf/bench.js（ヘッドレス実行）です。');
+    const ctr = make('div','ndp-demo');
+    const toggle = button('計測を開始', ()=>{
+      if(typeof perfProbe!=='object' || !perfProbe){ return; }
+      perfProbe.setEnabled(!perfProbe.enabled);
+      toggle.textContent = perfProbe.enabled? '計測を停止':'計測を開始';
+      renderPerfLive();
+    });
+    if(typeof perfProbe==='object' && perfProbe && perfProbe.enabled) toggle.textContent='計測を停止';
+    ctr.append(
+      toggle,
+      button('記録をリセット', ()=>{ if(typeof perfProbe==='object' && perfProbe) perfProbe.reset(); renderPerfLive(); }),
+      button('JSONで書き出し', ()=>download('neo-perf.json', JSON.stringify(perfExportData(), null, 2), 'application/json')),
+      button('CSVで書き出し', ()=>{
+        const d = perfExportData(); const s = d.summary || {};
+        const rows = [['key','value'],
+          ['exported_at', d.exported_at], ['quality', d.quality],
+          ['frames', s.frames ?? ''], ['fps_avg', s.fpsAvg ?? ''], ['fps_1pct_low', s.fps1Low ?? ''],
+          ['frame_ms_avg', s.msAvg ?? ''], ['frame_ms_max', s.msMax ?? ''], ['frame_ms_p95', s.msP95 ?? ''],
+          ...Object.entries(d.sections_avg_ms).map(([k,v])=>[`section_${k}_avg_ms`, v ?? ''])];
+        download('neo-perf.csv', rows.map(r=>r.join(',')).join('\n')+'\n', 'text/csv');
+      }),
+    );
+    content.append(ctr);
+    perfLiveEl = make('div');
+    content.append(perfLiveEl);
+    const graphCard = card('フレーム時間グラフ（直近フレーム、縦軸 0〜50ms）');
+    perfGraphEl = make('canvas');
+    perfGraphEl.width = 680; perfGraphEl.height = 140;
+    perfGraphEl.style.width = '100%'; perfGraphEl.style.height = '140px';
+    graphCard.append(perfGraphEl);
+    const g = grid('ndp-wide-grid'); g.append(graphCard);
+    content.append(make('h3',null,'アセット読み込み実績（PerformanceResourceTiming）'));
+    const assets = perfAssets();
+    if(assets.length){
+      table(['ファイル','読込時間 (ms)','転送量 (byte)','展開後 (byte)'],
+        assets.map(a=>[a.name, a.durationMs, a.transfer!=null? a.transfer : '取得不可/キャッシュ', a.decoded!=null? a.decoded : '取得不可']));
+    } else {
+      note('取得不可（Resource Timing が利用できません）。');
+    }
+    renderPerfLive();
+    if(perfTimer) clearInterval(perfTimer);
+    // Phase 5: the live view is invisible in a hidden tab — skip
+    // the DOM rewrite there (the timer itself stays, so the view
+    // is current again the moment the tab returns).
+    perfTimer = setInterval(()=>{ if(!document.hidden) renderPerfLive(); }, 500);
+  }
   function render(){
     if(!allowed()||!dialog.open)return;
-    stopDemo();content.replaceChildren();
+    stopDemo();stopPerfTimer();content.replaceChildren();
     for(const b of dialog.querySelectorAll('[data-tab]'))b.setAttribute('aria-selected',String(b.dataset.tab===tab));
     const stage=Number(stageSelect.value),diff=difficultyTable[diffSelect.value]||difficultyTable.normal;
     try {
-      ({enemies:()=>enemyPage(stage,diff),bosses:()=>bossPage(stage,diff),stages:()=>stagesPage(diff),ships:shipsPage,config:configPage,demos:demosPage})[tab]();
+      ({enemies:()=>enemyPage(stage,diff),bosses:()=>bossPage(stage,diff),stages:()=>stagesPage(diff),ships:shipsPage,config:configPage,perf:perfPage,demos:demosPage})[tab]();
     } catch(err){console.error('Developer portal:',err);content.append(make('p',null,'データの読み込みに失敗しました。ゲーム本体との互換性をご確認ください。'));}
   }
 })();

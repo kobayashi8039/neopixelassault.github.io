@@ -1,0 +1,64 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07T14:29:57.873Z",
+    "browser": "Chrome/158.0.8127.91",
+    "viewport": "390x844 (iPhone emulation, deviceScaleFactor 2)",
+    "probe_mode": "on",
+    "quality_mode": "ultra",
+    "sound": "disabled during measurement (headless audio is not representative)",
+    "page_errors": [],
+    "caveat": "Headless Chromium on a software-rendering VM: absolute FPS values are NOT representative of a real phone. Use for relative comparison only."
+  },
+  "scenarios": [
+    {
+      "id": "S9",
+      "label": "オープニング再生",
+      "setup": "ページ読み込み直後の自動再生を最初から計測",
+      "summary": {
+        "frames": 95,
+        "duration_s": 11.06,
+        "fps_avg": 8.5,
+        "fps_1pct_low": 0.6,
+        "frame_ms_avg": 117.65,
+        "frame_ms_max": 1786.4,
+        "frame_ms_p95": 173.3,
+        "counts": {
+          "enemies": {
+            "avg": 0,
+            "max": 0
+          },
+          "player_bullets": {
+            "avg": 0,
+            "max": 0
+          },
+          "enemy_bullets": {
+            "avg": 0,
+            "max": 0
+          },
+          "particles": {
+            "avg": 0,
+            "max": 0
+          },
+          "effects": {
+            "avg": 0,
+            "max": 0
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": null,
+      "quality": {
+        "mode": "ultra",
+        "level": "ultra",
+        "emaMs": 0,
+        "vsyncMs": 16.67,
+        "switches": []
+      },
+      "extra": {
+        "opening_finished_within_window": true,
+        "window_cap_s": 30
+      }
+    }
+  ]
+}

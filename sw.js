@@ -66,7 +66,7 @@
 // without the network. See docs/pwa.md for the exact guarantee
 // and the residual risk.
 
-const CACHE_VERSION = '25.0.4';
+const CACHE_VERSION = '26.0.0';
 const STATIC_CACHE = `neo-pixel-assault-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `neo-pixel-assault-runtime-${CACHE_VERSION}`;
 const KNOWN_CACHES = [STATIC_CACHE, RUNTIME_CACHE];

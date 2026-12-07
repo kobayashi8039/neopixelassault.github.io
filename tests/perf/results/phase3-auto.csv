@@ -1,0 +1,5 @@
+scenario,label,window_s,fps_avg,fps_1pct_low,frame_ms_avg,frame_ms_max,frame_ms_p95,enemies_avg,enemies_max,pbullets_avg,pbullets_max,ebullets_avg,ebullets_max,particles_avg,particles_max,effects_avg,effects_max,laser_fire_share
+S2,"通常ステージ",11.98,59.2,28,16.9,49.1,19.2,12.33,21,7.1,21,30.78,52,68.56,158,0.84,4,0
+S3,"高密度（敵・弾幕）",12,59.8,33.2,16.74,37.1,17,25.99,26,2.2,8,44.71,62,46.95,113,0.2,3,0
+S8,"長時間プレイ（短縮プロキシ 120 秒）",120,58.4,23.5,17.12,182.5,20.9,16.36,27,8.64,41,36.25,92,36.31,131,0.2,4,0
+S4,"ボス戦",12,59.7,33.9,16.76,48.8,17.1,2.35,5,5.8,8,84.28,119,29.26,57,0.12,2,0
