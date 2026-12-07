@@ -9508,9 +9508,6 @@ function frame(ts) {
   // a no-op outside AUTO and never mutates gameplay state).
   qualityAutoTick();
 
-  // Round 24: BGM crossfades ride the frame loop (no extra timers).
-  tickBgmFade();
-
   // Phase 4: fixed-timestep clock. `gf` is the time since the
   // previous frame expressed in 60Hz-frame units, derived from the
   // rAF timestamp (performance.now fallback for direct calls). The
@@ -9538,13 +9535,39 @@ function frame(ts) {
   frameLastTs = nowTs;
   frameGf = gf;
 
+  // Round 24: BGM crossfades ride the frame loop (no extra
+  // timers). Final-confirmation fix: this call used to sit BEFORE
+  // the clock computation above, so every fade step consumed the
+  // PREVIOUS frame's frameGf. At a steady cadence the stale value
+  // equals the current one (the 60 Hz fade curve is unchanged),
+  // but under irregular intervals each step lagged one frame, and
+  // a fade starting right after a long-gap frame (gf clamped to
+  // 15) jumped 15 frames' worth in a single tick. It still runs
+  // before the hit-stop early return below, so fades keep
+  // playing through a freeze exactly as before.
+  tickBgmFade();
+
   // Round 8 hit-stop: freeze the whole frame — the last image simply
   // stays on screen. Key/touch listeners keep updating state during
   // the freeze, so control resumes exactly as held; nothing is queued
   // or dropped. The counter ticks in 60Hz-frame units (gf), so the
   // freeze lasts the same wall-clock time at any refresh rate.
   if (state.hitStop > 0) {
-    state.hitStop = Math.max(0, state.hitStop - gf);
+    // Final-confirmation fix: hitStop is an integer count of
+    // 60Hz frames decremented by the float gf. When the freeze
+    // length is an exact multiple of the tick's gf, the
+    // subtraction chain can leave a ~1e-13 residue whose sign
+    // depends on the accumulated rAF timestamp's rounding; a
+    // positive residue kept `hitStop > 0` true for one extra
+    // whole tick — worth 2 gf at 30 Hz but only 0.5 gf at
+    // 120 Hz, which is exactly the rate-dependent spread hz-qa
+    // measured (10 gf at 30 Hz, spread 3). A remainder that
+    // small can only be float error (a legitimate remainder is
+    // at least a full tick's gf), so snap it to zero and the
+    // freeze lasts exactly the nominal number of ticks at
+    // every rate.
+    const rest = state.hitStop - gf;
+    state.hitStop = rest <= 1e-9 ? 0 : rest;
     perfProbe.endFrame();
     requestAnimationFrame(frame);
     return;

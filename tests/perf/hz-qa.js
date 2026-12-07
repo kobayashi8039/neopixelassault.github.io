@@ -11,10 +11,14 @@
 //      window (must be the same count at every rate)
 //   4. hit-stop: triggerHitStop(6) freezes progression for the
 //      same wall-clock duration at every rate (~6 gf units)
-//   5. combat: score / kills after 10 game-seconds of dense
-//      auto-fire play (tolerance-based: draw-path Math.random
-//      consumption differs per tick count, so exact equality of
-//      the RNG stream is impossible by construction)
+//   5. combat: kills produced inside a 10 s window of dense
+//      auto-fire play, measured as the DELTA of the cumulative
+//      kill counter from a re-seeded RNG stream (see runRate —
+//      the counter includes pre-window boot kills, and the boot
+//      path leaves the stream at a page-dependent position, so
+//      neither the raw counter nor an unseeded window measures
+//      cross-rate equivalence). Exact score equality under
+//      controlled conditions is rng-qa's job (Review R04).
 //   6. (Review R02) irregular frame intervals still accumulate
 //      to the same step count; a 5 s background gap is clamped
 //      (<= 3 steps, no catch-up burst afterwards); and a state
@@ -24,6 +28,16 @@
 //   7. (Review R04) with the RNG streams separated, the same
 //      checks are re-run by rng-qa.js with EXACT score equality
 //      across rates and quality presets.
+//   8. (Final confirmation) the hit-stop countdown is traced
+//      tick by tick: state.hitStop must reach EXACTLY 0 after
+//      exactly 6/gf ticks (3 / 6 / 12) with no float residue
+//      left in (0, 1e-6) — the residue was the true cause of
+//      the old 30 Hz failures (see review-fixes.md).
+//   9. (Final confirmation) tickBgmFade() must consume the
+//      CURRENT frame's frameGf: a fade starting right after a
+//      clamped 250 ms gap frame must not jump by the stale
+//      gf = 15, and fade completion must take ~60 gf of elapsed
+//      time at steady and irregular cadences alike.
 //
 // Math.random is replaced by a seeded LCG before load so each
 // rate starts from the identical stream. Quality is pinned to
@@ -157,8 +171,29 @@ async function runRate(hz) {
   await bootToStage(page, 9);
   const out = { hz };
 
-  // 1) step rate over exactly 10 synthetic seconds of dense play.
+  // 1) step rate + combat over exactly 10 synthetic seconds of
+  // dense play. Final-confirmation measurement fix: the window
+  // must start from identical initial conditions at every rate.
+  // Two defects made the old reading neither identical nor a
+  // window measurement: (a) the gameplay RNG stream position at
+  // window start depended on the boot path (the opening-skip
+  // loop runs a real-timing-dependent number of ticks), and
+  // (b) profile.stats.totalKills is cumulative — it includes
+  // kills from the live boot ticks before the window, which
+  // differed by a constant offset between pages. Re-seed the
+  // stream and read the counter as a delta. The ±1 tolerance
+  // on kills is unchanged; with the defects removed the window
+  // outcomes are in fact exactly equal (and the score, printed
+  // below for information, comes out identical too).
+  await page.evaluate(() => {
+    let s = 987654321;
+    Math.random = function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  });
   const t0 = await page.evaluate(() => state.time);
+  const kills0 = await page.evaluate(() => profile.stats.totalKills);
   await drive(page, hz * 10, hz);
   const t1 = await page.evaluate(() => state.time);
   out.stepsIn10s = t1 - t0;
@@ -167,6 +202,7 @@ async function runRate(hz) {
     kills: profile.stats.totalKills,
     enemies: state.enemies.length,
   }));
+  out.combat.kills -= kills0;
 
   // 2) slow-mo composition: steps inside the slow window.
   const slow = await page.evaluate((step) => {
@@ -346,6 +382,90 @@ async function runPresentation(hz) {
   return out;
 }
 
+// Final confirmation, item 1: deterministic hit-stop trace.
+// With the accumulator zeroed, drive one tick at a time after
+// triggerHitStop(6) and record state.hitStop after every tick.
+// The countdown must reach EXACTLY 0 after exactly 6/gf ticks
+// (3 at 30 Hz, 6 at 60 Hz, 12 at 120 Hz) and no tick may leave
+// a float residue in (0, 1e-6): before the frame() snap fix, a
+// residue of ~2e-13 (whose sign depends on the accumulated
+// synthetic timestamp, hence on how many boot ticks ran) kept
+// hitStop > 0 for one extra tick whenever it landed positive.
+async function runHitStopTrace(hz) {
+  const page = await newPage();
+  await bootToStage(page, 9);
+  const trace = await page.evaluate((step) => {
+    state.timeAcc = 0;
+    state.hitStop = 0;
+    triggerHitStop(6);
+    const startTime = state.time;
+    const rows = [];
+    for (let i = 0; i < 20; i += 1) {
+      window.__drive(1, step);
+      rows.push({ hitStop: state.hitStop, advanced: state.time - startTime });
+      if (state.hitStop === 0) break;
+    }
+    return rows;
+  }, 1000 / hz);
+  await page.close();
+  const zeroTick = trace.findIndex((r) => r.hitStop === 0) + 1; // 1-based
+  const residue = trace.some((r) => r.hitStop > 0 && r.hitStop < 1e-6);
+  const frozenThroughout = trace.every((r) => r.advanced === 0);
+  return { hz, zeroTick, residue, frozenThroughout, ticks: trace.length };
+}
+
+// Final confirmation, item 2: tickBgmFade() must use the current
+// frame's frameGf. Runs on the title screen with the same pool
+// stub as runPresentation. Cases:
+//  - gap-then-start: one clamped 250 ms tick (gf = 15), THEN the
+//    fade starts; after ONE ordinary 60 Hz tick the level must
+//    be ~1/60, not the ~15/60 the stale-gf order produced.
+//  - steady 30/60/120 Hz and alternating 8/33 ms: the fade must
+//    complete after ~60 gf of elapsed synthetic time (the
+//    crossing frame may overshoot by its own gf, hence the
+//    upper bound of 60 + max frame gf + 1).
+//  - mid-fade 100 ms gap: the gap tick itself must advance the
+//    level by ~6/60 (its own gf), not by a stale 1/60.
+async function runFadeChecks() {
+  const page = await newPage();
+  await bootToTitle(page);
+  const out = {};
+  out.gapStart = await page.evaluate(() => {
+    window.__drive(1, 250); // gap frame: frameGf becomes 15
+    audioState.bgmPool.__qa = { el: { volume: 0, pause() {} }, level: 0, target: 1, playing: true };
+    window.__drive(1, 1000 / 60);
+    return { level: audioState.bgmPool.__qa.level };
+  });
+  const runToDone = async (pattern) => page.evaluate((pat) => {
+    const e = audioState.bgmPool.__qa;
+    e.level = 0; e.target = 1; e.playing = true;
+    let elapsedMs = 0; let ticks = 0;
+    while (e.level < 1 && ticks < 600) {
+      const ms = pat[ticks % pat.length];
+      window.__drive(1, ms);
+      elapsedMs += ms; ticks += 1;
+    }
+    return { ticks, elapsedGf: elapsedMs / (1000 / 60), level: e.level };
+  }, pattern);
+  out.steady = {};
+  for (const hz of [30, 60, 120]) out.steady[hz] = await runToDone([1000 / hz]);
+  out.alternating = await runToDone([8, 33]);
+  out.midGap = await page.evaluate(() => {
+    const e = audioState.bgmPool.__qa;
+    e.level = 0; e.target = 1; e.playing = true;
+    let elapsedMs = 0;
+    for (let i = 0; i < 30; i += 1) { window.__drive(1, 1000 / 60); elapsedMs += 1000 / 60; }
+    const before = e.level;
+    window.__drive(1, 100); elapsedMs += 100;
+    const gapJump = e.level - before;
+    let ticks = 31;
+    while (e.level < 1 && ticks < 600) { window.__drive(1, 1000 / 60); elapsedMs += 1000 / 60; ticks += 1; }
+    return { gapJump, elapsedGf: elapsedMs / (1000 / 60) };
+  });
+  await page.close();
+  return out;
+}
+
 async function runMovement(hz) {
   const page = await newPage();
   await bootToStage(page, 1);
@@ -390,22 +510,23 @@ async function runMovement(hz) {
   console.log('\n--- hit-stop (6 gf) ---');
   for (const r of rates) console.log(`  ${r.hz}Hz: resumes after ${r.hitstopTicks} ticks = ${r.hitstopGf} gf`);
   // The invariant Phase 4 guarantees is rate-independence of the
-  // wall-clock duration. The absolute count can land ~1 gf long:
-  // after the freeze, progression resumes only once the step
-  // accumulator refills, and synthetic-clock float accumulation
-  // can leave a sub-0.001 gf remainder on the counter.
+  // wall-clock duration. The freeze itself is exactly 6 gf at
+  // every rate (3 / 6 / 12 ticks — asserted exactly by the
+  // final-confirmation trace below; the float residue that used
+  // to stretch it by a tick is snapped to zero in frame()). The
+  // measured value additionally includes the resume tick, whose
+  // step only lands once the accumulator refills, so the total
+  // sits 0.5–2 gf above the nominal 6 depending on rate.
   const gfVals = rates.map((r) => r.hitstopGf);
   for (const r of rates) check(`hit-stop duration at ${r.hz}Hz ≈ 6 gf (±2.5)`, Math.abs(r.hitstopGf - 6) <= 2.5, `${r.hitstopGf}`);
   check('hit-stop duration spread across rates ≤ 1.5 gf', Math.max(...gfVals) - Math.min(...gfVals) <= 1.5, `spread=${Math.round((Math.max(...gfVals) - Math.min(...gfVals)) * 100) / 100}`);
 
   console.log('\n--- combat outcome spread (tolerance) ---');
-  // Score is NOT asserted: the draw path consumes Math.random per
-  // TICK (hitShake jitter, engine flame, dust/debris wraps), so
-  // the RNG stream desyncs differently at each rate and graze /
-  // trajectory micro-differences amplify into score. That is a
-  // pre-existing property of the codebase (the pre-Phase-4 game
-  // never had cross-rate outcome equality — it ran at different
-  // speeds instead). Kills are the alignable gameplay outcome.
+  // Kills are the window delta from a re-seeded stream (see
+  // runRate), so all three pages played the same 10 s from the
+  // same initial conditions; the score is printed for
+  // information and is observed identical — exact score
+  // equality as an assertion belongs to rng-qa (Review R04).
   const scores = rates.map((r) => r.combat.score);
   console.log(`  scores (informational only): ${scores.join(' / ')}`);
   const kills = rates.map((r) => r.combat.kills);
@@ -436,6 +557,32 @@ async function runMovement(hz) {
     check(`shake decay at ${p.hz}Hz ≈ 0.85^30 of 10 (±0.05)`, Math.abs(p.shakeAfter - 10 * Math.pow(0.85, 30)) <= 0.05, `${p.shakeAfter}`);
     check(`BGM fade at ${p.hz}Hz ≈ half faded after the banner window (±0.08)`, Math.abs(p.fadeAfterBanner - 0.5) <= 0.08, `${p.fadeAfterBanner}`);
   }
+
+  console.log('\n--- final confirmation: hit-stop countdown trace (deterministic) ---');
+  for (const hz of [30, 60, 120]) {
+    const tr = await runHitStopTrace(hz);
+    const expectTicks = hz === 30 ? 3 : hz === 60 ? 6 : 12;
+    console.log(`  ${hz}Hz: hitStop reaches 0 at tick ${tr.zeroTick} (expect ${expectTicks}), residue=${tr.residue}, time frozen throughout=${tr.frozenThroughout}`);
+    check(`hit-stop at ${hz}Hz reaches exactly 0 after ${expectTicks} ticks`, tr.zeroTick === expectTicks, `zeroTick=${tr.zeroTick}`);
+    check(`hit-stop at ${hz}Hz leaves no float residue in (0, 1e-6)`, !tr.residue, `residue=${tr.residue}`);
+    check(`hit-stop at ${hz}Hz keeps game time frozen until the counter ends`, tr.frozenThroughout, `frozen=${tr.frozenThroughout}`);
+  }
+
+  console.log('\n--- final confirmation: BGM fade uses the current frame gf ---');
+  const fade = await runFadeChecks();
+  console.log(`  gap-then-start: level after one 60Hz tick = ${fade.gapStart.level} (stale-gf bug gave ~0.25)`);
+  check('fade starting after a 250 ms gap frame steps by the current gf (~1/60, not 15/60)', fade.gapStart.level > 0 && fade.gapStart.level <= 0.04, `level=${fade.gapStart.level}`);
+  for (const hz of [30, 60, 120]) {
+    const s = fade.steady[hz];
+    console.log(`  steady ${hz}Hz: completed in ${s.ticks} ticks = ${Math.round(s.elapsedGf * 100) / 100} gf`);
+    check(`fade at steady ${hz}Hz completes in ~60 gf of elapsed time (±3)`, Math.abs(s.elapsedGf - 60) <= 3, `${s.elapsedGf}`);
+  }
+  check('fade at steady 60Hz takes 60–61 ticks (unchanged curve; pre-fix measured 61)', fade.steady[60].ticks >= 60 && fade.steady[60].ticks <= 61, `ticks=${fade.steady[60].ticks}`);
+  console.log(`  alternating 8/33ms: completed at ${Math.round(fade.alternating.elapsedGf * 100) / 100} gf`);
+  check('fade under alternating 8/33 ms intervals completes in ~60 gf (±3)', Math.abs(fade.alternating.elapsedGf - 60) <= 3, `${fade.alternating.elapsedGf}`);
+  console.log(`  mid-fade 100 ms gap: gap tick advanced the level by ${fade.midGap.gapJump}, total ${Math.round(fade.midGap.elapsedGf * 100) / 100} gf`);
+  check('mid-fade 100 ms gap tick advances the fade by its own gf (~6/60 ±0.02)', Math.abs(fade.midGap.gapJump - 0.1) <= 0.02, `jump=${fade.midGap.gapJump}`);
+  check('fade with a mid-fade gap still completes in ~60 gf (+ one gap gf)', fade.midGap.elapsedGf >= 57 && fade.midGap.elapsedGf <= 67, `${fade.midGap.elapsedGf}`);
 
   console.log('\n--- movement (0.5 s held ArrowRight from x=100) ---');
   const moves = [];
