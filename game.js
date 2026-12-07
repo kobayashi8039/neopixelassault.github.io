@@ -1317,9 +1317,31 @@ function currentShip() {
   return SHIPS[state.settings.playerSkin] || SHIPS.falcon;
 }
 
+// ---------- Review R04: cosmetic (draw-side) randomness --------
+// Two independent random streams:
+//   gameplay — Math.random, consumed ONLY by logic (spawns,
+//     patterns, drops, AI timers, upgrade offers), in practice
+//     always inside fixed steps.
+//   cosmetic — drawRandom(), a private mulberry32 stream for
+//     everything purely visual or auditory: particles, glitch
+//     blocks, scroll-field wraps, shake/flame jitter, the SFX
+//     noise texture.
+// Before this split, draw code consumed Math.random per TICK
+// (star wraps, glitch, hit-shake), so the gameplay stream
+// desynced with the display's refresh rate; and particle
+// bursts consumed it per STEP in preset-dependent counts
+// (particleFrac), desyncing it across quality presets. Neither
+// can happen now: tests/perf/rng-qa.js proves score and kills
+// reproduce EXACTLY across rates and presets from one seed.
+// The cosmetic stream is seeded by a single Math.random draw at
+// load, before any gameplay exists; its sequence only ever
+// feeds pixels and sound textures.
+const drawRng = mulberry32((Math.random() * 0x100000000) >>> 0);
+function drawRandom() { return drawRng(); }
+
 const state = {
   keys: new Set(),
-  stars: Array.from({ length: 120 }, () => ({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, speed: 0.7 + Math.random() * 1.8, size: Math.random() > 0.85 ? 2 : 1 })),
+  stars: Array.from({ length: 120 }, () => ({ x: drawRandom() * canvas.width, y: drawRandom() * canvas.height, speed: 0.7 + drawRandom() * 1.8, size: drawRandom() > 0.85 ? 2 : 1 })),
   started: false,
   running: false,
   paused: false,
@@ -1347,7 +1369,7 @@ const state = {
   particles: [], popups: [], banner: null, warningTimer: 0, flashTimer: 0, time: 0, muzzle: 0,
   cutscene: false, gameOverSceneShown: false, rareToastStage: 0,
   nebulaBlobs: Array.from({ length: 7 }, (_, i) => ({ x: (i * 97 + 60) % 640, y: (i * 173 + 40) % 800, r: 90 + (i % 3) * 55, hue: ['#7b4dff', '#ff4f8a', '#2a7bff', '#00c2a8'][i % 4], speed: 0.12 + (i % 3) * 0.08 })),
-  starLayers: [0.5, 1.2, 2.4].map((sp) => Array.from({ length: 45 }, () => ({ x: Math.random() * 640, y: Math.random() * 800, speed: sp * (0.7 + Math.random() * 0.6), size: sp < 1 ? 1 : sp < 2 ? 2 : 3 }))),
+  starLayers: [0.5, 1.2, 2.4].map((sp) => Array.from({ length: 45 }, () => ({ x: drawRandom() * 640, y: drawRandom() * 800, speed: sp * (0.7 + drawRandom() * 0.6), size: sp < 1 ? 1 : sp < 2 ? 2 : 3 }))),
   // Background depth layers: mid-ground debris silhouettes drifting
   // between the far stars and the gameplay, plus sparse fast dust in
   // the near foreground for a sense of speed.
@@ -1357,7 +1379,7 @@ const state = {
     drift: (i % 2 === 0 ? 1 : -1) * 0.12,
     pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((i * 37 + k * 53) % 40) / 100),
   })),
-  dust: Array.from({ length: 14 }, () => ({ x: Math.random() * 640, y: Math.random() * 800, speed: 5.5 + Math.random() * 3.5, size: 1 + Math.random() * 1.4 })),
+  dust: Array.from({ length: 14 }, () => ({ x: drawRandom() * 640, y: drawRandom() * 800, speed: 5.5 + drawRandom() * 3.5, size: 1 + drawRandom() * 1.4 })),
   nebulaCache: null,
   // Round 6 background depth: a far nebula layer scrolling slower
   // than the near one, distant fleet silhouettes at mid-far depth,
@@ -1462,7 +1484,7 @@ const state = {
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
 
-const audioState = { ctx: null, unlocked: false, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null, bgmPool: {}, bgmCurrentKey: null };
+const audioState = { ctx: null, unlocked: false, resumeSeq: 0, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null, bgmPool: {}, bgmCurrentKey: null };
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
 function detectTouchDevice() {
@@ -1576,10 +1598,11 @@ const qualityEngine = {
   level: 'ultra', // effective preset while mode === 'auto'
   _ema: 0, // frame-interval EMA (ms)
   _vsync: 1000 / 60, // estimated display interval (ms)
+  _vsyncSeen: null, // fastest cadence evidenced this AUTO session (R07)
   _dts: [], // recent frame intervals for the vsync estimate
+  _winDts: [], // current window's intervals (R07: misses are counted at window close)
   _lastT: 0,
   _winFrames: 0,
-  _winMiss: 0,
   _goodWins: 0,
   _lastSwitch: 0,
   switches: [], // {t (s), from, to, emaMs, missFrac} — portal/bench read this
@@ -1633,8 +1656,10 @@ function setQualityMode(mode) {
     // starting point and re-arms the sampler + cooldown.
     qualityEngine._ema = 0;
     qualityEngine._dts = [];
+    qualityEngine._winDts = [];
+    qualityEngine._vsync = 1000 / 60;
+    qualityEngine._vsyncSeen = null;
     qualityEngine._winFrames = 0;
-    qualityEngine._winMiss = 0;
     qualityEngine._goodWins = 0;
     qualityEngine._lastT = 0;
     qualityEngine._lastSwitch = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -1668,7 +1693,7 @@ function qualityAutoTick() {
   if (q._dts.length > 240) q._dts.splice(0, q._dts.length - 240);
   q._ema = q._ema ? q._ema + (dt - q._ema) * 0.05 : dt;
   q._winFrames += 1;
-  if (dt > q._vsync * 1.5) q._winMiss += 1;
+  q._winDts.push(dt);
   if (q._winFrames < QUALITY_AUTO.winFrames) return;
   // Vsync estimate: the 10th percentile of recent intervals. A
   // plain minimum is not robust — after a stall the browser can
@@ -1676,11 +1701,44 @@ function qualityAutoTick() {
   // the estimate down and mark every normal frame a "miss".
   if (q._dts.length >= 30) {
     const sorted = [...q._dts].sort((a, b) => a - b);
-    q._vsync = Math.min(40, Math.max(4, sorted[Math.floor(sorted.length * 0.1)]));
+    const candidate = Math.min(40, Math.max(4, sorted[Math.floor(sorted.length * 0.1)]));
+    // R07(e) refinement: the estimate is sticky downward within
+    // an AUTO session. A display's cadence does not slow down
+    // because the game got heavy, but a purely rolling estimate
+    // re-baselines to a uniform half-rate cadence within ~240
+    // frames and then sees no misses at all — the dense-load
+    // case: light title frames prove a 16.7 ms quantum, the
+    // stage then runs uniformly at 33.3 ms. The first window's
+    // evidence replaces the 60 Hz starting assumption
+    // wholesale, so a true 30 Hz display still baselines at
+    // 33.3 ms and is never stepped down for its cadence;
+    // afterwards only a FASTER evidenced cadence may lower the
+    // estimate. A mid-session display switch (30 Hz -> 60 Hz)
+    // is picked up on the next AUTO re-entry (mode toggle or
+    // reload). Residual ambiguity, documented honestly: a
+    // 60 Hz display whose game misses every vsync from the very
+    // first measured frame, with no lighter moment ever
+    // observed, is indistinguishable from a true 30 Hz display
+    // by intervals alone and is treated as one.
+    q._vsync = (q._vsyncSeen == null) ? candidate : Math.min(q._vsyncSeen, candidate);
+    q._vsyncSeen = q._vsync;
   }
-  const missFrac = q._winMiss / q._winFrames;
+  // Review R07(e): misses are counted HERE, at window close,
+  // against the estimate just refreshed from this window's own
+  // intervals. The pre-fix code counted them incrementally
+  // during the window against the PREVIOUS estimate — on a
+  // 30 Hz display the sampler starts from a 60 Hz assumption
+  // (16.7 ms), so every healthy 33.3 ms frame of the first
+  // window counted as a miss and AUTO stepped down once on a
+  // display that was never struggling, then needed ~6 clean
+  // windows to climb back. The Phase 3 load-driven step-downs
+  // are unaffected: genuinely overloaded frames still overrun
+  // 1.5x the fast-end estimate (see the sticky-downward note
+  // at the estimate update above).
+  const missCount = q._winDts.reduce((n, d) => n + (d > q._vsync * 1.5 ? 1 : 0), 0);
+  const missFrac = missCount / q._winFrames;
   q._winFrames = 0;
-  q._winMiss = 0;
+  q._winDts.length = 0;
   const idx = QUALITY_LEVELS.indexOf(q.level);
   const cooled = now - q._lastSwitch >= QUALITY_AUTO.cooldownMs;
   if (missFrac >= QUALITY_AUTO.downMiss) {
@@ -1721,16 +1779,37 @@ const perfProbe = {
   _last: 0,
   _fxStart: 0,
   _fxMs: 0,
+  _prevEndT: 0, // timestamp of the previous recorded frame (R07 gap detection)
+  _forceGap: false, // next recorded frame starts a new segment (R07)
   _now() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); },
   setEnabled(on) {
     this.enabled = !!on;
     if (!this.enabled) this._cur = null;
+    // R07(b): frames recorded after a stop must not form an
+    // interval with the pre-stop frames — the span between them
+    // is blank time, not a frame time.
+    if (on) this._forceGap = true;
   },
-  reset() { this.frames.length = 0; },
+  reset() { this.frames.length = 0; this._prevEndT = 0; },
   beginFrame() {
     if (!this.enabled) return;
     const now = this._now();
     this._cur = { t: now, total: 0, bg: 0, logic: 0, collision: 0, draw: 0, fx: 0, hud: 0, other: 0 };
+    // R07(a): more than 250 ms since the previous recorded frame
+    // (tab hidden, stop/resume, a long hitch) marks a segment
+    // break. Interval-based statistics (FPS, 1% low, max) skip
+    // the interval that crosses a break instead of reporting
+    // the silence as a frame time. 250 ms matches the frame
+    // loop's MAX_FRAME_MS clamp.
+    this._cur.gap = this._forceGap || (this._prevEndT > 0 && now - this._prevEndT > 250);
+    this._forceGap = false;
+    // R07(c): a cheap scene label per frame, so title / cutscene
+    // / gameplay time inside one recording stays separable in
+    // the portal summary and in exports.
+    this._cur.scene = !state.started ? 'title'
+      : state.ending ? 'ending'
+      : state.cutscene ? 'scene'
+      : (state.running && !state.paused) ? 'play' : 'pause';
     this._t0 = now;
     this._last = now;
     this._fxMs = 0;
@@ -1756,7 +1835,15 @@ const perfProbe = {
     this._cur.fx = this._fxMs;
     if (this._cur.draw > this._fxMs) this._cur.draw -= this._fxMs;
     this.frames.push(this._cur);
-    if (this.frames.length > this.maxFrames) this.frames.splice(0, this.frames.length - this.maxFrames);
+    this._prevEndT = this._cur.t;
+    // R07(d): batched trim. The pre-fix code spliced exactly one
+    // element per frame once the buffer was full — an O(n)
+    // memmove of ~18000 entries on every frame. Dropping to
+    // maxFrames-1800 in one splice amortizes that to once per
+    // ~1800 frames (~30 s at 60 fps).
+    if (this.frames.length > this.maxFrames) {
+      this.frames.splice(0, this.frames.length - this.maxFrames + 1800);
+    }
     this._cur = null;
   },
 };
@@ -1904,7 +1991,10 @@ function switchBgmTo(key) {
 function tickBgmFade() {
   const keys = Object.keys(audioState.bgmPool);
   if (keys.length === 0) return;
-  const step = 1 / BGM_FADE_FRAMES;
+  // Review R03: the fade step is elapsed-time based (frameGf),
+  // so a crossfade takes ~1 s of wall-clock time at any refresh
+  // rate; at 60 Hz this is the old 1/BGM_FADE_FRAMES per frame.
+  const step = frameGf / BGM_FADE_FRAMES;
   for (const key of keys) {
     const entry = audioState.bgmPool[key];
     if (entry.level < entry.target) entry.level = Math.min(entry.target, entry.level + step);
@@ -1917,11 +2007,44 @@ function tickBgmFade() {
   updateBgmVolumes();
 }
 
+// Review R01: resume is driven by the context's ACTUAL state, not
+// by the one-shot `unlocked` flag. Phase 5 suspends the context
+// when the tab hides; the old condition (!unlocked && suspended)
+// could never fire again after the first unlock, so a player
+// returning from the background kept a suspended context (dead
+// SFX and synth fallback) until a full reload. Now every
+// gesture-driven ensureAudio() re-checks the state: 'suspended'
+// — and iOS Safari's 'interrupted' — triggers a fresh resume
+// attempt; a rejected resume() does NOT latch `unlocked`, so the
+// next gesture retries. A monotonically increasing attempt token
+// (resumeSeq) guards the suspend/resume race: if the tab hides
+// while a resume is still in flight, the suspend bumps the token
+// and the stale resolution is not allowed to mark the context
+// unlocked — the post-await state re-check decides.
 function ensureAudio() {
   if (!state.settings.soundEnabled) return;
   const audioCtx = getAudioContext();
-  if (!audioState.unlocked && audioCtx.state === 'suspended') {
-    audioCtx.resume();
+  if (audioCtx.state === 'running') {
+    audioState.unlocked = true;
+    return;
+  }
+  if (audioCtx.state !== 'suspended' && audioCtx.state !== 'interrupted') return;
+  const attempt = (audioState.resumeSeq += 1);
+  let p = null;
+  try { p = audioCtx.resume(); } catch { p = null; }
+  if (p && typeof p.then === 'function') {
+    p.then(() => {
+      if (audioState.resumeSeq === attempt && audioCtx.state === 'running') {
+        audioState.unlocked = true;
+      }
+    }).catch(() => {
+      // Rejected (e.g. iOS demands a user gesture): stay locked;
+      // the next pointer/key event calls ensureAudio() again.
+      if (audioState.resumeSeq === attempt) {
+        audioState.unlocked = audioCtx.state === 'running';
+      }
+    });
+  } else if (audioCtx.state === 'running') {
     audioState.unlocked = true;
   }
 }
@@ -1957,15 +2080,25 @@ function startSynthBgmFallback() {
 // context also stops the synth-BGM fallback's node churn at the
 // source. BGM itself is an HTMLAudio element and is deliberately
 // NOT touched: it keeps following the OS/browser media behaviour,
-// exactly as before. ensureAudio() resumes the context on the
-// next pointer/key event (the same path that first unlocked it),
-// so no audible behaviour changes for a returning player.
+// exactly as before.
+// Review R01: the return to the foreground is itself a resume
+// trigger via ensureAudio() (state-driven, see above). On iOS
+// the attempt may be rejected outside a user gesture — that is
+// tolerated, and the next gesture retries; a full reload is
+// never required.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) return;
-  const actx = audioState.ctx;
-  if (actx && actx.state === 'running' && typeof actx.suspend === 'function') {
-    actx.suspend().catch(() => {});
+  if (document.hidden) {
+    const actx = audioState.ctx;
+    if (actx && actx.state === 'running' && typeof actx.suspend === 'function') {
+      // Invalidate any in-flight resume bookkeeping (R01 race
+      // guard): its resolution must not mark the context
+      // unlocked behind this suspend's back.
+      audioState.resumeSeq += 1;
+      actx.suspend().catch(() => {});
+    }
+    return;
   }
+  if (audioState.ctx) ensureAudio();
 });
 
 function stopBgm() {
@@ -2029,7 +2162,9 @@ function playSfx(type) {
   if (type === 'explosion' || type === 'bossExplosion') {
     const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.2, audioCtx.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    // R04: the noise texture is cosmetic — it must not drain
+    // ~10k draws from the gameplay stream per explosion.
+    for (let i = 0; i < data.length; i += 1) data[i] = (drawRandom() * 2 - 1) * (1 - i / data.length);
     const noise = audioCtx.createBufferSource();
     const filter = audioCtx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -2659,7 +2794,14 @@ function applyCodeFromField() {
 }
 
 function unlockDebug() {
-  if (debugTools.unlocked) { updateDebugUI(); return; }
+  if (debugTools.unlocked) {
+    // R05: re-applying the code is also the manual retry for a
+    // developer-portal load that failed earlier (the loader is
+    // idempotent, so this is a no-op when it already landed).
+    ensureDeveloperPortal();
+    updateDebugUI();
+    return;
+  }
   debugTools.unlocked = true;
   ensureDeveloperPortal();
   try {
@@ -3912,11 +4054,14 @@ function spawnParticles(x, y, opts = {}) {
   const color = opts.color || '#ffd166';
   const colors = opts.colors || [color, '#ffffff', '#ff9f43'];
   for (let i = 0; i < count; i += 1) {
-    const a = Math.random() * Math.PI * 2;
-    const sp = (opts.speed || 2.6) * (0.3 + Math.random());
+    // R04: particle internals are cosmetic (drawRandom) — the
+    // burst COUNT scales with the quality preset, so drawing
+    // these from Math.random would desync gameplay per preset.
+    const a = drawRandom() * Math.PI * 2;
+    const sp = (opts.speed || 2.6) * (0.3 + drawRandom());
     state.particles.push({
       x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (opts.lift || 0),
-      life: 0, maxLife: 22 + Math.random() * 26, size: 1 + Math.random() * (opts.size || 2.4),
+      life: 0, maxLife: 22 + drawRandom() * 26, size: 1 + drawRandom() * (opts.size || 2.4),
       color: colors[i % colors.length], gravity: opts.gravity ?? 0.06, drag: 0.96, shape: opts.shape || 'spark',
     });
   }
@@ -4520,15 +4665,22 @@ function tickUpgradePacing() {
   // The canvas banner's life normally ticks inside updateEntities,
   // which is frozen while choosing — tick it here so the WAVE
   // CLEAR / READY beats fade on schedule.
+  // Review R03: all three counters tick by elapsed time
+  // (frameGf) instead of frame count, so the banner / input
+  // lock / picked beats last the same wall-clock time at any
+  // refresh rate (identical at 60 Hz, where frameGf === 1).
   if (state.banner) {
-    state.banner.life -= 1;
+    state.banner.life -= frameGf;
     if (state.banner.life <= 0) state.banner = null;
   }
   if (state.upgradeLockTimer > 0) {
-    state.upgradeLockTimer -= 1;
-    if (state.upgradeLockTimer === 0 && upgradePanel) upgradePanel.classList.remove('locked');
+    state.upgradeLockTimer -= frameGf;
+    if (state.upgradeLockTimer <= 0) {
+      state.upgradeLockTimer = 0;
+      if (upgradePanel) upgradePanel.classList.remove('locked');
+    }
   }
-  if (state.upgradeTimer > 0) state.upgradeTimer -= 1;
+  if (state.upgradeTimer > 0) state.upgradeTimer -= frameGf;
   if (state.upgradeTimer > 0) return;
   if (state.upgradePhase === 'banner') {
     state.upgradePhase = 'cards';
@@ -5371,7 +5523,9 @@ function spawnDebrisBlock() {
     phase: Math.random() * Math.PI * 2,
     flash: 0,
     dead: false,
-    pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((k * 53 + Math.floor(Math.random() * 40)) % 40) / 100),
+    // R04: pts is the drawn polygon only (collision uses the
+    // x/y/w/h box), so its shape jitter is cosmetic.
+    pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((k * 53 + Math.floor(drawRandom() * 40)) % 40) / 100),
   });
 }
 
@@ -6468,7 +6622,7 @@ function updateNoiseCoreBoss(boss) {
   if (boss.phase >= 3) {
     state.purifySuppress = Math.min(NOISE_COMPRESSION_MAX, state.purifySuppress + NOISE_COMPRESSION_RATE);
     if (state.time % 9 === 0) {
-      spawnParticles(boss.x + (Math.random() - 0.5) * 170, boss.y + (Math.random() - 0.5) * 70, { count: 2, colors: ['#ff3860', '#cf68ff'], speed: 1.2, size: 2, gravity: 0 });
+      spawnParticles(boss.x + (drawRandom() - 0.5) * 170, boss.y + (drawRandom() - 0.5) * 70, { count: 2, colors: ['#ff3860', '#cf68ff'], speed: 1.2, size: 2, gravity: 0 });
     }
   }
   tickBossDesperation(boss);
@@ -6951,7 +7105,7 @@ function updateEntities() {
   if (state.overdrive > 0) {
     state.overdrive -= 1;
     if (ambRate > 0 && state.time % (3 * ambRate) === 0 && state.particles.length < MAX_PARTICLES) {
-      state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 46, y: state.player.y + (Math.random() - 0.5) * 34, vx: (Math.random() - 0.5) * 0.5, vy: 1 + Math.random(), life: 0, maxLife: 14 + Math.random() * 8, size: 1.3 + Math.random() * 1.5, color: ['#ffd700', '#ffe96d', '#fff6c9'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
+      state.particles.push({ x: state.player.x + (drawRandom() - 0.5) * 46, y: state.player.y + (drawRandom() - 0.5) * 34, vx: (drawRandom() - 0.5) * 0.5, vy: 1 + drawRandom(), life: 0, maxLife: 14 + drawRandom() * 8, size: 1.3 + drawRandom() * 1.5, color: ['#ffd700', '#ffe96d', '#fff6c9'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
     }
   }
   // Bomb presentation timeline: charge sparks gather at the ship for
@@ -6960,8 +7114,8 @@ function updateEntities() {
     const fx = state.bombFx;
     fx.t += 1;
     if (!fx.detonated && fx.t <= 9 && state.particles.length < MAX_PARTICLES) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 34 + Math.random() * 14;
+      const a = drawRandom() * Math.PI * 2;
+      const r = 34 + drawRandom() * 14;
       state.particles.push({ x: state.player.x + Math.cos(a) * r, y: state.player.y + Math.sin(a) * r, vx: -Math.cos(a) * 2.4, vy: -Math.sin(a) * 2.4, life: 0, maxLife: 12, size: 1.6, color: ['#8ff5ff', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 1, shape: 'spark' });
     }
     if (!fx.detonated && fx.t >= 9) detonateBomb();
@@ -6975,7 +7129,7 @@ function updateEntities() {
   // outright; phase 3: the ambient knob sets the spawn interval,
   // 0 = off, matching LIGHT)
   if (ambRate > 0 && state.time % (2 * ambRate) === 0) {
-    state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 6, y: state.player.y + state.player.height / 2 + 2, vx: (Math.random() - 0.5) * 0.5, vy: 2.2 + Math.random() * 1.4, life: 0, maxLife: 16 + Math.random() * 8, size: 1.6 + Math.random() * 1.8, color: ['#42ff9e', '#52ffd9', '#ffe96d'][state.time % 3], gravity: -0.01, drag: 0.98, shape: 'flame' });
+    state.particles.push({ x: state.player.x + (drawRandom() - 0.5) * 6, y: state.player.y + state.player.height / 2 + 2, vx: (drawRandom() - 0.5) * 0.5, vy: 2.2 + drawRandom() * 1.4, life: 0, maxLife: 16 + drawRandom() * 8, size: 1.6 + drawRandom() * 1.8, color: ['#42ff9e', '#52ffd9', '#ffe96d'][state.time % 3], gravity: -0.01, drag: 0.98, shape: 'flame' });
     if (state.particles.length > MAX_PARTICLES) state.particles.splice(0, state.particles.length - MAX_PARTICLES);
   }
   for (const pt of state.particles) { pt.life += 1; pt.x += pt.vx; pt.y += pt.vy; pt.vy += pt.gravity; pt.vx *= pt.drag; pt.vy *= pt.drag; }
@@ -7080,7 +7234,7 @@ function updateEntities() {
     if (enemy.hitShake > 0) enemy.hitShake -= 1;
     // Golden rare enemy leaves a sparkle trail.
     if (enemy.type === 'gold' && state.time % 3 === 0 && state.particles.length < MAX_PARTICLES) {
-      state.particles.push({ x: enemy.x + (Math.random() - 0.5) * 34, y: enemy.y + (Math.random() - 0.5) * 22, vx: (Math.random() - 0.5) * 0.4, vy: 0.7, life: 0, maxLife: 16 + Math.random() * 8, size: 1.4 + Math.random() * 1.4, color: ['#ffd700', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
+      state.particles.push({ x: enemy.x + (drawRandom() - 0.5) * 34, y: enemy.y + (drawRandom() - 0.5) * 22, vx: (drawRandom() - 0.5) * 0.4, vy: 0.7, life: 0, maxLife: 16 + drawRandom() * 8, size: 1.4 + drawRandom() * 1.4, color: ['#ffd700', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
     }
     enemy.phase += 0.03;
     if (enemy.type === 'diver') {
@@ -7208,7 +7362,7 @@ function updateEntities() {
     if ((boss.form === 'guardian' || boss.form === 'cruiser' || boss.form === 'meteoros') && boss.parts) {
       for (const part of boss.parts) {
         if (part.flash > 0) part.flash -= 1;
-        if (!part.alive && Math.random() < 0.07) {
+        if (!part.alive && drawRandom() < 0.07) {
           const p = bossPartPos(boss, part);
           spawnParticles(p.x, p.y, { count: 2, colors: ['#ffb35c', '#8d99ae', '#ffffff'], speed: 1.2, size: 1.4, gravity: 0.05 });
         }
@@ -7859,8 +8013,11 @@ function drawStarLayers(alphaMul = 1) {
     const limit = Math.floor(layer.length * frac * perfFrac);
     for (let i = 0; i < layer.length; i += 1) {
       const star = layer[i];
-      star.y += star.speed;
-      if (star.y > canvas.height) { star.y = -3; star.x = Math.random() * canvas.width; }
+      // Review R03: scroll by elapsed time (frameGf), not per
+      // rAF — the field falls at the same px/s at any refresh
+      // rate (identical at 60 Hz).
+      star.y += star.speed * frameGf;
+      if (star.y > canvas.height) { star.y = -3; star.x = drawRandom() * canvas.width; }
       if (i >= limit) continue;
       ctx.fillStyle = `${shades[li]}${(0.35 + li * 0.3) * alphaMul * puriAlpha})`;
       ctx.fillRect(star.x, star.y, star.size, star.size);
@@ -8351,10 +8508,10 @@ function drawPurificationGlitch(tier) {
   // Horizontal slice offsets sampled from the pixelated buffer.
   const sliceCount = Math.round(4 * strength);
   for (let i = 0; i < sliceCount; i += 1) {
-    if (Math.random() > 0.75) continue;
-    const y = Math.floor(Math.random() * canvas.height);
-    const h = 3 + Math.floor(Math.random() * 16);
-    const dx = Math.round((Math.random() - 0.5) * 44 * strength);
+    if (drawRandom() > 0.75) continue;
+    const y = Math.floor(drawRandom() * canvas.height);
+    const h = 3 + Math.floor(drawRandom() * 16);
+    const dx = Math.round((drawRandom() - 0.5) * 44 * strength);
     const sy = Math.floor((y / canvas.height) * bgPixCanvas.height);
     const sh = Math.max(1, Math.floor((h / canvas.height) * bgPixCanvas.height));
     ctx.drawImage(bgPixCanvas, 0, sy, bgPixCanvas.width, sh, dx, y, canvas.width, h);
@@ -8362,10 +8519,10 @@ function drawPurificationGlitch(tier) {
   // Mosaic noise blocks.
   const blocks = Math.round(7 * strength);
   for (let i = 0; i < blocks; i += 1) {
-    if (Math.random() > 0.6) continue;
-    const s = 6 + Math.random() * 30;
-    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.16)';
-    ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, s, s * 0.6);
+    if (drawRandom() > 0.6) continue;
+    const s = 6 + drawRandom() * 30;
+    ctx.fillStyle = drawRandom() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.16)';
+    ctx.fillRect(drawRandom() * canvas.width, drawRandom() * canvas.height, s, s * 0.6);
   }
 }
 
@@ -8433,9 +8590,10 @@ function drawPurifiedBackground() {
 function drawDebris() {
   ctx.save();
   for (const rock of state.debris) {
-    rock.y += rock.speed;
-    rock.x += rock.drift;
-    if (rock.y - rock.size > canvas.height) { rock.y = -rock.size; rock.x = Math.random() * canvas.width; }
+    // Review R03: drift by elapsed time (frameGf), not per rAF.
+    rock.y += rock.speed * frameGf;
+    rock.x += rock.drift * frameGf;
+    if (rock.y - rock.size > canvas.height) { rock.y = -rock.size; rock.x = drawRandom() * canvas.width; }
     if (rock.x < -40) rock.x = canvas.width + 30;
     if (rock.x > canvas.width + 40) rock.x = -30;
     ctx.beginPath();
@@ -8502,8 +8660,9 @@ function drawDriftClusters() {
   ctx.save();
   ctx.globalAlpha = 0.5;
   for (const rock of state.driftRocks) {
-    rock.y += rock.speed;
-    if (rock.y - 60 > canvas.height) { rock.y = -120; rock.x = 40 + Math.random() * (canvas.width - 260); }
+    // Review R03: drift by elapsed time (frameGf), not per rAF.
+    rock.y += rock.speed * frameGf;
+    if (rock.y - 60 > canvas.height) { rock.y = -120; rock.x = 40 + drawRandom() * (canvas.width - 260); }
     ctx.drawImage(img, rock.x, rock.y, 220 * rock.s, 110 * rock.s);
   }
   ctx.restore();
@@ -8515,11 +8674,12 @@ function drawDriftClusters() {
 function drawNearDebris() {
   ctx.save();
   for (const rock of state.debrisNear) {
-    rock.y += rock.speed;
-    rock.x += rock.drift;
+    // Review R03: drift by elapsed time (frameGf), not per rAF.
+    rock.y += rock.speed * frameGf;
+    rock.x += rock.drift * frameGf;
     if (rock.y - rock.size > canvas.height) {
       rock.y = -rock.size;
-      rock.x = Math.random() < 0.5 ? 16 + Math.random() * 64 : canvas.width - 80 + Math.random() * 64;
+      rock.x = drawRandom() < 0.5 ? 16 + drawRandom() * 64 : canvas.width - 80 + drawRandom() * 64;
     }
     ctx.beginPath();
     for (let k = 0; k < rock.pts.length; k += 1) {
@@ -8551,8 +8711,9 @@ function drawDust() {
   const stride = qualityPreset().dustStride;
   let idx = 0;
   for (const d of state.dust) {
-    d.y += d.speed;
-    if (d.y > canvas.height + 4) { d.y = -4; d.x = Math.random() * canvas.width; }
+    // Review R03: fall by elapsed time (frameGf), not per rAF.
+    d.y += d.speed * frameGf;
+    if (d.y > canvas.height + 4) { d.y = -4; d.x = drawRandom() * canvas.width; }
     idx += 1;
     if (stride > 1 && idx % stride === 0) continue;
     ctx.globalAlpha = 0.22;
@@ -8889,7 +9050,7 @@ function drawEntities() {
   drawPlayerBullets();
   drawEnemyBullets();
   for (const enemy of state.enemies) {
-    const shakeX = enemy.hitShake > 0 ? (Math.random() - 0.5) * 3 : 0;
+    const shakeX = enemy.hitShake > 0 ? (drawRandom() - 0.5) * 3 : 0;
     if (enemy.type === 'gold') {
       const glowR = 30 + Math.sin(state.time * 0.16 + enemy.phase) * 4;
       ctx.save();
@@ -9007,7 +9168,7 @@ function drawEntities() {
   const blinkOff = state.player.invincible > 0 && Math.floor(state.player.invincible / 6) % 2 === 0;
   if (!blinkOff && state.started) {
     const flameBaseY = state.player.y + state.player.height / 2 - 2;
-    const flame = 12 + Math.sin(state.time * 0.9) * 4 + Math.random() * 3;
+    const flame = 12 + Math.sin(state.time * 0.9) * 4 + drawRandom() * 3;
     ctx.save(); ctx.shadowColor = '#42ff9e'; ctx.shadowBlur = 12;
     const fg = ctx.createLinearGradient(0, flameBaseY, 0, flameBaseY + flame + 12);
     fg.addColorStop(0, 'rgba(255,255,255,0.9)'); fg.addColorStop(0.3, 'rgba(82,255,217,0.85)'); fg.addColorStop(1, 'rgba(66,255,158,0)');
@@ -9236,7 +9397,7 @@ function drawScreenTexts() {
     ctx.fillStyle = hg;
     ctx.beginPath(); ctx.arc(hx, hy, 130, 0, Math.PI * 2); ctx.fill();
     // engine flame
-    const flame = 16 + Math.sin(performance.now() * 0.02) * 5 + Math.random() * 3;
+    const flame = 16 + Math.sin(performance.now() * 0.02) * 5 + drawRandom() * 3;
     const flameY = hy + heroHalfH - 2;
     ctx.shadowColor = '#42ff9e'; ctx.shadowBlur = 14;
     const fg = ctx.createLinearGradient(0, flameY, 0, flameY + flame + 14);
@@ -9319,6 +9480,26 @@ const STEP_MS = 1000 / 60;
 const MAX_FRAME_MS = 250;
 const MAX_STEPS_PER_FRAME = 3;
 let frameLastTs = null;
+// Review R03: the current frame's elapsed time in 60Hz-frame
+// units, published by frame() for the rAF-driven (non-step)
+// timers and draw-side scroll fields below. Anything that used
+// to advance "once per rAF" advances by frameGf instead, so its
+// wall-clock speed is the same at 30/60/120 Hz; at a true 60 Hz
+// cadence frameGf === 1 and every behaviour is bit-identical to
+// the pre-R03 form. Defaults to 1 for direct calls (test
+// harnesses, first frame).
+let frameGf = 1;
+
+// Review R02: the single source of truth for "gameplay steps may
+// run". frame() checks it before accumulating, and — since
+// Phase 4 — again before EVERY step: a step itself can close the
+// gate (game over, stage clear into a cutscene, the upgrade
+// choice, a boss-rush intermission, the campaign ending), and
+// the steps still queued in the accumulator must not advance a
+// world that just froze.
+function gameplayGateOpen() {
+  return state.started && state.running && !state.paused && !state.cutscene && !state.upgradeChoosing && !state.ending;
+}
 
 function frame(ts) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -9344,12 +9525,18 @@ function frame(ts) {
   // the elapsed clamp + step cap drop long hitches instead of
   // spiralling.
   const nowTs = (typeof ts === 'number' && Number.isFinite(ts)) ? ts : perfProbe._now();
-  let gf = 0;
+  // First frame: no predecessor exists, so assume one 60Hz
+  // frame (gf = 1) rather than 0 — a 0 would stall every
+  // frameGf consumer (BGM fade, banner, shake, draw scroll)
+  // for a frame and would leave frameGf at 0 for direct-call
+  // environments (test harnesses) where frame() runs once.
+  let gf = 1;
   if (frameLastTs !== null) {
     const elapsed = Math.min(Math.max(nowTs - frameLastTs, 0), MAX_FRAME_MS);
     gf = elapsed / STEP_MS;
   }
   frameLastTs = nowTs;
+  frameGf = gf;
 
   // Round 8 hit-stop: freeze the whole frame — the last image simply
   // stays on screen. Key/touch listeners keep updating state during
@@ -9363,12 +9550,15 @@ function frame(ts) {
     return;
   }
   // Flourish timers run on real frames so they play out at full
-  // speed even while the world is in slow motion or a scene is open.
+  // speed even while the world is in slow motion or a scene is
+  // open. Review R03: they tick by elapsed time (frameGf), not
+  // by frame count, so the beats last the same wall-clock time
+  // at any refresh rate.
   if (state.purifiedBanner) {
-    state.purifiedBanner.life -= 1;
+    state.purifiedBanner.life -= frameGf;
     if (state.purifiedBanner.life <= 0) state.purifiedBanner = null;
   }
-  if (state.purifySweep > 0) state.purifySweep -= 1;
+  if (state.purifySweep > 0) state.purifySweep = Math.max(0, state.purifySweep - frameGf);
   // Fix v12: the upgrade pacing sequence ticks in real frames too —
   // the world (and its normal timers) stay frozen while choosing.
   if (state.upgradeChoosing) tickUpgradePacing();
@@ -9390,15 +9580,17 @@ function frame(ts) {
   // overrides the shake toggle while on, like mute overrides the
   // volume sliders).
   if (state.settings.screenShake && qualityPreset().shake && state.shake > 0) {
-    const dx = (Math.random() - 0.5) * state.shake;
-    const dy = (Math.random() - 0.5) * state.shake;
+    const dx = (drawRandom() - 0.5) * state.shake;
+    const dy = (drawRandom() - 0.5) * state.shake;
     ctx.setTransform(1, 0, 0, 1, dx, dy);
-    state.shake *= 0.85;
+    // Review R03: exponential decay per elapsed time, not per
+    // frame — pow(0.85, gf) reduces to the old x0.85 at 60 Hz.
+    state.shake *= Math.pow(0.85, frameGf);
   }
 
   drawPurifiedBackground();
   perfProbe.lap('bg');
-  if (state.started && state.running && !state.paused && !state.cutscene && !state.upgradeChoosing && !state.ending) {
+  if (gameplayGateOpen()) {
     // Phase 4: accumulate real elapsed time (scaled by slow-mo)
     // and run whole 60Hz steps: 0 on some 120Hz frames, 2 on a
     // 30Hz frame, capped per frame with the excess dropped. No
@@ -9413,6 +9605,23 @@ function frame(ts) {
       state.timeAcc -= steps;
     }
     for (let s = 0; s < steps; s += 1) {
+      // Review R02: re-evaluate before every step. The previous
+      // step may have closed the gate (see gameplayGateOpen),
+      // punched the hit-stop clock (boss defeat — the freeze
+      // starts NOW, not after the queued steps), or armed
+      // slow-mo while this frame's steps were accumulated at
+      // full speed (timeScale === 1 with a fresh slowTimer).
+      // Stopping early DISCARDS the accumulator remainder:
+      // every gate-closed state is pause-like, and banking the
+      // leftover would release a catch-up burst the moment the
+      // gate reopens (e.g. up to 3 instant steps after a
+      // cutscene). The discarded amount is bounded by the step
+      // cap and lands on a transition that freezes or replaces
+      // the scene anyway, so it is not observable in play.
+      if (!gameplayGateOpen() || state.hitStop > 0 || (timeScale === 1 && state.slowTimer > 0)) {
+        state.timeAcc = 0;
+        break;
+      }
       updateEntities();
       perfProbe.lap('logic');
       resolveCollisions();
@@ -10186,28 +10395,56 @@ window.addEventListener('keydown', () => {
 // PORTRAITS being absent, and the title cast is re-filled when
 // the file lands. The portal loader re-runs from unlockDebug(),
 // so a mid-session code unlock loads it then.
+// Review R05: a failed fetch must not latch a loader for the
+// whole session (first visit before the SW controls the page, a
+// dropped connection, a transient 404). Both loaders therefore
+// clear their started flag on error, and retry triggers exist:
+// the 'online' event (below) for both, unlockDebug() re-entry
+// for the portal. The loaded flag is separate, so a success is
+// never fetched twice.
 let deferredPortraitsStarted = false;
+let deferredPortraitsLoaded = false;
 function loadPortraitsDeferred() {
-  if (deferredPortraitsStarted) return;
+  if (deferredPortraitsStarted || deferredPortraitsLoaded) return;
   deferredPortraitsStarted = true;
   try {
     const s = document.createElement('script');
     s.src = 'portraits.js';
-    s.onload = () => fillTitleCastPortraits();
+    s.onload = () => {
+      deferredPortraitsLoaded = true;
+      fillTitleCastPortraits();
+    };
+    s.onerror = () => { deferredPortraitsStarted = false; };
     (document.head || document.body).appendChild(s);
-  } catch { /* portraits stay absent; portraitFor() returns '' */ }
+  } catch {
+    // Even a synchronous failure leaves the loader retryable;
+    // until a retry lands, portraitFor() returns '' as before.
+    deferredPortraitsStarted = false;
+  }
 }
 
 let deferredPortalStarted = false;
+let deferredPortalLoaded = false;
 function ensureDeveloperPortal() {
-  if (deferredPortalStarted || !debugTools.unlocked) return;
+  if (deferredPortalStarted || deferredPortalLoaded || !debugTools.unlocked) return;
   deferredPortalStarted = true;
   try {
     const s = document.createElement('script');
     s.src = 'developer-portal.js?v=noise-v4-1';
+    s.onload = () => { deferredPortalLoaded = true; };
+    s.onerror = () => { deferredPortalStarted = false; };
     (document.head || document.body).appendChild(s);
-  } catch { /* the portal is a debug extra; the game runs without it */ }
+  } catch {
+    deferredPortalStarted = false;
+  }
 }
+
+// R05: regaining connectivity retries whichever deferred loads
+// are still missing (both loaders no-op when loaded/started).
+window.addEventListener('online', () => {
+  loadPortraitsDeferred();
+  ensureDeveloperPortal();
+});
 
 loadPortraitsDeferred();
 ensureDeveloperPortal();

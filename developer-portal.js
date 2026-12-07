@@ -289,7 +289,10 @@
   function perfSummary(frames){
     if(!frames || frames.length<2) return null;
     const iv=[];
-    for(let i=1;i<frames.length;i++){ const d=frames[i].t-frames[i-1].t; if(d>0) iv.push(d); }
+    // R07(a)/(b): an interval that ENDS on a gap-flagged frame
+    // crosses a silence (hidden tab, probe stop/resume) — it is
+    // not a frame time and must not enter FPS / 1% low / max.
+    for(let i=1;i<frames.length;i++){ if(frames[i].gap) continue; const d=frames[i].t-frames[i-1].t; if(d>0) iv.push(d); }
     if(!iv.length) return null;
     const sorted=[...iv].sort((a,b)=>a-b);
     const mean=iv.reduce((a,b)=>a+b,0)/iv.length;
@@ -339,6 +342,14 @@
     const rows = {
       '計測状態': (typeof perfProbe==='object' && perfProbe && perfProbe.enabled)? '計測中':'停止中',
       '記録フレーム数': frames.length,
+      // R07(c): per-scene frame counts (play/title/scene/pause/
+      // ending) so one recording can be read per segment; reset
+      // the probe at a run start to isolate gameplay numbers.
+      'シーン内訳 (play/title/scene/pause/ending)': (() => {
+        const c = { play: 0, title: 0, scene: 0, pause: 0, ending: 0 };
+        for (const f of frames) if (f.scene && f.scene in c) c[f.scene] += 1;
+        return `${c.play}/${c.title}/${c.scene}/${c.pause}/${c.ending}`;
+      })(),
       '現在 FPS（直近30フレーム）': s? s.fpsNow.toFixed(1) : '—',
       '平均 FPS': s? s.fpsAvg.toFixed(1) : '—',
       '1% Low FPS': s? s.fps1Low.toFixed(1) : '—',

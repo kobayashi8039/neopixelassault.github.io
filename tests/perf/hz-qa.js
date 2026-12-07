@@ -15,6 +15,15 @@
 //      auto-fire play (tolerance-based: draw-path Math.random
 //      consumption differs per tick count, so exact equality of
 //      the RNG stream is impossible by construction)
+//   6. (Review R02) irregular frame intervals still accumulate
+//      to the same step count; a 5 s background gap is clamped
+//      (<= 3 steps, no catch-up burst afterwards); and a state
+//      transition inside the first step of a multi-step frame
+//      (upgrade choice / game over / hit-stop) stops the queued
+//      steps and discards the accumulator remainder.
+//   7. (Review R04) with the RNG streams separated, the same
+//      checks are re-run by rng-qa.js with EXACT score equality
+//      across rates and quality presets.
 //
 // Math.random is replaced by a seeded LCG before load so each
 // rate starts from the identical stream. Quality is pinned to
@@ -65,6 +74,14 @@ window.__driveUntil = function (cond, maxTicks, stepMs) {
     if (cond()) break;
   }
   return { ticks: n };
+};
+window.__drivePattern = function (intervals) {
+  for (const step of intervals) {
+    window.__tsNow += step;
+    const q = window.__rafQ.splice(0, window.__rafQ.length);
+    for (const cb of q) cb(window.__tsNow);
+  }
+  return window.__tsNow;
 };
 `;
 
@@ -174,6 +191,161 @@ async function runRate(hz) {
   return out;
 }
 
+async function runGateCases() {
+  const page = await newPage();
+  await bootToStage(page, 9);
+  const out = {};
+
+  // Irregular intervals: a repeating jitter pattern summing to
+  // 195.9 ms per cycle, driven for 51 cycles (~9.99 s). No single
+  // interval exceeds the 3-step cap, so the step total must land
+  // on the same ~600 as the steady rates.
+  const pattern = [8.3, 41.7, 16.7, 50, 4.2, 33.3, 12.5, 29.2];
+  const t0 = await page.evaluate(() => state.time);
+  for (let c = 0; c < 51; c += 1) {
+    await page.evaluate((iv) => window.__drivePattern(iv), pattern);
+  }
+  const t1 = await page.evaluate(() => state.time);
+  out.irregularSteps = t1 - t0;
+
+  // Background gap: one 5000 ms tick. The elapsed clamp (250 ms)
+  // plus the step cap must bound the advance to <= 3 steps, and
+  // the following second of normal ticks must advance normally
+  // (no banked burst).
+  const g0 = await page.evaluate(() => state.time);
+  await page.evaluate(() => window.__drive(1, 5000));
+  const g1 = await page.evaluate(() => state.time);
+  out.gapSteps = g1 - g0;
+  await drive(page, 60, 60);
+  const g2 = await page.evaluate(() => state.time);
+  out.afterGapSteps = g2 - g1;
+
+  // Mid-frame state gates at 30 Hz (2 steps queued per tick).
+  // updateEntities is wrapped so the FIRST step of the probe tick
+  // performs the transition, exactly as the real call sites do
+  // (openUpgradeChoice from a wave clear, running=false from a
+  // game over, triggerHitStop from a boss defeat).
+  out.gates = {};
+  for (const [name, action] of [
+    ['upgrade', 'state.upgradeChoosing = true;'],
+    ['gameover', 'state.running = false;'],
+    ['hitstop', 'triggerHitStop(6);'],
+  ]) {
+    out.gates[name] = await page.evaluate((act) => {
+      window.__stepCalls = 0;
+      window.__origUE = updateEntities;
+      const gateFn = new Function(act);
+      updateEntities = function wrappedUE() {
+        window.__stepCalls += 1;
+        const r = window.__origUE();
+        if (window.__stepCalls === 1) gateFn();
+        return r;
+      };
+      state.timeAcc = 0.95; // + 2 gf from the 30 Hz tick = 2 steps queued
+      const timeBefore = state.time;
+      window.__drive(1, 1000 / 30);
+      const res = { calls: window.__stepCalls, acc: state.timeAcc, advanced: state.time - timeBefore };
+      updateEntities = window.__origUE;
+      window.__origUE = null;
+      // Undo the simulated transition so the next case starts live.
+      state.upgradeChoosing = false;
+      state.running = true;
+      state.hitStop = 0;
+      state.timeAcc = 0;
+      return res;
+    }, action);
+  }
+
+  // Hit-stop freeze span at 30 Hz: after the trigger, progression
+  // must stay frozen for ~6 gf (3 ticks) before resuming.
+  const hs = await page.evaluate((step) => {
+    triggerHitStop(6);
+    const startTime = state.time;
+    let frozenTicks = 0;
+    for (let i = 0; i < 10; i += 1) {
+      window.__drive(1, step);
+      if (state.time === startTime) frozenTicks += 1;
+      else break;
+    }
+    return { frozenTicks };
+  }, 1000 / 30);
+  out.hitstopFrozenTicks30 = hs.frozenTicks;
+
+  await page.close();
+  return out;
+}
+
+async function bootToTitle(page) {
+  await page.goto(`${base}/index.html`, { waitUntil: 'load' });
+  await page.waitForFunction(
+    () => typeof state === 'object' && typeof frame === 'function',
+    { timeout: 30000 },
+  );
+  await page.evaluate(DRIVE_SRC);
+  for (let i = 0; i < 20; i += 1) {
+    const gone = await page.evaluate(() => {
+      const o = document.getElementById('opening');
+      if (!o) return true;
+      const cs = getComputedStyle(o);
+      return o.classList.contains('hidden') || cs.display === 'none' || cs.opacity === '0';
+    }).catch(() => true);
+    if (gone) break;
+    await page.keyboard.press('Space').catch(() => {});
+    await drive(page, 30, 60);
+  }
+}
+
+// Review R03: rAF-driven presentation timers must advance by
+// elapsed time, not frame count. Everything below is measured
+// over exactly 0.5 synthetic seconds and must agree across rates
+// (the 60 Hz behaviour is the reference).
+async function runPresentation(hz) {
+  const out = { hz };
+  // --- in-stage scroll fields (star layer + dust) -------------
+  const page = await newPage();
+  await bootToStage(page, 1);
+  const scroll = await page.evaluate(() => {
+    const star = state.starLayers[2][0];
+    star.speed = 2; star.y = 100;
+    const mote = state.dust[0];
+    mote.speed = 3; mote.y = 100;
+    return { starY: star.y, dustY: mote.y };
+  });
+  await drive(page, hz / 2, hz);
+  const scrollAfter = await page.evaluate(() => ({
+    starY: state.starLayers[2][0].y,
+    dustY: state.dust[0].y,
+  }));
+  out.starDisp = scrollAfter.starY - scroll.starY; // expect ~60
+  out.dustDisp = scrollAfter.dustY - scroll.dustY; // expect ~90
+  await page.close();
+
+  // --- title-screen timers (shake decay / BGM fade / banner) --
+  const page2 = await newPage();
+  await bootToTitle(page2);
+  await page2.evaluate(() => {
+    state.settings.screenShake = true;
+    state.shake = 10;
+    audioState.bgmPool.__qa = { el: { volume: 0, pause() {} }, level: 0, target: 1, playing: true };
+    state.purifiedBanner = { life: 30 };
+    window.__bannerTicks = 0;
+  });
+  // Drive until the banner dies (or 2 s), counting ticks.
+  const banner = await page2.evaluate((step) => {
+    let ticks = 0;
+    while (state.purifiedBanner && ticks < 240) {
+      window.__drive(1, step);
+      ticks += 1;
+    }
+    return { ticks, shake: state.shake, fadeLevel: audioState.bgmPool.__qa.level };
+  }, 1000 / hz);
+  out.bannerGf = banner.ticks * (1000 / hz) / (1000 / 60); // expect ~30
+  out.shakeAfter = banner.shake;
+  out.fadeAfterBanner = banner.fadeLevel;
+  await page2.close();
+  return out;
+}
+
 async function runMovement(hz) {
   const page = await newPage();
   await bootToStage(page, 1);
@@ -238,6 +410,32 @@ async function runMovement(hz) {
   console.log(`  scores (informational only): ${scores.join(' / ')}`);
   const kills = rates.map((r) => r.combat.kills);
   check('kills after 10 s within ±1 across rates', Math.max(...kills) - Math.min(...kills) <= 1, `kills=${kills.join('/')}`);
+
+  console.log('\n--- R02: irregular intervals / background gap / state gates ---');
+  const gate = await runGateCases();
+  console.log(`  irregular pattern: ${gate.irregularSteps} steps in ~9.99 s`);
+  check('irregular intervals accumulate to ~600 steps (±12)', Math.abs(gate.irregularSteps - 600) <= 12, `${gate.irregularSteps}`);
+  check('5 s background gap advances at most the 3-step cap', gate.gapSteps >= 0 && gate.gapSteps <= 3, `${gate.gapSteps}`);
+  check('no catch-up burst after the gap (next 1 s ≈ 60 steps)', Math.abs(gate.afterGapSteps - 60) <= 4, `${gate.afterGapSteps}`);
+  for (const name of ['upgrade', 'gameover', 'hitstop']) {
+    const g = gate.gates[name];
+    console.log(`  gate ${name}: steps ran=${g.calls}, timeAcc after=${g.acc}, steps advanced=${g.advanced}`);
+    check(`mid-frame ${name} transition stops queued steps (1 of 2 ran)`, g.calls === 1, `calls=${g.calls}`);
+    check(`mid-frame ${name} transition discards the accumulator`, g.acc === 0, `acc=${g.acc}`);
+  }
+  check('hit-stop freeze at 30 Hz spans ~3 ticks (6 gf)', gate.hitstopFrozenTicks30 >= 2 && gate.hitstopFrozenTicks30 <= 4, `${gate.hitstopFrozenTicks30}`);
+
+  console.log('\n--- R03: presentation timers (0.5 s window, all rates must agree) ---');
+  const pres = [];
+  for (const hz of [30, 60, 120]) pres.push(await runPresentation(hz));
+  for (const p of pres) {
+    console.log(`  ${p.hz}Hz: star +${Math.round(p.starDisp * 10) / 10}px, dust +${Math.round(p.dustDisp * 10) / 10}px, banner ${Math.round(p.bannerGf * 10) / 10} gf, shake ${Math.round(p.shakeAfter * 1000) / 1000}, fade ${Math.round(p.fadeAfterBanner * 100) / 100}`);
+    check(`star scroll at ${p.hz}Hz ≈ 60px per 0.5 s (±6)`, Math.abs(p.starDisp - 60) <= 6, `${p.starDisp}`);
+    check(`dust fall at ${p.hz}Hz ≈ 90px per 0.5 s (±8)`, Math.abs(p.dustDisp - 90) <= 8, `${p.dustDisp}`);
+    check(`purified banner life at ${p.hz}Hz ≈ 30 gf (±3)`, Math.abs(p.bannerGf - 30) <= 3, `${p.bannerGf}`);
+    check(`shake decay at ${p.hz}Hz ≈ 0.85^30 of 10 (±0.05)`, Math.abs(p.shakeAfter - 10 * Math.pow(0.85, 30)) <= 0.05, `${p.shakeAfter}`);
+    check(`BGM fade at ${p.hz}Hz ≈ half faded after the banner window (±0.08)`, Math.abs(p.fadeAfterBanner - 0.5) <= 0.08, `${p.fadeAfterBanner}`);
+  }
 
   console.log('\n--- movement (0.5 s held ArrowRight from x=100) ---');
   const moves = [];
