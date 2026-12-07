@@ -1,0 +1,72 @@
+# PWA version gate (final review, R25).
+#
+# The release rule: any change to a precached file (or to sw.js
+# itself) must bump CACHE_VERSION in sw.js and BUILD_VERSION in
+# game.js together — otherwise the new files deploy under the old
+# generation's cache name and players keep the stale shell. This
+# workflow runs tools/check-pwa-version.mjs against the PR base /
+# the push's previous main head so a forgotten bump fails CI
+# instead of shipping silently.
+#
+# First run note: while the PWA itself is being introduced, the
+# base (main) has no sw.js — the script treats that as a first
+# introduction and passes.
+name: PWA version check
+
+on:
+  pull_request:
+    paths:
+      - 'sw.js'
+      - 'game.js'
+      - 'index.html'
+      - 'styles.css'
+      - 'portraits.js'
+      - 'sprites2.js'
+      - 'opening.js'
+      - 'noise-v4.js'
+      - 'developer-portal.js'
+      - 'manifest.webmanifest'
+      - 'icons/**'
+      - 'bgm-*.mp3'
+      - 'Untitled.mp3'
+      - 'tools/check-pwa-version.mjs'
+      - '.github/workflows/pwa-version-check.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'sw.js'
+      - 'game.js'
+      - 'index.html'
+      - 'styles.css'
+      - 'portraits.js'
+      - 'sprites2.js'
+      - 'opening.js'
+      - 'noise-v4.js'
+      - 'developer-portal.js'
+      - 'manifest.webmanifest'
+      - 'icons/**'
+      - 'bgm-*.mp3'
+      - 'Untitled.mp3'
+      - 'tools/check-pwa-version.mjs'
+      - '.github/workflows/pwa-version-check.yml'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Resolve base ref
+        id: base
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "ref=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=${{ github.event.before }}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check PWA version discipline
+        run: node tools/check-pwa-version.mjs --base "${{ steps.base.outputs.ref }}"

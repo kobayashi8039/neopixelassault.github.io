@@ -109,6 +109,18 @@ const castMira = document.getElementById('castMira');
 const castGreeting = document.getElementById('castGreeting');
 
 const SAVE_KEY = 'neo-pixel-assault-save-v2';
+// Round 25 (PWA): the app version shown in the settings modal. It
+// MUST match CACHE_VERSION in sw.js — the two are the single bump
+// point for a release (see docs/pwa.md). Bump both, in one commit,
+// whenever any cached file changes.
+const BUILD_VERSION = '25.0.4';
+// Round 25 review (R03e): the save-import freeze flag. Declared
+// with var at the top on purpose: the boot sequence reaches
+// saveProfile() (via ensureDaily) BEFORE the PWA section at the
+// end of this file evaluates, and a let/const there would still be
+// in its temporal dead zone. As a var it reads as undefined
+// (unfrozen) until the PWA section assigns it.
+var pwaImportFrozen = false;
 const WAVES_PER_STAGE = 5;
 // Round 15: waves field three times the old headcount, released
 // from a spawn queue in small staggered sub-groups instead of one
@@ -1851,7 +1863,9 @@ function defaultProfile() {
   // Round 23: `bossRush` holds the gauntlet's best records —
   // bestScore (best run score, clear or not), bestTime (frames,
   // full clears only; 0 = no clear yet) and the full-clear count.
-  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, bossRush: { bestTime: 0, bestScore: 0, clears: 0 } };
+  // Round 25: `pwa.installDismissed` remembers that the player
+  // turned down the install hint, so it is never shown twice.
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, bossRush: { bestTime: 0, bestScore: 0, clears: 0 }, pwa: { installDismissed: false } };
 }
 
 function loadProfile() {
@@ -1877,6 +1891,9 @@ function loadProfile() {
         if (Number.isFinite(data.bossRush[k])) base.bossRush[k] = Math.max(0, Math.floor(data.bossRush[k]));
       }
     }
+    if (data.pwa && typeof data.pwa === 'object' && typeof data.pwa.installDismissed === 'boolean') {
+      base.pwa.installDismissed = data.pwa.installDismissed;
+    }
     return base;
   } catch {
     return base;
@@ -1886,6 +1903,10 @@ function loadProfile() {
 const profile = loadProfile();
 
 function saveProfile() {
+  // Round 25 review (R03e): between a save import and the reload it
+  // triggers, the still-running in-memory profile must not flush
+  // itself over the imported data.
+  if (pwaWritesFrozen()) return;
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   } catch {
@@ -2221,7 +2242,29 @@ function renderRecordsPanel() {
       const pct = Math.min(100, Math.floor((mission.progress / mission.target) * 100));
       const shown = mission.type === 'score' ? mission.progress.toLocaleString('ja-JP') : `${mission.progress}`;
       const target = mission.type === 'score' ? mission.target.toLocaleString('ja-JP') : `${mission.target}`;
-      row.innerHTML = `<div class="mission-head"><span class="mission-name">${mission.label}</span><span class="mission-count">${mission.done ? '達成！' : `${shown} / ${target}`}</span></div><div class="mission-bar"><div class="mission-bar-fill" style="width:${pct}%"></div></div>`;
+      // Round 25 review (R03b): the mission label comes out of the
+      // stored profile (profile.daily) — untrusted text. Build the
+      // row with DOM APIs and textContent only, so a crafted label
+      // can never become markup (stored DOM XSS). The numbers are
+      // coerced through the same formatting as before.
+      const head = document.createElement('div');
+      head.className = 'mission-head';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'mission-name';
+      nameEl.textContent = String(mission.label ?? '');
+      const countEl = document.createElement('span');
+      countEl.className = 'mission-count';
+      countEl.textContent = mission.done ? '達成！' : `${shown} / ${target}`;
+      head.appendChild(nameEl);
+      head.appendChild(countEl);
+      const bar = document.createElement('div');
+      bar.className = 'mission-bar';
+      const fill = document.createElement('div');
+      fill.className = 'mission-bar-fill';
+      fill.style.width = `${pct}%`;
+      bar.appendChild(fill);
+      row.appendChild(head);
+      row.appendChild(bar);
       missionListEl.appendChild(row);
     }
   }
@@ -2361,7 +2404,8 @@ function unlockDebug() {
   if (debugTools.unlocked) { updateDebugUI(); return; }
   debugTools.unlocked = true;
   try {
-    localStorage.setItem(DEBUG_UNLOCK_KEY, '1');
+    // Round 25 review (R03e): the import freeze covers this key too.
+    if (!pwaWritesFrozen()) localStorage.setItem(DEBUG_UNLOCK_KEY, '1');
   } catch {
     // Storage unavailable: the unlock lasts for this session.
   }
@@ -2493,12 +2537,14 @@ function stepDebugUpgrade(id, delta) {
 // across resetGame's zeroing and becomes the run's starting build.
 function startDebugStage() {
   if (!debugTools.unlocked) return;
+  if (pwaStartLocked()) return;
   const stage = clamp(Math.floor(Number(dbgStageInput && dbgStageInput.value) || 1), 1, 20);
   const build = { ...state.upgrades };
   closeDebugMenu();
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -2652,6 +2698,10 @@ function saveProgress(stageOverride) {
   // AND upgrade build with rush values. Rush results persist
   // through the profile's bossRush records instead (rushFinish).
   if (state.bossRush) return;
+  // Round 25 review (R03e): same import freeze as saveProfile —
+  // the in-memory run must not overwrite an imported save before
+  // the post-import reload lands.
+  if (pwaWritesFrozen()) return;
   const data = {
     stage: stageOverride ?? state.stage,
     score: state.score,
@@ -7074,9 +7124,11 @@ function rushIntroLines(form) {
 }
 
 function startBossRush() {
+  if (pwaStartLocked()) return;
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -9294,9 +9346,13 @@ function setInGame(on) {
 }
 
 function startFromNewGame() {
+  // Round 25 review (R02): once the player approved an update, no
+  // new run may start in the window before the reload lands.
+  if (pwaStartLocked()) return;
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -9308,10 +9364,12 @@ function startFromNewGame() {
 }
 
 function startFromSave() {
+  if (pwaStartLocked()) return;
   applySettingsFromUI();
   ensureAudio();
   const save = loadProgress();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -9330,9 +9388,11 @@ function startFromSave() {
 // campaign clear). A fresh run dropped straight into the deep
 // sectors — stage 13+, rotating gimmicks and bosses, score from 0.
 function startFromEndless() {
+  if (pwaStartLocked()) return;
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
+  refreshPwaUpdateNotice();
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
@@ -9342,6 +9402,7 @@ function startFromEndless() {
 }
 
 function restartFromGameOver() {
+  if (pwaStartLocked()) return;
   if (!state.started || state.running) return;
   // Round 23: no continues inside a boss rush — a finished rush
   // leaves through its results panel, never into a campaign
@@ -9414,6 +9475,10 @@ function backToTitle() {
   // Round 24: back on the title screen — crossfade to the title
   // track (state.ending was cleared above, so the sync is live).
   syncBgmPlayback();
+  // Round 25: back at the title is the one moment an update may be
+  // offered for application — re-check the notice (hoisted function
+  // declared in the PWA section at the end of this file).
+  refreshPwaUpdateNotice();
 }
 
 startButton.addEventListener('click', startFromNewGame);
@@ -9695,3 +9760,736 @@ initTitleCast();
 initLogo();
 ctx.font = '14px "Courier New", monospace';
 frame();
+
+// ==== Round 25 (PWA) =============================================
+// Everything below is additive and fully guarded: on a browser
+// without serviceWorker / beforeinstallprompt support the game runs
+// exactly as before. BUILD_VERSION (top of this file) and
+// CACHE_VERSION in sw.js are kept in sync — see docs/pwa.md.
+const PWA_SAVE_FORMAT = 'neo-pixel-assault-save';
+const PWA_SAVE_FORMAT_VERSION = 1;
+// Every localStorage key the game owns (run save, profile, debug
+// unlock). Export/import covers exactly these — nothing else in the
+// origin's storage is read or written.
+const PWA_KNOWN_KEYS = [SAVE_KEY, PROFILE_KEY, DEBUG_UNLOCK_KEY];
+
+const appVersionEl = document.getElementById('appVersion');
+const installAppButton = document.getElementById('installAppButton');
+const exportSaveButton = document.getElementById('exportSaveButton');
+const importSaveButton = document.getElementById('importSaveButton');
+const importSaveFile = document.getElementById('importSaveFile');
+const saveDataFeedback = document.getElementById('saveDataFeedback');
+const pwaUpdateNotice = document.getElementById('pwaUpdateNotice');
+const pwaUpdateButton = document.getElementById('pwaUpdateButton');
+const pwaUpdateDismiss = document.getElementById('pwaUpdateDismiss');
+const iosInstallGuide = document.getElementById('iosInstallGuide');
+
+if (appVersionEl) appVersionEl.textContent = `v${BUILD_VERSION}`;
+
+function setSaveDataFeedback(message) {
+  if (saveDataFeedback) saveDataFeedback.textContent = message;
+}
+
+// --- Import freeze (R03e) -----------------------------------------
+// pwaImportFrozen (declared with var at the top of this file — see
+// the note there) is set the moment a save import has been written
+// and never cleared: the page reloads right after, and until it
+// does, saveProgress / saveProfile / the debug-unlock write all
+// refuse to flush the still-running in-memory state over the
+// imported data. This accessor is a hoisted function declaration
+// so the save paths above can consult it.
+function pwaWritesFrozen() {
+  return !!pwaImportFrozen;
+}
+
+// --- Service worker registration + update flow -------------------
+// The new worker installs and WAITS. The notice below is the only
+// path to applying it, and the apply button is only offered while
+// the player is at the title/menus — an update can never reload
+// the page mid-run.
+let pwaWaitingWorker = null;
+let pwaUpdateDismissed = false;
+let pwaReloadArmed = false;
+// Round 25 review (R02): from the moment the player approves an
+// update until the reload lands, every run-start path is locked
+// (see pwaStartLocked checks in the start functions), so a run can
+// never begin inside the apply window.
+let pwaUpdateApplying = false;
+function pwaStartLocked() {
+  return pwaUpdateApplying;
+}
+// Second review (R20): if the approved activation never lands —
+// controllerchange does not arrive — the start lock must not hold
+// the game hostage forever. After this timeout the lock is
+// released, the start buttons come back, and the still-waiting
+// worker can be applied again from the still-visible notice.
+const PWA_APPLY_TIMEOUT_MS = 10000;
+let pwaApplyTimer = null;
+const pwaUpdateTextEl = pwaUpdateNotice ? pwaUpdateNotice.querySelector('.pwa-update-text') : null;
+const PWA_UPDATE_DEFAULT_TEXT = pwaUpdateTextEl ? pwaUpdateTextEl.textContent : '';
+let pwaUpdateNoticeTextOverride = null;
+
+function setPwaStartButtonsDisabled(disabled) {
+  for (const btn of [startButton, continueButton, endlessButton, bossRushButton]) {
+    if (btn) btn.disabled = disabled;
+  }
+}
+
+function releasePwaApplyLock() {
+  if (pwaApplyTimer) { window.clearTimeout(pwaApplyTimer); pwaApplyTimer = null; }
+  pwaUpdateApplying = false;
+  pwaReloadArmed = false;
+  setPwaStartButtonsDisabled(false);
+  pwaUpdateNoticeTextOverride = '更新を適用できませんでした。お手数ですが、もう一度「更新する」を押してください。';
+  refreshPwaUpdateNotice();
+}
+
+// "In play" for update purposes (R02): not just an actively ticking
+// run — the intro/briefing cutscenes, a boss rush, the pause
+// overlay, the upgrade choice and the ending sequence all count.
+// state.started stays true from a run's first scene until the
+// player is back at the title, which covers most of these; the
+// rest are named explicitly so no state slips through.
+function pwaRunInProgress() {
+  if (typeof state !== 'object' || !state) return false;
+  return !!(
+    state.started ||
+    state.running ||
+    state.paused ||
+    state.cutscene ||
+    state.bossRush ||
+    state.ending ||
+    state.upgradeChoosing
+  );
+}
+
+function refreshPwaUpdateNotice() {
+  if (!pwaUpdateNotice) return;
+  if (!pwaWaitingWorker || pwaUpdateDismissed) {
+    pwaUpdateNotice.classList.add('hidden');
+    return;
+  }
+  pwaUpdateNotice.classList.remove('hidden');
+  if (pwaUpdateTextEl) pwaUpdateTextEl.textContent = pwaUpdateNoticeTextOverride || PWA_UPDATE_DEFAULT_TEXT;
+  if (pwaUpdateButton) pwaUpdateButton.classList.toggle('hidden', pwaRunInProgress());
+}
+
+if (pwaUpdateButton) {
+  pwaUpdateButton.addEventListener('click', () => {
+    if (!pwaWaitingWorker || pwaUpdateApplying) return;
+    // R02: eligibility is re-evaluated HERE, at click time — the
+    // button's visibility is only a hint. A notice received at the
+    // title followed by starting a run must not let a stale (or
+    // forcibly unhidden) button apply the update mid-play.
+    if (pwaRunInProgress()) {
+      refreshPwaUpdateNotice();
+      return;
+    }
+    // Multi-tab (P2): if another tab already applied this update,
+    // the worker is no longer waiting — it already controls this
+    // page, so a plain reload lands on the new generation.
+    if (pwaWaitingWorker.state && pwaWaitingWorker.state !== 'installed') {
+      window.location.reload();
+      return;
+    }
+    // Reload only via the controllerchange this triggers — and only
+    // because the player explicitly asked for it. From here on,
+    // run starts are locked until the reload (pwaStartLocked).
+    pwaUpdateApplying = true;
+    setPwaStartButtonsDisabled(true);
+    pwaReloadArmed = true;
+    pwaUpdateNoticeTextOverride = null;
+    try {
+      pwaWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    } catch {
+      releasePwaApplyLock();
+      return;
+    }
+    // R20: arm the give-up timer. If the activation lands, the
+    // controllerchange handler clears this and reloads; if it
+    // never lands, the lock is released and the player can retry
+    // (the worker is still waiting) or just keep playing.
+    if (pwaApplyTimer) window.clearTimeout(pwaApplyTimer);
+    pwaApplyTimer = window.setTimeout(() => {
+      pwaApplyTimer = null;
+      if (pwaUpdateApplying) releasePwaApplyLock();
+    }, PWA_APPLY_TIMEOUT_MS);
+  });
+}
+if (pwaUpdateDismiss) {
+  pwaUpdateDismiss.addEventListener('click', () => {
+    pwaUpdateDismissed = true;
+    refreshPwaUpdateNotice();
+  });
+}
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (pwaApplyTimer) { window.clearTimeout(pwaApplyTimer); pwaApplyTimer = null; }
+    if (pwaReloadArmed) window.location.reload();
+  });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').then((registration) => {
+      if (registration.waiting && navigator.serviceWorker.controller) {
+        pwaWaitingWorker = registration.waiting;
+        pwaUpdateNoticeTextOverride = null;
+        refreshPwaUpdateNotice();
+      }
+      registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          // 'installed' with an existing controller = an update is
+          // waiting (a first install has no controller yet).
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            pwaWaitingWorker = installing;
+            pwaUpdateDismissed = false;
+            pwaUpdateNoticeTextOverride = null;
+            refreshPwaUpdateNotice();
+          }
+        });
+      });
+      const checkForUpdate = () => { registration.update().catch(() => {}); };
+      window.setInterval(checkForUpdate, 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkForUpdate();
+      });
+    }).catch(() => {
+      // Registration failing (unsupported context, file://, …) must
+      // never break the game — it just stays a plain web page.
+    });
+  });
+}
+
+// --- Runtime version self-check (second review, R21) --------------
+// check-version-sync.js guards the bump in QA; this guards it in
+// the field, because the bump is a manual two-place edit and humans
+// forget. On load, fetch the deployed sw.js bypassing every cache
+// and compare its CACHE_VERSION with this build's BUILD_VERSION.
+// A mismatch only warns — a console.warn plus a developer-facing
+// line in the settings modal — and never blocks play. Caveat: while
+// an update is waiting for approval, the deployed sw.js is
+// legitimately NEWER than the running build, so the warning can
+// also appear in that window; it is a developer signal, not a
+// player error. See docs/pwa.md.
+const pwaVersionWarningEl = document.getElementById('pwaVersionWarning');
+window.addEventListener('load', () => {
+  if (typeof fetch !== 'function') return;
+  fetch('sw.js?pwa-version-check=1', { cache: 'no-store' })
+    .then((response) => (response && response.ok ? response.text() : null))
+    .then((text) => {
+      if (!text) return;
+      const match = /const CACHE_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/.exec(text);
+      if (match && match[1] !== BUILD_VERSION) {
+        console.warn(`[pwa] version mismatch: BUILD_VERSION=${BUILD_VERSION} but deployed sw.js CACHE_VERSION=${match[1]} — bump both together (see docs/pwa.md).`);
+        if (pwaVersionWarningEl) {
+          pwaVersionWarningEl.textContent = `開発者向け警告：バージョン不整合を検出しました（アプリ ${BUILD_VERSION} / SW ${match[1]}）。`;
+          pwaVersionWarningEl.classList.remove('hidden');
+        }
+      }
+    })
+    .catch(() => {});
+});
+
+// --- Install hint -------------------------------------------------
+// Round 25 review (P3): the settings entry is the re-offer path.
+// The button now stays available in the settings modal whenever
+// the game is not already running standalone — even after the
+// player dismissed the browser prompt once (the dismissal is still
+// recorded, it just no longer removes the manual entry; opening
+// settings and tapping the button is itself the player's choice).
+// On iOS there is no beforeinstallprompt at all, so the button
+// (and a standing note on iOS) surfaces the manual steps instead.
+let deferredInstallPrompt = null;
+
+function pwaIsStandalone() {
+  return (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+}
+
+function pwaIsIos() {
+  const ua = window.navigator.userAgent || '';
+  return /iphone|ipad|ipod/i.test(ua) || (ua.includes('Macintosh') && window.navigator.maxTouchPoints > 1);
+}
+
+function refreshInstallButton() {
+  if (!installAppButton) return;
+  installAppButton.classList.toggle('hidden', pwaIsStandalone());
+  if (iosInstallGuide) {
+    iosInstallGuide.classList.toggle('hidden', pwaIsStandalone() || !pwaIsIos());
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  refreshInstallButton();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  refreshInstallButton();
+});
+if (installAppButton) {
+  installAppButton.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) {
+      // No browser prompt available (iOS, or it was already used):
+      // show the manual steps instead of doing nothing.
+      if (iosInstallGuide) iosInstallGuide.classList.remove('hidden');
+      if (!pwaIsIos()) {
+        setSaveDataFeedback('このブラウザでは自動インストールを表示できません。ブラウザのメニューから「アプリをインストール」／「ホーム画面に追加」を選んでください。');
+      }
+      return;
+    }
+    deferredInstallPrompt.prompt();
+    let outcome = null;
+    try {
+      const choice = await deferredInstallPrompt.userChoice;
+      outcome = choice && choice.outcome;
+    } catch {
+      outcome = null;
+    }
+    if (outcome === 'dismissed') {
+      // Remembered in the profile (the settings entry remains as
+      // the deliberate re-offer path — see the section comment).
+      profile.pwa.installDismissed = true;
+      saveProfile();
+    }
+    if (outcome === 'accepted') {
+      profile.pwa.installDismissed = false;
+      saveProfile();
+    }
+    deferredInstallPrompt = null;
+    refreshInstallButton();
+  });
+}
+refreshInstallButton();
+
+// --- Multi-tab coordination (second review, R16) ------------------
+// An import in one tab is only half the battle: every OTHER open
+// tab still holds the OLD in-memory save/profile and would flush
+// it back over the imported data on its next saveProgress /
+// saveProfile. Two mechanisms guard against that:
+//   * Presence: each tab heartbeats into localStorage every 5 s
+//     (key per tab, timestamped; stale after 15 s) and answers a
+//     BroadcastChannel roll-call. An import REFUSES to start while
+//     another live tab is detected — the player is asked to close
+//     the other tabs/windows first. Tabs that never answer are
+//     covered as long as they run this build (their heartbeat is
+//     visible even when a roll-call reply is missed); a tab running
+//     an OLDER build has neither mechanism — that residual risk is
+//     documented in docs/pwa.md.
+//   * Completion broadcast: when an import lands, the importing tab
+//     broadcasts 'pwa-import-done'; every other tab freezes its
+//     own writes on receipt (the same pwaImportFrozen guard the
+//     importer uses) and tells the player to reload — so even a
+//     tab that appeared mid-import cannot clobber the new data.
+// The heartbeat keys are coordination scratch only: they are not
+// part of the save format, are never exported, and a tab removes
+// its own key on unload (crashed tabs' keys simply go stale).
+const PWA_TAB_HEARTBEAT_PREFIX = 'neo-pixel-assault-tab-';
+const PWA_TAB_HEARTBEAT_MS = 5000;
+const PWA_TAB_STALE_MS = 15000;
+const PWA_TAB_PRUNE_MS = 10 * 60 * 1000;
+const PWA_ROLL_CALL_TIMEOUT_MS = 350;
+const pwaTabId = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let pwaChannel = null;
+try {
+  if (typeof BroadcastChannel === 'function') {
+    pwaChannel = new BroadcastChannel('neo-pixel-assault-pwa');
+  }
+} catch {
+  pwaChannel = null;
+}
+
+function pwaHeartbeatKey() {
+  return PWA_TAB_HEARTBEAT_PREFIX + pwaTabId;
+}
+function pwaWriteHeartbeat() {
+  try { localStorage.setItem(pwaHeartbeatKey(), String(Date.now())); } catch { /* storage unavailable */ }
+}
+function pwaClearHeartbeat() {
+  try { localStorage.removeItem(pwaHeartbeatKey()); } catch { /* storage unavailable */ }
+}
+// Count OTHER tabs whose heartbeat is fresh; -1 when storage
+// cannot even be scanned (the importer must fail closed then).
+// Ancient heartbeat keys (crashed tabs) are pruned on sight.
+function pwaCountOtherLiveTabs() {
+  let count = 0;
+  const now = Date.now();
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(PWA_TAB_HEARTBEAT_PREFIX)) continue;
+      if (key === pwaHeartbeatKey()) continue;
+      const ts = Number(localStorage.getItem(key));
+      if (!Number.isFinite(ts)) continue;
+      if (now - ts <= PWA_TAB_STALE_MS) count += 1;
+      else if (now - ts > PWA_TAB_PRUNE_MS) {
+        try { localStorage.removeItem(key); } catch { /* ignore */ }
+      }
+    }
+  } catch {
+    return -1;
+  }
+  return count;
+}
+// Ask every other tab to identify itself; resolves with the number
+// of distinct responders. Catches live tabs whose heartbeat is not
+// (yet) visible; a tab that never responds is still covered by its
+// heartbeat as long as it runs this build.
+function pwaRollCall() {
+  return new Promise((resolve) => {
+    if (!pwaChannel) { resolve(0); return; }
+    const callId = `${pwaTabId}-${Date.now()}`;
+    const responders = new Set();
+    const onMessage = (event) => {
+      const data = event && event.data;
+      if (data && data.type === 'pwa-roll-answer' && data.to === callId && data.from && data.from !== pwaTabId) {
+        responders.add(data.from);
+      }
+    };
+    pwaChannel.addEventListener('message', onMessage);
+    try { pwaChannel.postMessage({ type: 'pwa-roll-call', id: callId, from: pwaTabId }); } catch { /* channel broken */ }
+    window.setTimeout(() => {
+      try { pwaChannel.removeEventListener('message', onMessage); } catch { /* ignore */ }
+      resolve(responders.size);
+    }, PWA_ROLL_CALL_TIMEOUT_MS);
+  });
+}
+// true = another live tab exists; false = none detected;
+// 'unknown' = presence could not be determined (fail closed).
+async function pwaOtherTabsPresent() {
+  const byHeartbeat = pwaCountOtherLiveTabs();
+  if (byHeartbeat < 0) return 'unknown';
+  if (byHeartbeat > 0) return true;
+  const byRollCall = await pwaRollCall();
+  return byRollCall > 0;
+}
+
+if (pwaChannel) {
+  pwaChannel.addEventListener('message', (event) => {
+    const data = event && event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'pwa-roll-call' && data.from && data.from !== pwaTabId) {
+      try { pwaChannel.postMessage({ type: 'pwa-roll-answer', to: data.id, from: pwaTabId }); } catch { /* ignore */ }
+    } else if (data.type === 'pwa-import-done' && data.from && data.from !== pwaTabId) {
+      // Another tab replaced the save data under us. Freeze this
+      // tab's writes immediately — its in-memory state is stale —
+      // and ask the player to reload this tab.
+      pwaImportFrozen = true;
+      setSaveDataFeedback('別のタブでセーブデータが読み込まれました。このタブからの保存は停止しています。再読み込みしてください。');
+      try {
+        showCommsToast('別のタブでセーブが読み込まれたよ。このタブは古い状態だから、再読み込みしてね', 'mira');
+      } catch { /* toast unavailable */ }
+    }
+  });
+}
+pwaWriteHeartbeat();
+window.setInterval(pwaWriteHeartbeat, PWA_TAB_HEARTBEAT_MS);
+window.addEventListener('pagehide', pwaClearHeartbeat);
+window.addEventListener('beforeunload', pwaClearHeartbeat);
+
+// --- Save export / import -----------------------------------------
+function exportSaveData() {
+  const data = {};
+  for (const key of PWA_KNOWN_KEYS) {
+    const value = localStorage.getItem(key);
+    if (value !== null) data[key] = value;
+  }
+  const payload = {
+    format: PWA_SAVE_FORMAT,
+    version: PWA_SAVE_FORMAT_VERSION,
+    exportedAt: new Date().toISOString(),
+    data,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'neo-pixel-assault-save.json';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setSaveDataFeedback('セーブデータを書き出しました。');
+}
+
+// --- Save import validation (Round 25 review, R03) -----------------
+// Policy (also in docs/pwa.md):
+// * The whole file is validated BEFORE anything is written; any
+//   violation rejects the import and the current data is untouched.
+// * Known fields are checked strictly — JSON types, integer/range
+//   bounds, and enum membership (paint / ship / mission types…).
+//   A daily mission's label must equal the canonical label for its
+//   type+target: labels are a pure function of those two, so any
+//   other string is by definition not something this game wrote.
+// * Unknown EXTRA fields inside the save/profile objects are
+//   tolerated and carried verbatim: the game's own loaders ignore
+//   them, and tolerating them keeps an export→import round-trip
+//   byte-identical. (Unknown top-level storage keys are still
+//   rejected — those would write outside the game's own data.)
+// * Keys MISSING from the file are left untouched on import.
+// * The debug-unlock key is only carried over when its value is
+//   exactly '1' (the only value the game writes); anything else is
+//   dropped from the write set.
+const PWA_IMPORT_MAX_BYTES = 1024 * 1024;
+const PWA_IMPORT_NUMBER_CAP = 1e12;
+
+function pwaIsPlainObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function pwaIsIntInRange(value, min, max) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+function pwaIsNumberInRange(value, min, max) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function validateImportedRunSave(value) {
+  if (!pwaIsPlainObject(value)) return false;
+  // loadProgress treats a save without a stage as "no save", and
+  // the exporter always writes one — require it, strictly.
+  if (!pwaIsIntInRange(value.stage, 1, 9999)) return false;
+  if ('score' in value && !pwaIsIntInRange(value.score, 0, PWA_IMPORT_NUMBER_CAP)) return false;
+  if ('lives' in value && !pwaIsIntInRange(value.lives, 0, 99)) return false;
+  if ('campaignCleared' in value && typeof value.campaignCleared !== 'boolean') return false;
+  if ('timestamp' in value && !pwaIsNumberInRange(value.timestamp, 0, Number.MAX_SAFE_INTEGER)) return false;
+  if ('upgrades' in value) {
+    if (!pwaIsPlainObject(value.upgrades)) return false;
+    for (const [id, level] of Object.entries(value.upgrades)) {
+      const def = UPGRADE_DEFS.find((d) => d.id === id);
+      if (!def) return false;
+      if (!pwaIsIntInRange(level, 0, def.max)) return false;
+    }
+  }
+  return true;
+}
+
+function validateImportedProfile(value) {
+  if (!pwaIsPlainObject(value)) return false;
+  if ('stats' in value) {
+    if (!pwaIsPlainObject(value.stats)) return false;
+    for (const statValue of Object.values(value.stats)) {
+      if (!pwaIsNumberInRange(statValue, 0, PWA_IMPORT_NUMBER_CAP)) return false;
+    }
+  }
+  if ('achievements' in value) {
+    if (!pwaIsPlainObject(value.achievements)) return false;
+    for (const flag of Object.values(value.achievements)) {
+      if (typeof flag !== 'boolean') return false;
+    }
+  }
+  if ('paint' in value) {
+    if (typeof value.paint !== 'string' || !PAINTS.some((def) => def.id === value.paint)) return false;
+  }
+  if ('ship' in value) {
+    if (typeof value.ship !== 'string' || !Object.prototype.hasOwnProperty.call(SHIPS, value.ship)) return false;
+  }
+  if ('daily' in value && value.daily !== null) {
+    const daily = value.daily;
+    if (!pwaIsPlainObject(daily)) return false;
+    if (typeof daily.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(daily.date)) return false;
+    if (!Array.isArray(daily.missions) || daily.missions.length < 1 || daily.missions.length > 3) return false;
+    for (const mission of daily.missions) {
+      if (!pwaIsPlainObject(mission)) return false;
+      const def = MISSION_POOL.find((d) => d.type === mission.type);
+      if (!def) return false;
+      if (!def.targets.includes(mission.target)) return false;
+      if (!pwaIsNumberInRange(mission.progress, 0, mission.target)) return false;
+      if (typeof mission.done !== 'boolean') return false;
+      // The label is derived (type, target) -> string; anything
+      // else — including markup — is not a label this game wrote.
+      if (mission.label !== def.label(mission.target)) return false;
+    }
+    if ('allDone' in daily && typeof daily.allDone !== 'boolean') return false;
+  }
+  if ('codePaints' in value) {
+    if (!pwaIsPlainObject(value.codePaints)) return false;
+    for (const flag of Object.values(value.codePaints)) {
+      if (typeof flag !== 'boolean') return false;
+    }
+  }
+  if ('audio' in value) {
+    if (!pwaIsPlainObject(value.audio)) return false;
+    if ('bgm' in value.audio && !pwaIsNumberInRange(value.audio.bgm, 0, 100)) return false;
+    if ('se' in value.audio && !pwaIsNumberInRange(value.audio.se, 0, 100)) return false;
+  }
+  if ('perfMode' in value && typeof value.perfMode !== 'boolean') return false;
+  if ('bossRush' in value) {
+    if (!pwaIsPlainObject(value.bossRush)) return false;
+    for (const field of ['bestTime', 'bestScore', 'clears']) {
+      if (field in value.bossRush && !pwaIsNumberInRange(value.bossRush[field], 0, PWA_IMPORT_NUMBER_CAP)) return false;
+    }
+  }
+  if ('pwa' in value) {
+    if (!pwaIsPlainObject(value.pwa)) return false;
+    if ('installDismissed' in value.pwa && typeof value.pwa.installDismissed !== 'boolean') return false;
+  }
+  return true;
+}
+
+// Returns the {storageKey: stringValue} write set, or null when the
+// file must be rejected. Passing values are written back VERBATIM
+// (the original strings), which is what makes a genuine backup
+// restore byte-identical.
+function validateSaveImport(parsed) {
+  if (!pwaIsPlainObject(parsed)) return null;
+  if (parsed.format !== PWA_SAVE_FORMAT) return null;
+  if (parsed.version !== PWA_SAVE_FORMAT_VERSION) return null;
+  const data = parsed.data;
+  if (!pwaIsPlainObject(data)) return null;
+  const keys = Object.keys(data);
+  if (keys.length === 0) return null;
+  for (const key of keys) {
+    if (!PWA_KNOWN_KEYS.includes(key)) return null;
+    if (typeof data[key] !== 'string') return null;
+  }
+  const writes = {};
+  if (SAVE_KEY in data) {
+    let save = null;
+    try { save = JSON.parse(data[SAVE_KEY]); } catch { return null; }
+    if (!validateImportedRunSave(save)) return null;
+    writes[SAVE_KEY] = data[SAVE_KEY];
+  }
+  if (PROFILE_KEY in data) {
+    let profileData = null;
+    try { profileData = JSON.parse(data[PROFILE_KEY]); } catch { return null; }
+    if (!validateImportedProfile(profileData)) return null;
+    writes[PROFILE_KEY] = data[PROFILE_KEY];
+  }
+  if (DEBUG_UNLOCK_KEY in data && data[DEBUG_UNLOCK_KEY] === '1') {
+    writes[DEBUG_UNLOCK_KEY] = '1';
+  }
+  if (Object.keys(writes).length === 0) return null;
+  return writes;
+}
+
+// The write phase of an import, hardened by the second review:
+//   R16 — refuse outright while another live tab is detected: its
+//     stale in-memory state could flush over the imported data.
+//   R17 — the backup READ distinguishes "key absent" (getItem →
+//     null, a legitimate state recorded in the backup) from a read
+//     FAILURE (an exception): a failed backup aborts the import
+//     BEFORE anything is written. After writing, the new values
+//     are re-read and compared before success is claimed; after a
+//     rollback, the restored values are re-read and compared too —
+//     if the rollback itself cannot be verified, the player is
+//     told the restore FAILED, never that it succeeded.
+async function performSaveImport(writes) {
+  const others = await pwaOtherTabsPresent();
+  if (others === 'unknown') {
+    setSaveDataFeedback('読み込みに失敗しました：他のタブの確認ができませんでした。現在のセーブは変更されていません。');
+    return;
+  }
+  if (others) {
+    setSaveDataFeedback('読み込みを中止しました：このゲームが他のタブ／ウィンドウで開かれています。そちらを閉じてから読み込んでください。現在のセーブは変更されていません。');
+    return;
+  }
+  if (!window.confirm('読み込む前に、このゲームを開いている他のタブ・ウィンドウをすべて閉じてください。\n\n現在のセーブデータを、読み込んだファイルで上書きします。ファイルに含まれないデータは現在のまま残ります。よろしいですか？')) {
+    setSaveDataFeedback('読み込みをキャンセルしました。');
+    return;
+  }
+  // R17a: back up all three keys first. A key that does not exist
+  // reads back as null and is recorded as absent; a read that
+  // THROWS aborts the import before any write happens.
+  const backup = {};
+  for (const key of PWA_KNOWN_KEYS) {
+    try {
+      backup[key] = localStorage.getItem(key);
+    } catch {
+      setSaveDataFeedback('読み込みに失敗しました：現在のセーブを退避できませんでした。現在のセーブは変更されていません。');
+      return;
+    }
+  }
+  // Re-read comparison used for both verifications below. Keys not
+  // present in `expected` are not checked; an expected null means
+  // "must be absent". A throwing read counts as a mismatch.
+  const matchesStored = (expected) => PWA_KNOWN_KEYS.every((key) => {
+    if (!Object.prototype.hasOwnProperty.call(expected, key)) return true;
+    let actual;
+    try { actual = localStorage.getItem(key); } catch { return false; }
+    return actual === expected[key];
+  });
+  let writeOk = true;
+  try {
+    for (const key of PWA_KNOWN_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(writes, key)) {
+        localStorage.setItem(key, writes[key]);
+      }
+    }
+  } catch {
+    writeOk = false;
+  }
+  // R17c: success is claimed only after the written values are
+  // re-read and found exact — a silent short write must not pass.
+  if (writeOk && !matchesStored(writes)) writeOk = false;
+  if (!writeOk) {
+    // Roll back to the backup, then verify the rollback itself
+    // (R17b): only a verified restore may be reported as one.
+    for (const key of PWA_KNOWN_KEYS) {
+      try {
+        if (backup[key] === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, backup[key]);
+      } catch {
+        // Storage is failing outright; verification below decides
+        // what the player is told.
+      }
+    }
+    if (matchesStored(backup)) {
+      setSaveDataFeedback('読み込みに失敗しました：保存領域に書き込めませんでした。現在のセーブを復元しました。');
+    } else {
+      setSaveDataFeedback('読み込みに失敗しました：セーブの復元も確認できませんでした。書き出しておいたバックアップファイルからの読み込みをおすすめします。');
+    }
+    return;
+  }
+  // R03e: freeze the in-memory state out of storage until the
+  // reload lands, so nothing flushes the old run/profile over
+  // the imported data in the meantime.
+  pwaImportFrozen = true;
+  // R16: tell every other tab to freeze as well (see the channel
+  // handler above) — a tab that appeared mid-import must not
+  // clobber the imported data with its stale state either.
+  if (pwaChannel) {
+    try { pwaChannel.postMessage({ type: 'pwa-import-done', from: pwaTabId }); } catch { /* ignore */ }
+  }
+  setSaveDataFeedback('セーブデータを読み込みました。再読み込みします。（ファイルに含まれないデータは変更されていません）');
+  window.setTimeout(() => window.location.reload(), 600);
+}
+
+function importSaveData(file) {
+  if (!file) return;
+  // R03c: a genuine export is a few KB; refuse anything huge before
+  // it is even read into memory.
+  if (typeof file.size === 'number' && file.size > PWA_IMPORT_MAX_BYTES) {
+    setSaveDataFeedback('読み込みに失敗しました：ファイルが大きすぎます（上限は 1MB です）。現在のセーブは変更されていません。');
+    return;
+  }
+  const reader = new FileReader();
+  reader.addEventListener('load', () => {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(String(reader.result));
+    } catch {
+      parsed = null;
+    }
+    const writes = parsed && validateSaveImport(parsed);
+    if (!writes) {
+      setSaveDataFeedback('読み込みに失敗しました：ファイルの形式が正しくありません。現在のセーブは変更されていません。');
+      return;
+    }
+    performSaveImport(writes);
+  });
+  reader.addEventListener('error', () => {
+    setSaveDataFeedback('読み込みに失敗しました：ファイルを読めませんでした。現在のセーブは変更されていません。');
+  });
+  reader.readAsText(file);
+}
+
+if (exportSaveButton) exportSaveButton.addEventListener('click', exportSaveData);
+if (importSaveButton && importSaveFile) {
+  importSaveButton.addEventListener('click', () => importSaveFile.click());
+  importSaveFile.addEventListener('change', () => {
+    const file = importSaveFile.files && importSaveFile.files[0];
+    if (file) importSaveData(file);
+    importSaveFile.value = '';
+  });
+}
