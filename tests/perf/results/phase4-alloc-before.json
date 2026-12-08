@@ -1,0 +1,140 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07T15:01:56.920Z",
+    "browser": "Chrome/158.0.8127.91",
+    "mode": "alloc",
+    "page_errors": [],
+    "caveat": "Headless Chromium on a software-rendering VM: absolute values are NOT representative of a real phone. Use for relative comparison only."
+  },
+  "result": {
+    "dense_reached": true,
+    "total_samples": 155,
+    "top": [
+      {
+        "fn": "(V8 API) @:0",
+        "self_bytes": 673836,
+        "nodes": 1
+      },
+      {
+        "fn": "(IDLE_EXTERNAL) @:0",
+        "self_bytes": 236228,
+        "nodes": 1
+      },
+      {
+        "fn": "getContext @three.module.js:28617",
+        "self_bytes": 205500,
+        "nodes": 1
+      },
+      {
+        "fn": "(anonymous) @game.js?v=noise-v4-1:1",
+        "self_bytes": 164064,
+        "nodes": 1
+      },
+      {
+        "fn": "playOpening @opening.js:895",
+        "self_bytes": 137468,
+        "nodes": 1
+      },
+      {
+        "fn": "(anonymous) @three.module.js:1",
+        "self_bytes": 117176,
+        "nodes": 2
+      },
+      {
+        "fn": "spr2Shade @game.js?v=noise-v4-1:960",
+        "self_bytes": 114704,
+        "nodes": 1
+      },
+      {
+        "fn": "frame @game.js?v=noise-v4-1:9271",
+        "self_bytes": 94172,
+        "nodes": 2
+      },
+      {
+        "fn": "WebGLRenderer @three.module.js:28461",
+        "self_bytes": 91936,
+        "nodes": 1
+      },
+      {
+        "fn": "WebGLTextures @three.module.js:23996",
+        "self_bytes": 88492,
+        "nodes": 1
+      },
+      {
+        "fn": "(anonymous) @game.js?v=noise-v4-1:10304",
+        "self_bytes": 43308,
+        "nodes": 1
+      },
+      {
+        "fn": "acquireProgram @three.module.js:21131",
+        "self_bytes": 37248,
+        "nodes": 3
+      },
+      {
+        "fn": "getProgram @three.module.js:29985",
+        "self_bytes": 35232,
+        "nodes": 3
+      },
+      {
+        "fn": "setupRenderTarget @three.module.js:25609",
+        "self_bytes": 33272,
+        "nodes": 2
+      },
+      {
+        "fn": "drawPlayerBullets @game.js?v=noise-v4-1:8731",
+        "self_bytes": 33048,
+        "nodes": 1
+      },
+      {
+        "fn": "getBgmTrack @game.js?v=noise-v4-1:1804",
+        "self_bytes": 32872,
+        "nodes": 1
+      },
+      {
+        "fn": "drawPurificationGlitch @game.js?v=noise-v4-1:8308",
+        "self_bytes": 32816,
+        "nodes": 1
+      },
+      {
+        "fn": "Object3D @three.module.js:7178",
+        "self_bytes": 32800,
+        "nodes": 2
+      },
+      {
+        "fn": "WebGLState @three.module.js:22673",
+        "self_bytes": 32780,
+        "nodes": 1
+      },
+      {
+        "fn": "updateEntities @game.js?v=noise-v4-1:6883",
+        "self_bytes": 20460,
+        "nodes": 1
+      },
+      {
+        "fn": "exec @:0",
+        "self_bytes": 17472,
+        "nodes": 1
+      },
+      {
+        "fn": "setupLights @three.module.js:22094",
+        "self_bytes": 17424,
+        "nodes": 1
+      },
+      {
+        "fn": "ShaderMaterial @three.module.js:12266",
+        "self_bytes": 17136,
+        "nodes": 1
+      },
+      {
+        "fn": "(anonymous) @game.js?v=noise-v4-1:1322",
+        "self_bytes": 17120,
+        "nodes": 1
+      },
+      {
+        "fn": "Vector4 @three.module.js:2270",
+        "self_bytes": 16956,
+        "nodes": 1
+      }
+    ]
+  }
+}

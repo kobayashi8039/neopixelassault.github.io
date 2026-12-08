@@ -266,8 +266,14 @@
           <label>効果音音量
             <span class="volume-row"><input id="seVolume" type="range" min="0" max="100" step="1" value="100" /><span id="seVolumeVal" class="volume-val">100%</span></span>
           </label>
-          <label>軽量化モード
-            <input id="perfMode" type="checkbox" />
+          <label>グラフィック品質
+            <select id="qualityMode">
+              <option value="auto">AUTO（自動調整）</option>
+              <option value="ultra">ULTRA（最高品質）</option>
+              <option value="high">HIGH（高品質）</option>
+              <option value="standard">STANDARD（標準）</option>
+              <option value="light">LIGHT（軽量化）</option>
+            </select>
           </label>
           <label>デバッグ表示
             <input id="debugMode" type="checkbox" />
@@ -345,11 +351,13 @@
       <button id="pwaUpdateButton" type="button" class="primary-btn pwa-update-btn hidden">更新する</button>
       <button id="pwaUpdateDismiss" type="button" class="ghost-btn pwa-update-btn">あとで</button>
     </div>
-    <script src="portraits.js"></script>
+    <!-- Phase 5: portraits.js and developer-portal.js are no longer
+         blocking tags — game.js loads them deferred (portraits in
+         parallel with the opening; the portal only when debug is
+         unlocked). Both stay in the SW required precache. -->
     <script src="sprites2.js"></script>
     <script src="noise-v4.js?v=1"></script>
     <script src="game.js?v=noise-v4-1"></script>
-    <script src="developer-portal.js?v=noise-v4-1"></script>
     <script>
       // Opening failsafe (non-module, runs immediately): the opening
       // is decoration only. If the ES module / CDN imports never

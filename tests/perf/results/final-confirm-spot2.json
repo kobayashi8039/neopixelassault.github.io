@@ -1,0 +1,108 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07T23:29:42.083Z",
+    "browser": "Chrome/158.0.8127.91",
+    "viewport": "390x844 (iPhone emulation, deviceScaleFactor 2)",
+    "probe_mode": "auto",
+    "quality_mode": "(profile default)",
+    "sound": "disabled during measurement (headless audio is not representative)",
+    "page_errors": [],
+    "caveat": "Headless Chromium on a software-rendering VM: absolute FPS values are NOT representative of a real phone. Use for relative comparison only."
+  },
+  "scenarios": [
+    {
+      "id": "S2",
+      "label": "通常ステージ",
+      "setup": "デバッグステージジャンプで STAGE 1 を開始（無敵・自動射撃）",
+      "summary": {
+        "frames": 714,
+        "duration_s": 11.98,
+        "fps_avg": 59.5,
+        "fps_1pct_low": 28.7,
+        "frame_ms_avg": 16.81,
+        "frame_ms_max": 54.1,
+        "frame_ms_p95": 16.9,
+        "counts": {
+          "enemies": {
+            "avg": 14.66,
+            "max": 22
+          },
+          "player_bullets": {
+            "avg": 5.51,
+            "max": 9
+          },
+          "enemy_bullets": {
+            "avg": 29.64,
+            "max": 48
+          },
+          "particles": {
+            "avg": 63.29,
+            "max": 141
+          },
+          "effects": {
+            "avg": 0.81,
+            "max": 3
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": null,
+      "quality": {
+        "mode": "auto",
+        "level": "ultra",
+        "emaMs": 18.52,
+        "vsyncMs": 16.5,
+        "switches": []
+      }
+    },
+    {
+      "id": "S4",
+      "label": "ボス戦",
+      "setup": "ボスラッシュ 1 戦目ガーディアン戦（無敵・自動射撃）",
+      "summary": {
+        "frames": 720,
+        "duration_s": 11.98,
+        "fps_avg": 60,
+        "fps_1pct_low": 49,
+        "frame_ms_avg": 16.67,
+        "frame_ms_max": 25.5,
+        "frame_ms_p95": 16.8,
+        "counts": {
+          "enemies": {
+            "avg": 2,
+            "max": 4
+          },
+          "player_bullets": {
+            "avg": 5.1,
+            "max": 8
+          },
+          "enemy_bullets": {
+            "avg": 84.4,
+            "max": 116
+          },
+          "particles": {
+            "avg": 32.78,
+            "max": 71
+          },
+          "effects": {
+            "avg": 0.23,
+            "max": 2
+          }
+        },
+        "boss_forms": [
+          "guardian"
+        ],
+        "laser_fire_share": 0
+      },
+      "sections": null,
+      "quality": {
+        "mode": "auto",
+        "level": "ultra",
+        "emaMs": 16.66,
+        "vsyncMs": 16.5,
+        "switches": []
+      }
+    }
+  ]
+}

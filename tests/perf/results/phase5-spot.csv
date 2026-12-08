@@ -1,0 +1,4 @@
+scenario,label,window_s,fps_avg,fps_1pct_low,frame_ms_avg,frame_ms_max,frame_ms_p95,enemies_avg,enemies_max,pbullets_avg,pbullets_max,ebullets_avg,ebullets_max,particles_avg,particles_max,effects_avg,effects_max,laser_fire_share
+S1,"S1",,,,,,,,,,,,,,,,,
+S2,"通常ステージ",12,56.8,20.6,17.59,65.7,26.5,10.83,20,7.75,21,21.34,34,70.21,150,0.94,5,0
+S4,"ボス戦",11.98,59.8,32.3,16.71,43.5,17.1,2.18,4,4.72,8,82.23,113,32.8,74,0.13,2,0

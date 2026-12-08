@@ -1,0 +1,288 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07T22:47:32.725Z",
+    "browser": "Chrome/158.0.8127.91",
+    "viewport": "390x844 (iPhone emulation, deviceScaleFactor 2)",
+    "probe_mode": "on",
+    "quality_mode": "(profile default)",
+    "sound": "disabled during measurement (headless audio is not representative)",
+    "page_errors": [],
+    "caveat": "Headless Chromium on a software-rendering VM: absolute FPS values are NOT representative of a real phone. Use for relative comparison only."
+  },
+  "scenarios": [
+    {
+      "id": "S2",
+      "label": "通常ステージ",
+      "setup": "デバッグステージジャンプで STAGE 1 を開始（無敵・自動射撃）",
+      "summary": {
+        "frames": 717,
+        "duration_s": 11.98,
+        "fps_avg": 59.8,
+        "fps_1pct_low": 38.8,
+        "frame_ms_avg": 16.74,
+        "frame_ms_max": 44.8,
+        "frame_ms_p95": 16.9,
+        "counts": {
+          "enemies": {
+            "avg": 12.47,
+            "max": 21
+          },
+          "player_bullets": {
+            "avg": 9.17,
+            "max": 21
+          },
+          "enemy_bullets": {
+            "avg": 29.91,
+            "max": 52
+          },
+          "particles": {
+            "avg": 60.97,
+            "max": 166
+          },
+          "effects": {
+            "avg": 0.73,
+            "max": 5
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": {
+        "frames": 717,
+        "total": {
+          "avg": 2.446,
+          "p95": 3.8,
+          "max": 7.7
+        },
+        "bg": {
+          "avg": 1.817,
+          "p95": 3,
+          "max": 6
+        },
+        "logic": {
+          "avg": 0.093,
+          "p95": 0.2,
+          "max": 2.2
+        },
+        "collision": {
+          "avg": 0.045,
+          "p95": 0.1,
+          "max": 1.1
+        },
+        "draw": {
+          "avg": 0.315,
+          "p95": 0.5,
+          "max": 4.4
+        },
+        "fx": {
+          "avg": 0.131,
+          "p95": 0.2,
+          "max": 5.6
+        },
+        "hud": {
+          "avg": 0.04,
+          "p95": 0.1,
+          "max": 0.2
+        },
+        "other": {
+          "avg": 0.003,
+          "p95": 0,
+          "max": 0.1
+        }
+      },
+      "quality": {
+        "mode": "auto",
+        "level": "ultra",
+        "emaMs": 16.67,
+        "vsyncMs": 16.5,
+        "switches": []
+      }
+    },
+    {
+      "id": "S3",
+      "label": "高密度（敵・弾幕）",
+      "setup": "STAGE 9 で敵15体以上・敵弾20発以上の状態に到達してから計測",
+      "summary": {
+        "frames": 720,
+        "duration_s": 12,
+        "fps_avg": 59.9,
+        "fps_1pct_low": 39.9,
+        "frame_ms_avg": 16.69,
+        "frame_ms_max": 36.1,
+        "frame_ms_p95": 16.9,
+        "counts": {
+          "enemies": {
+            "avg": 25.86,
+            "max": 26
+          },
+          "player_bullets": {
+            "avg": 6.87,
+            "max": 19
+          },
+          "enemy_bullets": {
+            "avg": 36.73,
+            "max": 59
+          },
+          "particles": {
+            "avg": 54.31,
+            "max": 132
+          },
+          "effects": {
+            "avg": 0.23,
+            "max": 3
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": {
+        "frames": 720,
+        "total": {
+          "avg": 3.764,
+          "p95": 5.8,
+          "max": 8.4
+        },
+        "bg": {
+          "avg": 1.642,
+          "p95": 2.9,
+          "max": 3.9
+        },
+        "logic": {
+          "avg": 0.135,
+          "p95": 0.3,
+          "max": 0.6
+        },
+        "collision": {
+          "avg": 0.076,
+          "p95": 0.2,
+          "max": 0.5
+        },
+        "draw": {
+          "avg": 0.42,
+          "p95": 0.6,
+          "max": 2.1
+        },
+        "fx": {
+          "avg": 1.443,
+          "p95": 2.1,
+          "max": 5.4
+        },
+        "hud": {
+          "avg": 0.047,
+          "p95": 0.1,
+          "max": 0.3
+        },
+        "other": {
+          "avg": 0.002,
+          "p95": 0,
+          "max": 0.1
+        }
+      },
+      "quality": {
+        "mode": "auto",
+        "level": "ultra",
+        "emaMs": 16.62,
+        "vsyncMs": 16.5,
+        "switches": []
+      },
+      "extra": {
+        "dense_threshold_reached": true,
+        "counts_at_start": {
+          "reached": true,
+          "en": 26,
+          "eb": 24
+        }
+      }
+    },
+    {
+      "id": "S4",
+      "label": "ボス戦",
+      "setup": "ボスラッシュ 1 戦目ガーディアン戦（無敵・自動射撃）",
+      "summary": {
+        "frames": 719,
+        "duration_s": 11.98,
+        "fps_avg": 59.9,
+        "fps_1pct_low": 36.9,
+        "frame_ms_avg": 16.69,
+        "frame_ms_max": 33.2,
+        "frame_ms_p95": 16.9,
+        "counts": {
+          "enemies": {
+            "avg": 2.11,
+            "max": 4
+          },
+          "player_bullets": {
+            "avg": 5.47,
+            "max": 8
+          },
+          "enemy_bullets": {
+            "avg": 83.21,
+            "max": 116
+          },
+          "particles": {
+            "avg": 28.25,
+            "max": 75
+          },
+          "effects": {
+            "avg": 0.09,
+            "max": 2
+          }
+        },
+        "boss_forms": [
+          "guardian"
+        ],
+        "laser_fire_share": 0
+      },
+      "sections": {
+        "frames": 719,
+        "total": {
+          "avg": 1.445,
+          "p95": 2,
+          "max": 5
+        },
+        "bg": {
+          "avg": 0.686,
+          "p95": 0.9,
+          "max": 4.2
+        },
+        "logic": {
+          "avg": 0.108,
+          "p95": 0.2,
+          "max": 0.5
+        },
+        "collision": {
+          "avg": 0.08,
+          "p95": 0.2,
+          "max": 2.4
+        },
+        "draw": {
+          "avg": 0.385,
+          "p95": 0.6,
+          "max": 1.5
+        },
+        "fx": {
+          "avg": 0.142,
+          "p95": 0.2,
+          "max": 1.4
+        },
+        "hud": {
+          "avg": 0.042,
+          "p95": 0.1,
+          "max": 0.2
+        },
+        "other": {
+          "avg": 0.002,
+          "p95": 0,
+          "max": 0.1
+        }
+      },
+      "quality": {
+        "mode": "auto",
+        "level": "ultra",
+        "emaMs": 16.65,
+        "vsyncMs": 16.5,
+        "switches": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,251 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07T15:04:08.104Z",
+    "browser": "Chrome/158.0.8127.91",
+    "mode": "spike",
+    "page_errors": [],
+    "caveat": "Headless Chromium on a software-rendering VM: absolute values are NOT representative of a real phone. Use for relative comparison only."
+  },
+  "result": {
+    "dense": {
+      "label": "dense-stage9",
+      "sections": {
+        "frames": 838,
+        "total": {
+          "avg": 3.537,
+          "p95": 5.1,
+          "max": 9.2
+        },
+        "bg": {
+          "avg": 1.434,
+          "p95": 2.8,
+          "max": 6.7
+        },
+        "logic": {
+          "avg": 0.121,
+          "p95": 0.2,
+          "max": 0.5
+        },
+        "collision": {
+          "avg": 0.077,
+          "p95": 0.2,
+          "max": 2.6
+        },
+        "draw": {
+          "avg": 0.462,
+          "p95": 0.7,
+          "max": 3.5
+        },
+        "fx": {
+          "avg": 1.394,
+          "p95": 2,
+          "max": 4.8
+        },
+        "hud": {
+          "avg": 0.045,
+          "p95": 0.1,
+          "max": 0.4
+        },
+        "other": {
+          "avg": 0.002,
+          "p95": 0,
+          "max": 0.1
+        }
+      },
+      "wrapped": [
+        "saveProfile",
+        "saveProgress",
+        "spawnWave",
+        "advanceAfterWaveClear",
+        "onEnemyKilled",
+        "spawnExplosion",
+        "completePurification",
+        "openUpgradeChoice",
+        "playScene",
+        "destroyDebrisBlock",
+        "destroyMine",
+        "destroyMeteor",
+        "finalizeBombKill",
+        "detonateBomb",
+        "triggerHitStop",
+        "triggerSlowMo",
+        "checkAchievements",
+        "spawnEnemy",
+        "startBossRush",
+        "rushOnBossDefeated"
+      ],
+      "spike_count": 0,
+      "worst": []
+    },
+    "boss": {
+      "label": "boss-guardian",
+      "sections": {
+        "frames": 839,
+        "total": {
+          "avg": 1.491,
+          "p95": 2.1,
+          "max": 3.5
+        },
+        "bg": {
+          "avg": 0.699,
+          "p95": 0.9,
+          "max": 1.9
+        },
+        "logic": {
+          "avg": 0.101,
+          "p95": 0.2,
+          "max": 0.8
+        },
+        "collision": {
+          "avg": 0.073,
+          "p95": 0.2,
+          "max": 0.5
+        },
+        "draw": {
+          "avg": 0.428,
+          "p95": 0.7,
+          "max": 2.5
+        },
+        "fx": {
+          "avg": 0.14,
+          "p95": 0.2,
+          "max": 0.8
+        },
+        "hud": {
+          "avg": 0.046,
+          "p95": 0.1,
+          "max": 0.2
+        },
+        "other": {
+          "avg": 0.003,
+          "p95": 0,
+          "max": 0.1
+        }
+      },
+      "wrapped": [
+        "saveProfile",
+        "saveProgress",
+        "spawnWave",
+        "advanceAfterWaveClear",
+        "onEnemyKilled",
+        "spawnExplosion",
+        "completePurification",
+        "openUpgradeChoice",
+        "playScene",
+        "destroyDebrisBlock",
+        "destroyMine",
+        "destroyMeteor",
+        "finalizeBombKill",
+        "detonateBomb",
+        "triggerHitStop",
+        "triggerSlowMo",
+        "checkAchievements",
+        "spawnEnemy",
+        "startBossRush",
+        "rushOnBossDefeated"
+      ],
+      "spike_count": 0,
+      "worst": []
+    },
+    "bossDeath": {
+      "label": "boss-death",
+      "sections": {
+        "frames": 717,
+        "total": {
+          "avg": 1.567,
+          "p95": 2.1,
+          "max": 31.1
+        },
+        "bg": {
+          "avg": 0.71,
+          "p95": 0.9,
+          "max": 18.5
+        },
+        "logic": {
+          "avg": 0.129,
+          "p95": 0.2,
+          "max": 11.8
+        },
+        "collision": {
+          "avg": 0.09,
+          "p95": 0.2,
+          "max": 29.8
+        },
+        "draw": {
+          "avg": 0.464,
+          "p95": 0.7,
+          "max": 22.9
+        },
+        "fx": {
+          "avg": 0.13,
+          "p95": 0.2,
+          "max": 7.2
+        },
+        "hud": {
+          "avg": 0.043,
+          "p95": 0.1,
+          "max": 0.5
+        },
+        "other": {
+          "avg": 0.002,
+          "p95": 0,
+          "max": 0.1
+        }
+      },
+      "wrapped": [
+        "saveProfile",
+        "saveProgress",
+        "spawnWave",
+        "advanceAfterWaveClear",
+        "onEnemyKilled",
+        "spawnExplosion",
+        "completePurification",
+        "openUpgradeChoice",
+        "playScene",
+        "destroyDebrisBlock",
+        "destroyMine",
+        "destroyMeteor",
+        "finalizeBombKill",
+        "detonateBomb",
+        "triggerHitStop",
+        "triggerSlowMo",
+        "checkAchievements",
+        "spawnEnemy",
+        "startBossRush",
+        "rushOnBossDefeated"
+      ],
+      "spike_count": 3,
+      "worst": [
+        {
+          "t": 9494,
+          "logic": 0,
+          "collision": 29.8,
+          "total": 31.1,
+          "bg": 0.5,
+          "fx": 0.1,
+          "events": [
+            "checkAchievements(0.1ms)"
+          ]
+        },
+        {
+          "t": 9170,
+          "logic": 11.8,
+          "collision": 0.1,
+          "total": 13.7,
+          "bg": 1.1,
+          "fx": 0.2,
+          "events": []
+        },
+        {
+          "t": 9444,
+          "logic": 5.8,
+          "collision": 0,
+          "total": 6.9,
+          "bg": 0.6,
+          "fx": 0,
+          "events": []
+        }
+      ]
+    }
+  }
+}

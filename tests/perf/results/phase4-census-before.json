@@ -1,0 +1,60 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07T14:57:48.941Z",
+    "browser": "Chrome/158.0.8127.91",
+    "mode": "census",
+    "page_errors": [],
+    "caveat": "Headless Chromium on a software-rendering VM: absolute values are NOT representative of a real phone. Use for relative comparison only."
+  },
+  "result": {
+    "dense": {
+      "label": "dense-stage9",
+      "steps": 300,
+      "logic_ms_per_step": 0.036,
+      "collision_ms_per_step": 0.055,
+      "filter_calls_per_step": 12,
+      "filter_elems_per_step": 126.43,
+      "heap_delta_bytes": 0,
+      "counts_end": {
+        "enemies": 26,
+        "bullets": 2,
+        "enemyBullets": 60,
+        "particles": 41,
+        "effects": 0,
+        "popups": 0,
+        "powerups": 2,
+        "mines": 0,
+        "meteors": 0,
+        "debris": 4,
+        "boss": null,
+        "score": 1779,
+        "time": 570
+      },
+      "dense_reached": true
+    },
+    "boss": {
+      "label": "boss-guardian",
+      "steps": 300,
+      "logic_ms_per_step": 0.024,
+      "collision_ms_per_step": 0.048,
+      "filter_calls_per_step": 12.06,
+      "filter_elems_per_step": 125.83,
+      "heap_delta_bytes": 0,
+      "counts_end": {
+        "enemies": 3,
+        "bullets": 4,
+        "enemyBullets": 106,
+        "particles": 46,
+        "effects": 0,
+        "popups": 0,
+        "powerups": 1,
+        "mines": 0,
+        "meteors": 0,
+        "debris": 0,
+        "boss": "guardian",
+        "score": 0,
+        "time": 421
+      }
+    }
+  }
+}

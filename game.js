@@ -1,5 +1,8 @@
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
+// `let`, not `const`: drawPurifiedBackground temporarily points this
+// at the purification buffer's context while the background scene is
+// rendered at tier resolution (Round 26), then restores it.
+let ctx = canvas.getContext('2d');
 
 const scoreEl = document.getElementById('score');
 const livesEl = document.getElementById('lives');
@@ -30,7 +33,7 @@ const bgmVolumeInput = document.getElementById('bgmVolume');
 const seVolumeInput = document.getElementById('seVolume');
 const bgmVolumeVal = document.getElementById('bgmVolumeVal');
 const seVolumeVal = document.getElementById('seVolumeVal');
-const perfModeInput = document.getElementById('perfMode');
+const qualityInput = document.getElementById('qualityMode');
 const debugCodeApply = document.getElementById('debugCodeApply');
 const debugCodeFeedback = document.getElementById('debugCodeFeedback');
 const playerSkinSelect = document.getElementById('playerSkin');
@@ -113,7 +116,7 @@ const SAVE_KEY = 'neo-pixel-assault-save-v2';
 // MUST match CACHE_VERSION in sw.js — the two are the single bump
 // point for a release (see docs/pwa.md). Bump both, in one commit,
 // whenever any cached file changes.
-const BUILD_VERSION = '25.0.4';
+const BUILD_VERSION = '26.0.0';
 // Round 25 review (R03e): the save-import freeze flag. Declared
 // with var at the top on purpose: the boot sequence reaches
 // saveProfile() (via ensureDaily) BEFORE the PWA section at the
@@ -1314,9 +1317,31 @@ function currentShip() {
   return SHIPS[state.settings.playerSkin] || SHIPS.falcon;
 }
 
+// ---------- Review R04: cosmetic (draw-side) randomness --------
+// Two independent random streams:
+//   gameplay — Math.random, consumed ONLY by logic (spawns,
+//     patterns, drops, AI timers, upgrade offers), in practice
+//     always inside fixed steps.
+//   cosmetic — drawRandom(), a private mulberry32 stream for
+//     everything purely visual or auditory: particles, glitch
+//     blocks, scroll-field wraps, shake/flame jitter, the SFX
+//     noise texture.
+// Before this split, draw code consumed Math.random per TICK
+// (star wraps, glitch, hit-shake), so the gameplay stream
+// desynced with the display's refresh rate; and particle
+// bursts consumed it per STEP in preset-dependent counts
+// (particleFrac), desyncing it across quality presets. Neither
+// can happen now: tests/perf/rng-qa.js proves score and kills
+// reproduce EXACTLY across rates and presets from one seed.
+// The cosmetic stream is seeded by a single Math.random draw at
+// load, before any gameplay exists; its sequence only ever
+// feeds pixels and sound textures.
+const drawRng = mulberry32((Math.random() * 0x100000000) >>> 0);
+function drawRandom() { return drawRng(); }
+
 const state = {
   keys: new Set(),
-  stars: Array.from({ length: 120 }, () => ({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, speed: 0.7 + Math.random() * 1.8, size: Math.random() > 0.85 ? 2 : 1 })),
+  stars: Array.from({ length: 120 }, () => ({ x: drawRandom() * canvas.width, y: drawRandom() * canvas.height, speed: 0.7 + drawRandom() * 1.8, size: drawRandom() > 0.85 ? 2 : 1 })),
   started: false,
   running: false,
   paused: false,
@@ -1337,14 +1362,14 @@ const state = {
   combo: 1,
   comboTimer: 0,
   shake: 0,
-  settings: { difficulty: 'normal', controlMode: 'auto', autoFire: false, screenShake: true, soundEnabled: true, playerSkin: 'falcon', shipPaint: 'standard', debugMode: false, invincibleMode: false, bgmVolume: 100, seVolume: 100, perfMode: false },
+  settings: { difficulty: 'normal', controlMode: 'auto', autoFire: false, screenShake: true, soundEnabled: true, playerSkin: 'falcon', shipPaint: 'standard', debugMode: false, invincibleMode: false, bgmVolume: 100, seVolume: 100, perfMode: false, quality: 'auto' },
   touch: { enabled: false, active: false, dx: 0, dy: 0, shoot: false },
   player: { x: canvas.width / 2, y: canvas.height - 90, speed: 6, width: sprites.playerFalcon[0].length * PLAYER_SCALE, height: sprites.playerFalcon.length * PLAYER_SCALE, cooldown: 0, invincible: 0, weapon: 'PEASHOOTER', weaponLevel: 1, weaponTimer: 0 },
   bullets: [], enemyBullets: [], enemies: [], powerups: [], effects: [], boss: null,
   particles: [], popups: [], banner: null, warningTimer: 0, flashTimer: 0, time: 0, muzzle: 0,
   cutscene: false, gameOverSceneShown: false, rareToastStage: 0,
   nebulaBlobs: Array.from({ length: 7 }, (_, i) => ({ x: (i * 97 + 60) % 640, y: (i * 173 + 40) % 800, r: 90 + (i % 3) * 55, hue: ['#7b4dff', '#ff4f8a', '#2a7bff', '#00c2a8'][i % 4], speed: 0.12 + (i % 3) * 0.08 })),
-  starLayers: [0.5, 1.2, 2.4].map((sp) => Array.from({ length: 45 }, () => ({ x: Math.random() * 640, y: Math.random() * 800, speed: sp * (0.7 + Math.random() * 0.6), size: sp < 1 ? 1 : sp < 2 ? 2 : 3 }))),
+  starLayers: [0.5, 1.2, 2.4].map((sp) => Array.from({ length: 45 }, () => ({ x: drawRandom() * 640, y: drawRandom() * 800, speed: sp * (0.7 + drawRandom() * 0.6), size: sp < 1 ? 1 : sp < 2 ? 2 : 3 }))),
   // Background depth layers: mid-ground debris silhouettes drifting
   // between the far stars and the gameplay, plus sparse fast dust in
   // the near foreground for a sense of speed.
@@ -1354,7 +1379,7 @@ const state = {
     drift: (i % 2 === 0 ? 1 : -1) * 0.12,
     pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((i * 37 + k * 53) % 40) / 100),
   })),
-  dust: Array.from({ length: 14 }, () => ({ x: Math.random() * 640, y: Math.random() * 800, speed: 5.5 + Math.random() * 3.5, size: 1 + Math.random() * 1.4 })),
+  dust: Array.from({ length: 14 }, () => ({ x: drawRandom() * 640, y: drawRandom() * 800, speed: 5.5 + drawRandom() * 3.5, size: 1 + drawRandom() * 1.4 })),
   nebulaCache: null,
   // Round 6 background depth: a far nebula layer scrolling slower
   // than the near one, distant fleet silhouettes at mid-far depth,
@@ -1379,8 +1404,9 @@ const state = {
   bombFx: null,
   // Round 8 state. purification is per-stage (reset when a new stage
   // begins); grazeCount is per-run, grazeChain resets when hit.
-  // hitStop / slowTimer tick in REAL frames inside frame(); timeAcc
-  // turns the slow-mo scale into whole update steps.
+  // hitStop / slowTimer tick in 60Hz-frame units inside frame()
+  // (Phase 4 fixed timestep); timeAcc turns elapsed real time and
+  // the slow-mo scale into whole update steps.
   purification: 0,
   purifyToastMask: 0,
   purifiedCelebrated: false,
@@ -1458,7 +1484,7 @@ const state = {
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
 
-const audioState = { ctx: null, unlocked: false, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null, bgmPool: {}, bgmCurrentKey: null };
+const audioState = { ctx: null, unlocked: false, resumeSeq: 0, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null, bgmGain: null, bgmPool: {}, bgmCurrentKey: null };
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
 function detectTouchDevice() {
@@ -1491,7 +1517,9 @@ function getAudioContext() {
 // soundEnabled off, BGM stops and playSfx never runs at all.
 // SFX route through one persistent master GainNode so a slider
 // move re-levels every future sound the moment it is dragged;
-// the BGM element's own volume is re-set on the same call.
+// the BGM bus is re-levelled on the same call — through its
+// WebAudio master gain for routed tracks (the only level iOS
+// honours), the element volume on the unrouted fallback path.
 const BGM_BASE_VOLUME = 0.35;
 
 function volumeFactor(pct) {
@@ -1512,7 +1540,10 @@ function getSeGain() {
 function applyVolumeSettings() {
   // Round 24: every pooled BGM element (the audible track plus any
   // track still fading out) is re-levelled from its fade level, so
-  // the slider tracks a crossfade in progress too.
+  // the slider tracks a crossfade in progress too. Routed tracks
+  // are levelled through their WebAudio gains (see routeBgmEntry);
+  // the master gain carries the slider level, so a drag re-levels
+  // every routed track — current and future — at once.
   updateBgmVolumes();
   if (audioState.seGain && audioState.ctx) audioState.seGain.gain.value = volumeFactor(state.settings.seVolume);
 }
@@ -1522,18 +1553,305 @@ function applyVolumeSettings() {
 // profiles by loadProfile like every other late addition.
 function persistAudioSettings() {
   profile.audio = { bgm: state.settings.bgmVolume, se: state.settings.seVolume };
-  profile.perfMode = !!state.settings.perfMode;
+  profile.quality = state.settings.quality;
+  // Legacy mirror: an older build reading this profile only knows
+  // the Round 18 boolean, so keep it meaning "LIGHT is in effect"
+  // (selected LIGHT, or the legacy flag itself was set directly).
+  profile.perfMode = state.settings.quality === 'light' || !!state.settings.perfMode;
   saveProfile();
 }
 
-// ---------- Round 18: performance mode （軽量化） ----------
-// One live flag the frame loop reads every frame, so flipping the
-// settings toggle takes effect immediately. It only ever trims
-// decoration — particles, shake, background layers — never enemy
-// or bullet counts, speeds, or hitboxes.
-function perfLight() {
-  return !!state.settings.perfMode;
+// ---------- Round 26 / Phase 3: adaptive quality engine ----------
+// The Round 18 binary 軽量化モード (perfMode) grown into presets.
+// Every knob below is presentation-only — particle counts,
+// decorative glow animation / blur, star & dust density, the
+// background debris mid-layer, screen shake. Enemy / bullet
+// counts, speeds, hitboxes, telegraph PRESENCE and game logic are
+// never touched: at the lowest preset a telegraph holds a steady
+// alpha instead of breathing (Round 19), it never disappears.
+//
+//   particleFrac  spawnParticles count multiplier (Round 18: 0.5)
+//   ambient       ambient-particle spawn interval divisor
+//                 (1 = as authored, 2 = half rate, 0 = off;
+//                 Round 18 LIGHT turned these off outright)
+//   starFrac      fraction of each star layer drawn (positions
+//                 still scroll for all — Round 18: 0.5)
+//   dustStride    draw 1 of every N dust motes (Round 18: 2)
+//   debris        background debris mid-layer (Round 18: off)
+//   shake         screen shake allowed (Round 18: suppressed)
+//   glowAnim      decorative glow breathing / pulsing / blinking
+//                 (Round 19: frozen steady at LIGHT)
+//   glowBlur      the decorative shadowBlur that Rounds 18/19
+//                 already made conditional (meteor telegraph
+//                 lines, pod charge rings). Other shadowBlur
+//                 users were never perf-gated and stay as-is.
+//
+// LIGHT reproduces the old perfMode=true behaviour exactly;
+// ULTRA reproduces perfMode=false. HIGH is ULTRA with a mild
+// particle trim; STANDARD trims particles / stars / ambient rate
+// further and drops the conditional glow blur.
+const QUALITY_LEVELS = ['ultra', 'high', 'standard', 'light'];
+const QUALITY_MODES = ['auto', ...QUALITY_LEVELS];
+const QUALITY_PRESETS = {
+  ultra: { particleFrac: 1, ambient: 1, starFrac: 1, dustStride: 1, debris: true, shake: true, glowAnim: true, glowBlur: true },
+  high: { particleFrac: 0.85, ambient: 1, starFrac: 1, dustStride: 1, debris: true, shake: true, glowAnim: true, glowBlur: true },
+  standard: { particleFrac: 0.7, ambient: 2, starFrac: 0.75, dustStride: 2, debris: true, shake: true, glowAnim: true, glowBlur: false },
+  light: { particleFrac: 0.5, ambient: 0, starFrac: 0.5, dustStride: 2, debris: false, shake: false, glowAnim: false, glowBlur: false },
+};
+const qualityEngine = {
+  mode: 'auto', // selected mode: 'auto' or a preset name
+  level: 'ultra', // effective preset while mode === 'auto'
+  _ema: 0, // frame-interval EMA (ms)
+  _vsync: 1000 / 60, // estimated display interval (ms)
+  _vsyncSeen: null, // fastest cadence evidenced this AUTO session (R07)
+  _dts: [], // recent frame intervals for the vsync estimate
+  _winDts: [], // current window's intervals (R07: misses are counted at window close)
+  _lastT: 0,
+  _winFrames: 0,
+  _goodWins: 0,
+  _lastSwitch: 0,
+  switches: [], // {t (s), from, to, emaMs, missFrac} — portal/bench read this
+};
+// AUTO judging: an evaluation window is 90 frames. A frame counts
+// as "missed" when it overruns 1.5x the estimated vsync interval.
+// Step DOWN one preset when >= 15% of a window missed; step UP
+// only after 6 consecutive clean windows (<= 2% missed and the
+// EMA within 8% of vsync). Switches are at least 4 s apart, so
+// quality cannot flap; the band between the two miss thresholds
+// is the hysteresis dead zone.
+const QUALITY_AUTO = { winFrames: 90, downMiss: 0.15, upMiss: 0.02, upEmaMul: 1.08, upWins: 6, cooldownMs: 4000, maxDtMs: 250 };
+
+function qualityLevel() {
+  // Legacy override: the Round 18 flag, when set directly, still
+  // means LIGHT — exactly what it meant before Phase 3.
+  if (state.settings.perfMode) return 'light';
+  return qualityEngine.mode === 'auto' ? qualityEngine.level : qualityEngine.mode;
 }
+function qualityPreset() {
+  return QUALITY_PRESETS[qualityLevel()];
+}
+// Round 18 compat: true exactly when the effective preset is LIGHT.
+function perfLight() {
+  return qualityLevel() === 'light';
+}
+function qualityDisplay() {
+  return qualityEngine.mode === 'auto' && !state.settings.perfMode
+    ? `AUTO → ${qualityLevel().toUpperCase()}`
+    : qualityLevel().toUpperCase();
+}
+function qualityDebug() {
+  return {
+    mode: qualityEngine.mode,
+    level: qualityLevel(),
+    emaMs: Math.round(qualityEngine._ema * 100) / 100,
+    vsyncMs: Math.round(qualityEngine._vsync * 100) / 100,
+    switches: qualityEngine.switches.slice(),
+  };
+}
+function setQualityMode(mode) {
+  if (!QUALITY_MODES.includes(mode)) return false;
+  state.settings.quality = mode;
+  // Keep the legacy flag as the "LIGHT selected" mirror.
+  state.settings.perfMode = mode === 'light';
+  qualityEngine.mode = mode;
+  if (mode !== 'auto') {
+    qualityEngine.level = mode;
+  } else {
+    // Entering AUTO keeps the current effective level as the
+    // starting point and re-arms the sampler + cooldown.
+    qualityEngine._ema = 0;
+    qualityEngine._dts = [];
+    qualityEngine._winDts = [];
+    qualityEngine._vsync = 1000 / 60;
+    qualityEngine._vsyncSeen = null;
+    qualityEngine._winFrames = 0;
+    qualityEngine._goodWins = 0;
+    qualityEngine._lastT = 0;
+    qualityEngine._lastSwitch = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  }
+  return true;
+}
+function qualityAutoSwitch(level, now, missFrac) {
+  const q = qualityEngine;
+  q.switches.push({
+    t: Math.round(now / 100) / 10, from: q.level, to: level,
+    emaMs: Math.round(q._ema * 100) / 100, missFrac: Math.round(missFrac * 1000) / 1000,
+  });
+  if (q.switches.length > 50) q.switches.splice(0, q.switches.length - 50);
+  q.level = level;
+  q._lastSwitch = now;
+}
+// The AUTO sampler. Runs only in AUTO (one comparison per frame
+// otherwise); reads the clock through perfProbe's helper so the
+// probe and the sampler always agree on the time source. Frame
+// intervals over 250 ms (tab switch, long pause) are not load
+// and are ignored.
+function qualityAutoTick() {
+  if (qualityEngine.mode !== 'auto' || state.settings.perfMode) return;
+  const q = qualityEngine;
+  const now = perfProbe._now();
+  if (!q._lastT) { q._lastT = now; return; }
+  const dt = now - q._lastT;
+  q._lastT = now;
+  if (dt <= 0 || dt > QUALITY_AUTO.maxDtMs) return;
+  q._dts.push(dt);
+  if (q._dts.length > 240) q._dts.splice(0, q._dts.length - 240);
+  q._ema = q._ema ? q._ema + (dt - q._ema) * 0.05 : dt;
+  q._winFrames += 1;
+  q._winDts.push(dt);
+  if (q._winFrames < QUALITY_AUTO.winFrames) return;
+  // Vsync estimate: the 10th percentile of recent intervals. A
+  // plain minimum is not robust — after a stall the browser can
+  // deliver a burst of short catch-up frames, which would drag
+  // the estimate down and mark every normal frame a "miss".
+  if (q._dts.length >= 30) {
+    const sorted = [...q._dts].sort((a, b) => a - b);
+    const candidate = Math.min(40, Math.max(4, sorted[Math.floor(sorted.length * 0.1)]));
+    // R07(e) refinement: the estimate is sticky downward within
+    // an AUTO session. A display's cadence does not slow down
+    // because the game got heavy, but a purely rolling estimate
+    // re-baselines to a uniform half-rate cadence within ~240
+    // frames and then sees no misses at all — the dense-load
+    // case: light title frames prove a 16.7 ms quantum, the
+    // stage then runs uniformly at 33.3 ms. The first window's
+    // evidence replaces the 60 Hz starting assumption
+    // wholesale, so a true 30 Hz display still baselines at
+    // 33.3 ms and is never stepped down for its cadence;
+    // afterwards only a FASTER evidenced cadence may lower the
+    // estimate. A mid-session display switch (30 Hz -> 60 Hz)
+    // is picked up on the next AUTO re-entry (mode toggle or
+    // reload). Residual ambiguity, documented honestly: a
+    // 60 Hz display whose game misses every vsync from the very
+    // first measured frame, with no lighter moment ever
+    // observed, is indistinguishable from a true 30 Hz display
+    // by intervals alone and is treated as one.
+    q._vsync = (q._vsyncSeen == null) ? candidate : Math.min(q._vsyncSeen, candidate);
+    q._vsyncSeen = q._vsync;
+  }
+  // Review R07(e): misses are counted HERE, at window close,
+  // against the estimate just refreshed from this window's own
+  // intervals. The pre-fix code counted them incrementally
+  // during the window against the PREVIOUS estimate — on a
+  // 30 Hz display the sampler starts from a 60 Hz assumption
+  // (16.7 ms), so every healthy 33.3 ms frame of the first
+  // window counted as a miss and AUTO stepped down once on a
+  // display that was never struggling, then needed ~6 clean
+  // windows to climb back. The Phase 3 load-driven step-downs
+  // are unaffected: genuinely overloaded frames still overrun
+  // 1.5x the fast-end estimate (see the sticky-downward note
+  // at the estimate update above).
+  const missCount = q._winDts.reduce((n, d) => n + (d > q._vsync * 1.5 ? 1 : 0), 0);
+  const missFrac = missCount / q._winFrames;
+  q._winFrames = 0;
+  q._winDts.length = 0;
+  const idx = QUALITY_LEVELS.indexOf(q.level);
+  const cooled = now - q._lastSwitch >= QUALITY_AUTO.cooldownMs;
+  if (missFrac >= QUALITY_AUTO.downMiss) {
+    q._goodWins = 0;
+    if (cooled && idx < QUALITY_LEVELS.length - 1) qualityAutoSwitch(QUALITY_LEVELS[idx + 1], now, missFrac);
+  } else if (missFrac <= QUALITY_AUTO.upMiss && q._ema <= q._vsync * QUALITY_AUTO.upEmaMul) {
+    q._goodWins += 1;
+    if (cooled && q._goodWins >= QUALITY_AUTO.upWins && idx > 0) {
+      qualityAutoSwitch(QUALITY_LEVELS[idx - 1], now, missFrac);
+      q._goodWins = 0;
+    }
+  } else {
+    q._goodWins = 0;
+  }
+}
+
+// ---------- Round 26 / Phase 1: performance probe ----------
+// Section timings for the developer portal's Performance
+// Profiler. Inert unless perfProbe.setEnabled(true) is called
+// (the portal's 性能計測 tab does this): every hook is a single
+// boolean check, and performance.now() is only read while
+// enabled. Per frame it accumulates, into a ring buffer:
+//   bg        drawPurifiedBackground()
+//   logic     updateEntities()
+//   collision resolveCollisions()
+//   draw      the remaining canvas drawing (fx subtracted)
+//   fx        particles + effects + popups tail of drawEntities()
+//   hud       updateHud()
+//   other     everything else in frame() (BGM fade, timers, ...)
+// Frames that end early (hit-stop) record with zeroed sections.
+// The probe never mutates game state.
+const perfProbe = {
+  enabled: false,
+  maxFrames: 18000,
+  frames: [],
+  _cur: null,
+  _t0: 0,
+  _last: 0,
+  _fxStart: 0,
+  _fxMs: 0,
+  _prevEndT: 0, // timestamp of the previous recorded frame (R07 gap detection)
+  _forceGap: false, // next recorded frame starts a new segment (R07)
+  _now() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); },
+  setEnabled(on) {
+    this.enabled = !!on;
+    if (!this.enabled) this._cur = null;
+    // R07(b): frames recorded after a stop must not form an
+    // interval with the pre-stop frames — the span between them
+    // is blank time, not a frame time.
+    if (on) this._forceGap = true;
+  },
+  reset() { this.frames.length = 0; this._prevEndT = 0; },
+  beginFrame() {
+    if (!this.enabled) return;
+    const now = this._now();
+    this._cur = { t: now, total: 0, bg: 0, logic: 0, collision: 0, draw: 0, fx: 0, hud: 0, other: 0 };
+    // R07(a): more than 250 ms since the previous recorded frame
+    // (tab hidden, stop/resume, a long hitch) marks a segment
+    // break. Interval-based statistics (FPS, 1% low, max) skip
+    // the interval that crosses a break instead of reporting
+    // the silence as a frame time. 250 ms matches the frame
+    // loop's MAX_FRAME_MS clamp.
+    this._cur.gap = this._forceGap || (this._prevEndT > 0 && now - this._prevEndT > 250);
+    this._forceGap = false;
+    // R07(c): a cheap scene label per frame, so title / cutscene
+    // / gameplay time inside one recording stays separable in
+    // the portal summary and in exports.
+    this._cur.scene = !state.started ? 'title'
+      : state.ending ? 'ending'
+      : state.cutscene ? 'scene'
+      : (state.running && !state.paused) ? 'play' : 'pause';
+    this._t0 = now;
+    this._last = now;
+    this._fxMs = 0;
+  },
+  lap(name) {
+    if (!this.enabled || !this._cur) return;
+    const now = this._now();
+    this._cur[name] += now - this._last;
+    this._last = now;
+  },
+  fxBegin() {
+    if (!this.enabled || !this._cur) return;
+    this._fxStart = this._now();
+  },
+  fxEnd() {
+    if (!this.enabled || !this._cur) return;
+    this._fxMs += this._now() - this._fxStart;
+  },
+  endFrame() {
+    if (!this.enabled || !this._cur) return;
+    this.lap('other');
+    this._cur.total = this._now() - this._t0;
+    this._cur.fx = this._fxMs;
+    if (this._cur.draw > this._fxMs) this._cur.draw -= this._fxMs;
+    this.frames.push(this._cur);
+    this._prevEndT = this._cur.t;
+    // R07(d): batched trim. The pre-fix code spliced exactly one
+    // element per frame once the buffer was full — an O(n)
+    // memmove of ~18000 entries on every frame. Dropping to
+    // maxFrames-1800 in one splice amortizes that to once per
+    // ~1800 frames (~30 s at 60 fps).
+    if (this.frames.length > this.maxFrames) {
+      this.frames.splice(0, this.frames.length - this.maxFrames + 1800);
+    }
+    this._cur = null;
+  },
+};
 
 // ---------- Round 24: multi-track BGM ----------
 // The single shipped track (Untitled.mp3) is joined by the user's
@@ -1552,8 +1870,19 @@ function perfLight() {
 // preload='auto'; the rest use preload='metadata' until first
 // needed). Fades are driven by tickBgmFade() from the frame loop —
 // no extra timers — stepping each element's fade level toward its
-// target; the element volume is always slider level x fade level,
+// target; the effective level is always slider level x fade level,
 // so the Round 18 BGM slider and the mute compose with crossfades.
+//
+// Real-device fix (26.0.0): the level used to be applied ONLY via
+// HTMLAudioElement.volume — which iOS Safari ignores (on iOS the
+// media volume is hardware-controlled and the property is not
+// settable), so the BGM slider moved and persisted but changed
+// nothing audible on iPhone. Each element is therefore routed
+// through WebAudio — MediaElementSource -> per-track gain (the
+// fade level) -> BGM master gain (BASE x slider) -> destination —
+// and updateBgmVolumes() drives those gains. The element-volume
+// path remains as the fallback for browsers where routing is
+// unavailable, with identical math.
 //
 // Failure handling mirrors the old single-track contract, per
 // track: a track that errors (e.g. 404) is marked failed and the
@@ -1576,6 +1905,49 @@ function bgmTargetVolume() {
   return BGM_BASE_VOLUME * volumeFactor(state.settings.bgmVolume);
 }
 
+// The BGM master gain: BASE x the Round 18 slider factor, shared
+// by every routed track so a slider move (or a persisted value at
+// boot) re-levels the whole BGM bus at once — including tracks
+// created later, which join the bus at creation time.
+function getBgmMasterGain() {
+  const audioCtx = getAudioContext();
+  if (!audioState.bgmGain) {
+    audioState.bgmGain = audioCtx.createGain();
+    audioState.bgmGain.connect(audioCtx.destination);
+  }
+  audioState.bgmGain.gain.value = bgmTargetVolume();
+  return audioState.bgmGain;
+}
+
+// Route one pooled element through WebAudio (see the Round 24
+// header): MediaElementSource -> per-track gain -> master gain.
+// Best-effort by design: createMediaElementSource may be missing
+// or throw (an element can only be routed once; a fake/swapped
+// context in tests lacks the factory), and any failure leaves the
+// entry on the element-volume fallback with entry.gain null.
+// Once routed, the element's own volume is pinned to 1 — from
+// then on the gains are the only level control, which is exactly
+// what makes the slider work on iOS.
+function routeBgmEntry(entry) {
+  if (entry.source) return true;
+  try {
+    const audioCtx = getAudioContext();
+    if (!audioCtx || typeof audioCtx.createMediaElementSource !== 'function'
+      || typeof audioCtx.createGain !== 'function') return false;
+    const gain = audioCtx.createGain();
+    gain.gain.value = entry.level;
+    const source = audioCtx.createMediaElementSource(entry.el);
+    source.connect(gain);
+    gain.connect(getBgmMasterGain());
+    entry.source = source;
+    entry.gain = gain;
+    entry.el.volume = 1;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function getBgmTrack(key) {
   let entry = audioState.bgmPool[key];
   if (entry) return entry;
@@ -1584,11 +1956,14 @@ function getBgmTrack(key) {
   el.preload = key === 'title' ? 'auto' : 'metadata';
   el.playsInline = true;
   el.volume = 0;
-  entry = { el, failed: false, level: 0, target: 0, playing: false, pendingPlay: false };
+  entry = { el, failed: false, level: 0, target: 0, playing: false, pendingPlay: false, source: null, gain: null, hiddenPaused: false, playDeferred: false, resumeAttempt: 0 };
   el.addEventListener('error', () => {
     entry.failed = true;
     entry.playing = false;
     entry.pendingPlay = false;
+    entry.hiddenPaused = false;
+    entry.playDeferred = false;
+    entry.resumeAttempt = 0;
     if (key === 'stage') audioState.bgmUnavailable = true;
     if (audioState.bgmCurrentKey === key) {
       audioState.bgmCurrentKey = null;
@@ -1603,9 +1978,14 @@ function getBgmTrack(key) {
 
 function updateBgmVolumes() {
   const base = bgmTargetVolume();
+  // The master gain carries the slider level for every routed
+  // track at once (present and future); unrouted entries keep the
+  // element-volume math below.
+  if (audioState.bgmGain && audioState.ctx) audioState.bgmGain.gain.value = base;
   for (const key of Object.keys(audioState.bgmPool)) {
     const entry = audioState.bgmPool[key];
-    entry.el.volume = base * entry.level;
+    if (entry.gain) entry.gain.gain.value = entry.level;
+    else entry.el.volume = base * entry.level;
   }
 }
 
@@ -1618,21 +1998,60 @@ function desiredBgmKey() {
   return state.stage % 2 === 0 ? 'descent' : 'stage';
 }
 
-function playBgmEntry(key, entry) {
+// onSettled (optional, used by the background-resume path) is
+// called exactly once with the play attempt's outcome:
+//   'playing'  — play() resolved and the element stayed live;
+//   'reparked' — the page was (or became) hidden, so the start
+//                was deferred / the element parked again and
+//                the resume debt is still owed;
+//   'rejected' — play() rejected with NotAllowedError /
+//                AbortError: transient, safe to retry later;
+//   'failed'   — any other rejection; the entry is failed.
+function playBgmEntry(key, entry, onSettled) {
+  // Route through WebAudio before the element can become audible,
+  // so the slider-driven gains govern it from the first sample
+  // (the iOS volume fix above). No-op once routed / on fallback.
+  routeBgmEntry(entry);
+  // Background guard (real-device fix): a sync that lands while
+  // the page is hidden must not START media playback — iOS would
+  // happily keep it playing behind the home screen. The start is
+  // deferred instead (entry.playDeferred); resumeBgmAfterBackground()
+  // performs it when the page returns (or on the next gesture).
+  // `playing` is deliberately left false here, so if that deferred
+  // play() is later rejected (no gesture yet), the ordinary sync
+  // retry path still works — nothing wedges.
+  if (document.hidden) {
+    entry.hiddenPaused = true;
+    entry.playDeferred = true;
+    if (onSettled) onSettled('reparked');
+    return;
+  }
   entry.pendingPlay = true;
   entry.el.play().then(() => {
     entry.pendingPlay = false;
     entry.playing = true;
+    // The play() raced a trip to the background and won: park the
+    // element immediately and owe it the same resume as above.
+    let reparked = false;
+    if (document.hidden) {
+      entry.el.pause();
+      entry.hiddenPaused = true;
+      reparked = true;
+    }
     // A real track is audible: the synth fallback stands down.
     if (audioState.bgmTimer) {
       clearInterval(audioState.bgmTimer);
       audioState.bgmTimer = null;
     }
+    if (onSettled) onSettled(reparked ? 'reparked' : 'playing');
   }).catch((err) => {
     entry.pendingPlay = false;
     // NotAllowedError: no gesture yet — retry on the next sync.
     // AbortError: a pause/stop raced the play — also transient.
-    if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) return;
+    if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+      if (onSettled) onSettled('rejected');
+      return;
+    }
     entry.failed = true;
     if (key === 'stage') audioState.bgmUnavailable = true;
     if (audioState.bgmCurrentKey === key) {
@@ -1641,6 +2060,7 @@ function playBgmEntry(key, entry) {
       entry.level = 0;
       syncBgmPlayback();
     }
+    if (onSettled) onSettled('failed');
   });
 }
 
@@ -1678,7 +2098,10 @@ function switchBgmTo(key) {
 function tickBgmFade() {
   const keys = Object.keys(audioState.bgmPool);
   if (keys.length === 0) return;
-  const step = 1 / BGM_FADE_FRAMES;
+  // Review R03: the fade step is elapsed-time based (frameGf),
+  // so a crossfade takes ~1 s of wall-clock time at any refresh
+  // rate; at 60 Hz this is the old 1/BGM_FADE_FRAMES per frame.
+  const step = frameGf / BGM_FADE_FRAMES;
   for (const key of keys) {
     const entry = audioState.bgmPool[key];
     if (entry.level < entry.target) entry.level = Math.min(entry.target, entry.level + step);
@@ -1691,11 +2114,50 @@ function tickBgmFade() {
   updateBgmVolumes();
 }
 
+// Review R01: resume is driven by the context's ACTUAL state, not
+// by the one-shot `unlocked` flag. Phase 5 suspends the context
+// when the tab hides; the old condition (!unlocked && suspended)
+// could never fire again after the first unlock, so a player
+// returning from the background kept a suspended context (dead
+// SFX and synth fallback) until a full reload. Now every
+// gesture-driven ensureAudio() re-checks the state: 'suspended'
+// — and iOS Safari's 'interrupted' — triggers a fresh resume
+// attempt; a rejected resume() does NOT latch `unlocked`, so the
+// next gesture retries. A monotonically increasing attempt token
+// (resumeSeq) guards the suspend/resume race: if the tab hides
+// while a resume is still in flight, the suspend bumps the token
+// and the stale resolution is not allowed to mark the context
+// unlocked — the post-await state re-check decides.
 function ensureAudio() {
   if (!state.settings.soundEnabled) return;
   const audioCtx = getAudioContext();
-  if (!audioState.unlocked && audioCtx.state === 'suspended') {
-    audioCtx.resume();
+  if (audioCtx.state === 'running') {
+    audioState.unlocked = true;
+    // Gesture recovery for the background BGM pause: if the
+    // programmatic resume on returning to the foreground was
+    // rejected, this tap is the next chance to restart exactly
+    // the tracks we parked (a no-op when none are parked).
+    resumeBgmAfterBackground();
+    return;
+  }
+  if (audioCtx.state !== 'suspended' && audioCtx.state !== 'interrupted') return;
+  const attempt = (audioState.resumeSeq += 1);
+  let p = null;
+  try { p = audioCtx.resume(); } catch { p = null; }
+  if (p && typeof p.then === 'function') {
+    p.then(() => {
+      if (audioState.resumeSeq === attempt && audioCtx.state === 'running') {
+        audioState.unlocked = true;
+        resumeBgmAfterBackground();
+      }
+    }).catch(() => {
+      // Rejected (e.g. iOS demands a user gesture): stay locked;
+      // the next pointer/key event calls ensureAudio() again.
+      if (audioState.resumeSeq === attempt) {
+        audioState.unlocked = audioCtx.state === 'running';
+      }
+    });
+  } else if (audioCtx.state === 'running') {
     audioState.unlocked = true;
   }
 }
@@ -1707,6 +2169,9 @@ function startSynthBgmFallback() {
   const audioCtx = getAudioContext();
   const seq = [220, 247, 196, 294, 247, 330, 196, 175];
   audioState.bgmTimer = setInterval(() => {
+    // Phase 5: no node churn while the tab is hidden (the step
+    // counter simply waits; the fallback resumes on return).
+    if (document.hidden) return;
     if (!state.running || state.paused || !state.started || !state.settings.soundEnabled) return;
     const t = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
@@ -1723,6 +2188,137 @@ function startSynthBgmFallback() {
   }, 230);
 }
 
+// Real-device fix (26.0.0): BGM kept playing after the player
+// switched away from the PWA. HTMLAudio elements follow the OS
+// media behaviour, which on iOS means "keep playing in the
+// background" — Phase 5 suspended only the WebAudio context and
+// deliberately left the elements alone, so the (audible) file BGM
+// never stopped. Now hiding the page pauses every element WE
+// started and remembers exactly that (entry.hiddenPaused), and
+// returning resumes only those entries — and only while the
+// resume is still wanted when the attempt is made (see
+// bgmResumeWanted / resumeBgmAfterBackground below; stopBgm and
+// the error path also clear the flag directly). Fade levels/
+// targets are untouched, so a crossfade in progress simply
+// freezes while hidden (rAF is stopped anyway) and continues on
+// return — the fade driver can never resurrect a parked track,
+// because it never calls play().
+function pauseBgmForBackground() {
+  for (const key of Object.keys(audioState.bgmPool)) {
+    const entry = audioState.bgmPool[key];
+    if (entry.playing && !entry.el.paused) {
+      entry.el.pause();
+      entry.hiddenPaused = true;
+    }
+  }
+}
+
+// Whether a parked entry is STILL owed a resume, re-validated
+// at attempt time rather than park time — the world may have
+// moved on while the page was hidden: the player muted the game,
+// the campaign ending began (it plays in silence), the track
+// errored, or its fade-out completed behind a pagehide park
+// (frames keep running there, so the fade driver can finish and
+// clear `playing` while the park flag survives). A deferred
+// start is owed only while its key is still the live track at
+// an audible target; a parked-while-playing entry only while it
+// is still flagged playing and has not faded fully out.
+function bgmResumeWanted(key, entry) {
+  if (!state.settings.soundEnabled) return false;
+  if (state.ending) return false;
+  if (entry.failed) return false;
+  if (entry.playDeferred) {
+    return audioState.bgmCurrentKey === key && entry.target > 0;
+  }
+  if (!entry.playing) return false;
+  if (entry.target === 0 && entry.level === 0) return false;
+  return true;
+}
+
+// Final-review fix (26.0.0): the resume debt (hiddenPaused /
+// playDeferred) is cleared ONLY once a resume attempt actually
+// gets the element playing. The first version cleared both
+// flags BEFORE calling play(), so when iOS rejected the
+// programmatic resume (NotAllowedError outside a user gesture)
+// the debt was gone and no later gesture could ever retry —
+// the BGM stayed dead until a reload. Now:
+//   - an entry whose intent is no longer wanted (see
+//     bgmResumeWanted) has its debt cancelled outright — any
+//     future desire for that track is re-established by the
+//     normal sync path (switchBgmTo / playBgmEntry), never by
+//     resurrecting the parked element;
+//   - a wanted entry gets exactly one attempt at a time
+//     (entry.resumeAttempt token; a concurrent call is a
+//     no-op, and stopBgm / the error path zero the token so a
+//     stale settle callback can never act);
+//   - 'playing' settles the debt; 'rejected' (NotAllowedError
+//     / AbortError) and 'reparked' keep it, so the next
+//     ensureAudio() gesture — or pageshow / visibility return —
+//     retries; 'failed' keeps it for one more call, whose
+//     intent re-validation then cancels it via entry.failed.
+function resumeBgmAfterBackground() {
+  if (document.hidden) return;
+  for (const key of Object.keys(audioState.bgmPool)) {
+    const entry = audioState.bgmPool[key];
+    if (!entry.hiddenPaused) continue;
+    if (entry.resumeAttempt) continue; // attempt already in flight
+    if (!bgmResumeWanted(key, entry)) {
+      entry.hiddenPaused = false;
+      entry.playDeferred = false;
+      continue;
+    }
+    const attempt = (audioState.resumeSeq += 1);
+    entry.resumeAttempt = attempt;
+    playBgmEntry(key, entry, (outcome) => {
+      if (entry.resumeAttempt !== attempt) return; // superseded
+      entry.resumeAttempt = 0;
+      if (outcome === 'playing') {
+        entry.hiddenPaused = false;
+        entry.playDeferred = false;
+      }
+    });
+  }
+}
+
+// Phase 5: a hidden tab needs no live WebAudio render thread —
+// the frame loop is already stopped by rAF, and suspending the
+// context also stops the synth-BGM fallback's node churn at the
+// source. The file BGM is an HTMLAudio element: originally left
+// to the OS media behaviour, it is now paused explicitly (see
+// pauseBgmForBackground above) because that behaviour kept it
+// playing behind the iOS home screen.
+// Review R01: the return to the foreground is itself a resume
+// trigger via ensureAudio() (state-driven, see above). On iOS
+// the attempt may be rejected outside a user gesture — that is
+// tolerated, and the next gesture retries; a full reload is
+// never required. The same applies to the BGM elements: if the
+// programmatic resume on return is rejected, ensureAudio()'s
+// gesture path re-runs resumeBgmAfterBackground() on the next
+// tap, so no reload is needed there either.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    pauseBgmForBackground();
+    const actx = audioState.ctx;
+    if (actx && actx.state === 'running' && typeof actx.suspend === 'function') {
+      // Invalidate any in-flight resume bookkeeping (R01 race
+      // guard): its resolution must not mark the context
+      // unlocked behind this suspend's back.
+      audioState.resumeSeq += 1;
+      actx.suspend().catch(() => {});
+    }
+    return;
+  }
+  if (audioState.ctx) ensureAudio();
+  resumeBgmAfterBackground();
+});
+
+// Belt-and-braces for the same fix: pagehide also fires where
+// visibilitychange may not (bfcache teardown, some iOS app-
+// switcher paths); pageshow is the matching return signal when
+// the document never went through a hidden state we observed.
+window.addEventListener('pagehide', pauseBgmForBackground);
+window.addEventListener('pageshow', () => { resumeBgmAfterBackground(); });
+
 function stopBgm() {
   // Round 24: hard stop — every pooled element is paused and
   // rewound (the old single-element contract), fade state reset so
@@ -1733,6 +2329,9 @@ function stopBgm() {
     entry.level = 0;
     entry.playing = false;
     entry.pendingPlay = false;
+    entry.hiddenPaused = false;
+    entry.playDeferred = false;
+    entry.resumeAttempt = 0;
     entry.el.pause();
     entry.el.currentTime = 0;
   }
@@ -1784,7 +2383,9 @@ function playSfx(type) {
   if (type === 'explosion' || type === 'bossExplosion') {
     const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.2, audioCtx.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    // R04: the noise texture is cosmetic — it must not drain
+    // ~10k draws from the gameplay stream per explosion.
+    for (let i = 0; i < data.length; i += 1) data[i] = (drawRandom() * 2 - 1) * (1 - i / data.length);
     const noise = audioCtx.createBufferSource();
     const filter = audioCtx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -1865,7 +2466,10 @@ function defaultProfile() {
   // full clears only; 0 = no clear yet) and the full-clear count.
   // Round 25: `pwa.installDismissed` remembers that the player
   // turned down the install hint, so it is never shown twice.
-  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, bossRush: { bestTime: 0, bestScore: 0, clears: 0 }, pwa: { installDismissed: false } };
+  // Round 26 / Phase 3: `quality` is the selected graphics-quality
+  // mode ('auto' for new profiles); `perfMode` stays as the legacy
+  // mirror (see loadProfile's migration).
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, quality: 'auto', bossRush: { bestTime: 0, bestScore: 0, clears: 0 }, pwa: { installDismissed: false } };
 }
 
 function loadProfile() {
@@ -1886,6 +2490,16 @@ function loadProfile() {
       if (Number.isFinite(data.audio.se)) base.audio.se = clamp(Math.round(data.audio.se), 0, 100);
     }
     if (typeof data.perfMode === 'boolean') base.perfMode = data.perfMode;
+    // Phase 3 migration: a stored `quality` wins. A pre-Phase-3
+    // profile has only the boolean — perfMode=true meant the
+    // player had chosen the light presentation, so it migrates
+    // to LIGHT; perfMode=false/absent lands on the new default,
+    // AUTO (which starts at ULTRA and only trims under load).
+    // The boolean is then re-derived as the mirror of the mode,
+    // so the pair can never disagree after a load.
+    if (typeof data.quality === 'string' && QUALITY_MODES.includes(data.quality)) base.quality = data.quality;
+    else base.quality = base.perfMode ? 'light' : 'auto';
+    base.perfMode = base.quality === 'light';
     if (data.bossRush && typeof data.bossRush === 'object') {
       for (const k of ['bestTime', 'bestScore', 'clears']) {
         if (Number.isFinite(data.bossRush[k])) base.bossRush[k] = Math.max(0, Math.floor(data.bossRush[k]));
@@ -2401,8 +3015,16 @@ function applyCodeFromField() {
 }
 
 function unlockDebug() {
-  if (debugTools.unlocked) { updateDebugUI(); return; }
+  if (debugTools.unlocked) {
+    // R05: re-applying the code is also the manual retry for a
+    // developer-portal load that failed earlier (the loader is
+    // idempotent, so this is a no-op when it already landed).
+    ensureDeveloperPortal();
+    updateDebugUI();
+    return;
+  }
   debugTools.unlocked = true;
+  ensureDeveloperPortal();
   try {
     // Round 25 review (R03e): the import freeze covers this key too.
     if (!pwaWritesFrozen()) localStorage.setItem(DEBUG_UNLOCK_KEY, '1');
@@ -2800,59 +3422,92 @@ function currentTheme() {
   return STAGE_THEMES[idx];
 }
 
+// Round 26: HUD diff updates. updateHud runs every frame, but
+// most fields change rarely (and the bomb/life meters used to be
+// rebuilt via innerHTML 60 times a second). Text fields compare
+// against the element's live textContent, so writes made outside
+// updateHud (e.g. the continue restore) are never masked; the two
+// meter rows are keyed on the exact inputs their HTML is built
+// from. The resulting DOM is identical — only redundant writes
+// and node rebuilds are skipped.
+function hudText(el, text) {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+const hudMeterKeys = { bomb: null, life: null, comboColor: null };
+
 function updateHud() {
-  scoreEl.textContent = `SCORE: ${String(state.score).padStart(6, '0')}`;
-  livesEl.textContent = `LIVES: ${state.settings.invincibleMode ? '∞' : state.lives}`;
-  hitsEl.textContent = `HITS: ${state.hitsTaken}`;
+  hudText(scoreEl, `SCORE: ${String(state.score).padStart(6, '0')}`);
+  hudText(livesEl, `LIVES: ${state.settings.invincibleMode ? '∞' : state.lives}`);
+  hudText(hitsEl, `HITS: ${state.hitsTaken}`);
   // Fix v12: the bomb track always renders BOMB_METER_SLOTS slots,
   // so its width never changes when the bomb upgrade raises the cap
   // mid-run (the old code rendered bombCap() dots — the row grew,
   // shoved the MIRA indicator off the right edge, and shifted the
   // whole layout under the player's thumbs).
-  const bombSlots = Array.from({ length: BOMB_METER_SLOTS }, (_, i) => {
-    const cls = i < state.bombs ? ' active' : i < bombCap() ? '' : ' locked';
-    return `<span class="bomb-dot${cls}"></span>`;
-  });
-  if (state.bombs > BOMB_METER_SLOTS) bombSlots.push(`<span class="meter-more">×${state.bombs}</span>`);
-  bombMeter.innerHTML = bombSlots.join('');
+  const bombKey = `${state.bombs}/${bombCap()}`;
+  if (hudMeterKeys.bomb !== bombKey) {
+    hudMeterKeys.bomb = bombKey;
+    const bombSlots = Array.from({ length: BOMB_METER_SLOTS }, (_, i) => {
+      const cls = i < state.bombs ? ' active' : i < bombCap() ? '' : ' locked';
+      return `<span class="bomb-dot${cls}"></span>`;
+    });
+    if (state.bombs > BOMB_METER_SLOTS) bombSlots.push(`<span class="meter-more">×${state.bombs}</span>`);
+    bombMeter.innerHTML = bombSlots.join('');
+  }
   if (miraSupportEl) {
     const miraReady = state.miraCharge >= MIRA_CHARGE_MAX;
-    miraSupportEl.textContent = miraReady ? 'MIRA: READY' : `MIRA: ${Math.floor((state.miraCharge / MIRA_CHARGE_MAX) * 100)}%`;
-    miraSupportEl.classList.toggle('ready', miraReady);
+    hudText(miraSupportEl, miraReady ? 'MIRA: READY' : `MIRA: ${Math.floor((state.miraCharge / MIRA_CHARGE_MAX) * 100)}%`);
+    if (miraSupportEl.classList.contains('ready') !== miraReady) miraSupportEl.classList.toggle('ready', miraReady);
   }
-  const lifeSlots = Array.from({ length: LIFE_METER_SLOTS }, (_, i) => `<span class="life-dot ${i < state.lives ? 'active' : ''}"></span>`);
-  if (state.lives > LIFE_METER_SLOTS) lifeSlots.push(`<span class="meter-more">×${state.lives}</span>`);
-  lifeMeter.innerHTML = lifeSlots.join('');
+  if (hudMeterKeys.life !== state.lives) {
+    hudMeterKeys.life = state.lives;
+    const lifeSlots = Array.from({ length: LIFE_METER_SLOTS }, (_, i) => `<span class="life-dot ${i < state.lives ? 'active' : ''}"></span>`);
+    if (state.lives > LIFE_METER_SLOTS) lifeSlots.push(`<span class="meter-more">×${state.lives}</span>`);
+    lifeMeter.innerHTML = lifeSlots.join('');
+  }
   // Round 23: in the rush the borrowed stage number is an
   // internal power setting, not a place — the HUD shows the
   // gauntlet position instead.
-  stageEl.textContent = state.bossRush ? `BOSS RUSH: ${state.bossRush.idx + 1}/${BOSS_RUSH_ORDER.length}` : `STAGE: ${state.stage}`;
-  waveEl.textContent = state.bossRush ? 'WAVE: BOSS' : `WAVE: ${state.waveInStage}/${WAVES_PER_STAGE}`;
+  hudText(stageEl, state.bossRush ? `BOSS RUSH: ${state.bossRush.idx + 1}/${BOSS_RUSH_ORDER.length}` : `STAGE: ${state.stage}`);
+  hudText(waveEl, state.bossRush ? 'WAVE: BOSS' : `WAVE: ${state.waveInStage}/${WAVES_PER_STAGE}`);
   const weaponTimerSec = state.player.weapon === 'TRIPLE' && state.player.weaponTimer > 0
     ? ` (${Math.ceil(state.player.weaponTimer / 60)}s)`
     : '';
-  weaponEl.textContent = `WEAPON: ${state.player.weapon}${weaponTimerSec}  BG: ${currentTheme().toUpperCase()}`;
-  if (comboEl) comboEl.textContent = state.combo > 1 && state.comboTimer > 0 ? `COMBO: x${state.combo}` : 'COMBO: —';
-  if (comboEl) comboEl.style.color = state.combo >= 5 ? '#ffe96d' : '#dbf7ff';
-  if (grazeEl) grazeEl.textContent = `GRAZE: ${state.grazeCount}`;
-  if (purifyBar) purifyBar.value = Math.floor(state.purification);
-  if (purifyPct) purifyPct.textContent = `${Math.floor(state.purification)}%`;
-  if (bossLabel) bossLabel.textContent = state.boss ? state.boss.name : 'BOSS';
+  hudText(weaponEl, `WEAPON: ${state.player.weapon}${weaponTimerSec}  BG: ${currentTheme().toUpperCase()}`);
+  if (comboEl) {
+    hudText(comboEl, state.combo > 1 && state.comboTimer > 0 ? `COMBO: x${state.combo}` : 'COMBO: —');
+    // (style.color reads back serialised as rgb(), so this one
+    // compares against a private copy of the last value written.)
+    const comboColor = state.combo >= 5 ? '#ffe96d' : '#dbf7ff';
+    if (hudMeterKeys.comboColor !== comboColor) {
+      hudMeterKeys.comboColor = comboColor;
+      comboEl.style.color = comboColor;
+    }
+  }
+  if (grazeEl) hudText(grazeEl, `GRAZE: ${state.grazeCount}`);
+  if (purifyBar) {
+    const pv = Math.floor(state.purification);
+    if (purifyBar.value !== pv) purifyBar.value = pv;
+  }
+  if (purifyPct) hudText(purifyPct, `${Math.floor(state.purification)}%`);
+  if (bossLabel) hudText(bossLabel, state.boss ? state.boss.name : 'BOSS');
   if (state.boss) {
     // The bar tracks the whole boss: body pool + live parts (for
     // part-less bosses, just the body pool).
-    bossBar.max = bossTotalMaxHp(state.boss);
-    bossBar.value = bossTotalHp(state.boss);
-  } else { bossBar.value = 0; bossBar.max = 100; }
+    const bMax = bossTotalMaxHp(state.boss);
+    const bVal = bossTotalHp(state.boss);
+    if (bossBar.max !== bMax) bossBar.max = bMax;
+    if (bossBar.value !== bVal) bossBar.value = bVal;
+  } else if (bossBar.value !== 0 || bossBar.max !== 100) { bossBar.value = 0; bossBar.max = 100; }
   // Round 13: the debug HP readout adds the boss's numeric HP next
   // to the bar (the same whole-boss total the bar tracks). Hidden
   // unless the debug toggle is on, so the normal HUD is
   // byte-for-byte the round-12 one.
   if (bossHpText) {
     if (debugActive('showHp') && state.boss) {
-      bossHpText.textContent = `${Math.ceil(bossTotalHp(state.boss))}/${bossTotalMaxHp(state.boss)}`;
-      bossHpText.classList.remove('hidden');
-    } else {
+      hudText(bossHpText, `${Math.ceil(bossTotalHp(state.boss))}/${bossTotalMaxHp(state.boss)}`);
+      if (bossHpText.classList.contains('hidden')) bossHpText.classList.remove('hidden');
+    } else if (!bossHpText.classList.contains('hidden')) {
       bossHpText.classList.add('hidden');
     }
   }
@@ -3610,19 +4265,24 @@ const MAX_PARTICLES = 260;
 function spawnParticles(x, y, opts = {}) {
   // Round 18: performance mode halves every decorative burst at
   // this one choke point (explosions, hit sparks, muzzle flash,
-  // boss flourishes all flow through here).
+  // boss flourishes all flow through here). Phase 3: the factor
+  // is the quality preset's particleFrac (LIGHT keeps 0.5).
   let want = opts.count || 10;
-  if (perfLight()) want = Math.max(1, Math.round(want * 0.5));
+  const pFrac = qualityPreset().particleFrac;
+  if (pFrac < 1) want = Math.max(1, Math.round(want * pFrac));
   const count = Math.min(want, MAX_PARTICLES - state.particles.length);
   if (count <= 0) return;
   const color = opts.color || '#ffd166';
   const colors = opts.colors || [color, '#ffffff', '#ff9f43'];
   for (let i = 0; i < count; i += 1) {
-    const a = Math.random() * Math.PI * 2;
-    const sp = (opts.speed || 2.6) * (0.3 + Math.random());
+    // R04: particle internals are cosmetic (drawRandom) — the
+    // burst COUNT scales with the quality preset, so drawing
+    // these from Math.random would desync gameplay per preset.
+    const a = drawRandom() * Math.PI * 2;
+    const sp = (opts.speed || 2.6) * (0.3 + drawRandom());
     state.particles.push({
       x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (opts.lift || 0),
-      life: 0, maxLife: 22 + Math.random() * 26, size: 1 + Math.random() * (opts.size || 2.4),
+      life: 0, maxLife: 22 + drawRandom() * 26, size: 1 + drawRandom() * (opts.size || 2.4),
       color: colors[i % colors.length], gravity: opts.gravity ?? 0.06, drag: 0.96, shape: opts.shape || 'spark',
     });
   }
@@ -3780,15 +4440,15 @@ function detonateBomb() {
     block.flash = 6;
     if (block.hp <= 0) destroyDebrisBlock(block);
   }
-  state.debrisBlocks = state.debrisBlocks.filter((b) => !b.dead);
+  compactInPlace(state.debrisBlocks, (b) => !b.dead);
   // Round 14: the blast sweeps laid mines too (no score — the
   // bomb is a broom, not a harvest).
   for (const mine of state.mines) destroyMine(mine, false);
-  state.mines = state.mines.filter((m) => !m.dead);
+  compactInPlace(state.mines, (m) => !m.dead);
   // Round 20: the blast also knocks METEOROS's meteors out of
   // the sky and scrubs their telegraphs (same broom rule).
   for (const m of state.meteors) destroyMeteor(m, false);
-  state.meteors = state.meteors.filter((m) => !m.dead);
+  compactInPlace(state.meteors, (m) => !m.dead);
   state.meteorWarns = [];
   if (state.boss) {
     const boss = state.boss;
@@ -3850,6 +4510,24 @@ function useBomb() {
 
 function collide(a, b) {
   return Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+}
+
+// Phase 4: in-place equivalent of arr.filter(keep) for the per-step
+// entity sweeps. filter() allocates a fresh array on every call
+// (measured: ~12 calls / ~126 elements per update step); compaction
+// keeps the survivors in the same order in the same array object
+// and truncates the tail, so the resulting contents are identical
+// and nothing that reads the array through `state` can observe a
+// difference. Only used where the sweep runs after the array's own
+// iteration has finished (never mid-loop over the same array).
+function compactInPlace(arr, keep) {
+  let w = 0;
+  for (let r = 0; r < arr.length; r += 1) {
+    const v = arr[r];
+    if (keep(v)) { arr[w] = v; w += 1; }
+  }
+  arr.length = w;
+  return arr;
 }
 
 // Round 14: an enemy's on-screen size comes from its new 2x art
@@ -4208,15 +4886,22 @@ function tickUpgradePacing() {
   // The canvas banner's life normally ticks inside updateEntities,
   // which is frozen while choosing — tick it here so the WAVE
   // CLEAR / READY beats fade on schedule.
+  // Review R03: all three counters tick by elapsed time
+  // (frameGf) instead of frame count, so the banner / input
+  // lock / picked beats last the same wall-clock time at any
+  // refresh rate (identical at 60 Hz, where frameGf === 1).
   if (state.banner) {
-    state.banner.life -= 1;
+    state.banner.life -= frameGf;
     if (state.banner.life <= 0) state.banner = null;
   }
   if (state.upgradeLockTimer > 0) {
-    state.upgradeLockTimer -= 1;
-    if (state.upgradeLockTimer === 0 && upgradePanel) upgradePanel.classList.remove('locked');
+    state.upgradeLockTimer -= frameGf;
+    if (state.upgradeLockTimer <= 0) {
+      state.upgradeLockTimer = 0;
+      if (upgradePanel) upgradePanel.classList.remove('locked');
+    }
   }
-  if (state.upgradeTimer > 0) state.upgradeTimer -= 1;
+  if (state.upgradeTimer > 0) state.upgradeTimer -= frameGf;
   if (state.upgradeTimer > 0) return;
   if (state.upgradePhase === 'banner') {
     state.upgradePhase = 'cards';
@@ -4479,7 +5164,7 @@ function spawnDesperationAttack(boss) {
 function drawDesperationTelegraph(boss) {
   const box = bossBodyBox(boss);
   const r = Math.max(box.w, box.h) / 2 + 16;
-  const alpha = perfLight() ? 0.55 : 0.35 + 0.3 * Math.sin(state.time * 0.5);
+  const alpha = qualityPreset().glowAnim ? 0.35 + 0.3 * Math.sin(state.time * 0.5) : 0.55;
   ctx.save();
   ctx.strokeStyle = `rgba(255, 70, 90, ${alpha})`;
   ctx.lineWidth = 2.5;
@@ -4637,7 +5322,7 @@ function updateMeteors() {
       spawnMeteorFromWarn(w);
     }
   }
-  state.meteorWarns = state.meteorWarns.filter((w) => !w.done);
+  compactInPlace(state.meteorWarns, (w) => !w.done);
   for (const m of state.meteors) {
     m.x += m.vx;
     m.y += m.vy;
@@ -4645,7 +5330,7 @@ function updateMeteors() {
     // Fiery trail — spawnParticles halves counts in perf mode.
     spawnParticles(m.x - m.vx * 1.6, m.y - m.vy * 1.6, { count: 2, colors: ['#ff8a3c', '#ffd166', '#ff4f6d'], speed: 0.7, size: 2.2, gravity: 0 });
   }
-  state.meteors = state.meteors.filter((m) => !m.dead && m.y < canvas.height + 90 && m.y > -140 && m.x > -140 && m.x < canvas.width + 140);
+  compactInPlace(state.meteors, (m) => !m.dead && m.y < canvas.height + 90 && m.y > -140 && m.x > -140 && m.x < canvas.width + 140);
 }
 
 function laserImpactPoint(boss) {
@@ -4785,9 +5470,10 @@ function drawMeteorTelegraphs() {
   for (const w of state.meteorWarns) {
     if (w.delay > 0) continue;
     const frac = w.timer / METEOR_TELEGRAPH_FRAMES;
-    const alpha = perfLight() ? 0.55 : 0.5 + 0.3 * Math.sin(state.time * 0.4);
+    const qp = qualityPreset();
+    const alpha = qp.glowAnim ? 0.5 + 0.3 * Math.sin(state.time * 0.4) : 0.55;
     ctx.save();
-    if (!perfLight()) {
+    if (qp.glowBlur) {
       ctx.shadowColor = '#ff603c';
       ctx.shadowBlur = 6;
     }
@@ -4879,7 +5565,7 @@ function drawMeteorosLaser(boss) {
   ctx.save();
   ctx.lineCap = 'round';
   if (boss.laserState === 'charge') {
-    const alpha = perfLight() ? 0.4 : 0.25 + 0.2 * Math.sin(state.time * 0.5);
+    const alpha = qualityPreset().glowAnim ? 0.25 + 0.2 * Math.sin(state.time * 0.5) : 0.4;
     ctx.strokeStyle = `rgba(255, 90, 200, ${alpha})`;
     ctx.lineWidth = 2;
     ctx.setLineDash([7, 7]);
@@ -4889,7 +5575,7 @@ function drawMeteorosLaser(boss) {
     ctx.stroke();
     ctx.setLineDash([]);
   } else if (boss.laserState === 'lock') {
-    const alpha = perfLight() ? 0.75 : 0.5 + 0.35 * Math.sin(state.time * 0.9);
+    const alpha = qualityPreset().glowAnim ? 0.5 + 0.35 * Math.sin(state.time * 0.9) : 0.75;
     ctx.strokeStyle = `rgba(255, 120, 220, ${alpha})`;
     ctx.lineWidth = 3.5;
     ctx.beginPath();
@@ -4992,7 +5678,7 @@ function drawMeteorosBoss(boss) {
     ctx.save();
     ctx.strokeStyle = `rgba(255, 150, 90, ${0.55 + 0.35 * (1 - frac)})`;
     ctx.lineWidth = 2.5;
-    if (!perfLight()) {
+    if (qualityPreset().glowBlur) {
       ctx.shadowColor = '#ff603c';
       ctx.shadowBlur = 8;
     }
@@ -5058,7 +5744,9 @@ function spawnDebrisBlock() {
     phase: Math.random() * Math.PI * 2,
     flash: 0,
     dead: false,
-    pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((k * 53 + Math.floor(Math.random() * 40)) % 40) / 100),
+    // R04: pts is the drawn polygon only (collision uses the
+    // x/y/w/h box), so its shape jitter is cosmetic.
+    pts: Array.from({ length: 8 }, (_, k) => 0.62 + ((k * 53 + Math.floor(drawRandom() * 40)) % 40) / 100),
   });
 }
 
@@ -5111,7 +5799,7 @@ function updateGimmicks() {
   }
   // Wreckage that drifts past the bottom is gone for good — it can
   // never linger and block anything.
-  state.debrisBlocks = state.debrisBlocks.filter((b) => !b.dead && b.y - b.h / 2 < canvas.height + 40);
+  compactInPlace(state.debrisBlocks, (b) => !b.dead && b.y - b.h / 2 < canvas.height + 40);
 
   // --- gravity well ---
   if (gimmickActive('gravity') && state.gravityWell) {
@@ -5296,7 +5984,7 @@ function drawShieldPlate(enemy) {
 function drawMines() {
   for (const mine of state.mines) {
     spriteCenterDraw(sprites.mine, mine.x, mine.y, 3);
-    const blinkOn = perfLight() || Math.floor(state.time / 14 + mine.phase) % 2 === 0;
+    const blinkOn = !qualityPreset().glowAnim || Math.floor(state.time / 14 + mine.phase) % 2 === 0;
     ctx.save();
     ctx.shadowColor = blinkOn ? '#ff2e4d' : '#6ee7ff';
     ctx.shadowBlur = 8;
@@ -5343,8 +6031,10 @@ function drawDebrisBlocks() {
 }
 
 // ---------- Round 8: hit-stop & slow-mo ----------
-// Both effects tick in real frames in frame(); the actual update rate
-// is what changes. Input listeners keep writing state.keys / touch
+// Both effects tick in 60Hz-frame units in frame() (Phase 4: the
+// unit is derived from elapsed real time, so the durations are
+// refresh-rate independent); the actual update rate is what
+// changes. Input listeners keep writing state.keys / touch
 // state during a freeze, so control resumes seamlessly.
 function triggerHitStop(frames) {
   state.hitStop = Math.max(state.hitStop, frames);
@@ -6153,7 +6843,7 @@ function updateNoiseCoreBoss(boss) {
   if (boss.phase >= 3) {
     state.purifySuppress = Math.min(NOISE_COMPRESSION_MAX, state.purifySuppress + NOISE_COMPRESSION_RATE);
     if (state.time % 9 === 0) {
-      spawnParticles(boss.x + (Math.random() - 0.5) * 170, boss.y + (Math.random() - 0.5) * 70, { count: 2, colors: ['#ff3860', '#cf68ff'], speed: 1.2, size: 2, gravity: 0 });
+      spawnParticles(boss.x + (drawRandom() - 0.5) * 170, boss.y + (drawRandom() - 0.5) * 70, { count: 2, colors: ['#ff3860', '#cf68ff'], speed: 1.2, size: 2, gravity: 0 });
     }
   }
   tickBossDesperation(boss);
@@ -6592,7 +7282,7 @@ function updateMines() {
     mine.y += 0.55;
     mine.x += Math.sin(state.time * 0.03 + mine.phase) * 0.25;
   }
-  state.mines = state.mines.filter((m) => !m.dead && m.y < canvas.height + 40);
+  compactInPlace(state.mines, (m) => !m.dead && m.y < canvas.height + 40);
 }
 
 function destroyMine(mine, reward = true) {
@@ -6632,10 +7322,11 @@ function updateEntities() {
   if (state.muzzle > 0) state.muzzle -= 1;
   // OVERDRIVE countdown. updateEntities only runs during active play,
   // so the timer naturally pauses while a cutscene is open.
+  const ambRate = qualityPreset().ambient;
   if (state.overdrive > 0) {
     state.overdrive -= 1;
-    if (state.time % 3 === 0 && state.particles.length < MAX_PARTICLES && !perfLight()) {
-      state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 46, y: state.player.y + (Math.random() - 0.5) * 34, vx: (Math.random() - 0.5) * 0.5, vy: 1 + Math.random(), life: 0, maxLife: 14 + Math.random() * 8, size: 1.3 + Math.random() * 1.5, color: ['#ffd700', '#ffe96d', '#fff6c9'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
+    if (ambRate > 0 && state.time % (3 * ambRate) === 0 && state.particles.length < MAX_PARTICLES) {
+      state.particles.push({ x: state.player.x + (drawRandom() - 0.5) * 46, y: state.player.y + (drawRandom() - 0.5) * 34, vx: (drawRandom() - 0.5) * 0.5, vy: 1 + drawRandom(), life: 0, maxLife: 14 + drawRandom() * 8, size: 1.3 + drawRandom() * 1.5, color: ['#ffd700', '#ffe96d', '#fff6c9'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
     }
   }
   // Bomb presentation timeline: charge sparks gather at the ship for
@@ -6644,8 +7335,8 @@ function updateEntities() {
     const fx = state.bombFx;
     fx.t += 1;
     if (!fx.detonated && fx.t <= 9 && state.particles.length < MAX_PARTICLES) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 34 + Math.random() * 14;
+      const a = drawRandom() * Math.PI * 2;
+      const r = 34 + drawRandom() * 14;
       state.particles.push({ x: state.player.x + Math.cos(a) * r, y: state.player.y + Math.sin(a) * r, vx: -Math.cos(a) * 2.4, vy: -Math.sin(a) * 2.4, life: 0, maxLife: 12, size: 1.6, color: ['#8ff5ff', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 1, shape: 'spark' });
     }
     if (!fx.detonated && fx.t >= 9) detonateBomb();
@@ -6655,15 +7346,17 @@ function updateEntities() {
     if (fx.t > 60) state.bombFx = null;
   }
   // engine exhaust: animated particles under the ship
-  // (round 18: pure decoration — performance mode skips it outright)
-  if (state.time % 2 === 0 && !perfLight()) {
-    state.particles.push({ x: state.player.x + (Math.random() - 0.5) * 6, y: state.player.y + state.player.height / 2 + 2, vx: (Math.random() - 0.5) * 0.5, vy: 2.2 + Math.random() * 1.4, life: 0, maxLife: 16 + Math.random() * 8, size: 1.6 + Math.random() * 1.8, color: ['#42ff9e', '#52ffd9', '#ffe96d'][state.time % 3], gravity: -0.01, drag: 0.98, shape: 'flame' });
+  // (round 18: pure decoration — performance mode skips it
+  // outright; phase 3: the ambient knob sets the spawn interval,
+  // 0 = off, matching LIGHT)
+  if (ambRate > 0 && state.time % (2 * ambRate) === 0) {
+    state.particles.push({ x: state.player.x + (drawRandom() - 0.5) * 6, y: state.player.y + state.player.height / 2 + 2, vx: (drawRandom() - 0.5) * 0.5, vy: 2.2 + drawRandom() * 1.4, life: 0, maxLife: 16 + drawRandom() * 8, size: 1.6 + drawRandom() * 1.8, color: ['#42ff9e', '#52ffd9', '#ffe96d'][state.time % 3], gravity: -0.01, drag: 0.98, shape: 'flame' });
     if (state.particles.length > MAX_PARTICLES) state.particles.splice(0, state.particles.length - MAX_PARTICLES);
   }
   for (const pt of state.particles) { pt.life += 1; pt.x += pt.vx; pt.y += pt.vy; pt.vy += pt.gravity; pt.vx *= pt.drag; pt.vy *= pt.drag; }
-  state.particles = state.particles.filter((pt) => pt.life < pt.maxLife);
+  compactInPlace(state.particles, (pt) => pt.life < pt.maxLife);
   for (const pop of state.popups) { pop.life -= 1; pop.y -= 0.7; }
-  state.popups = state.popups.filter((pop) => pop.life > 0);
+  compactInPlace(state.popups, (pop) => pop.life > 0);
   handleInputMovement();
 
   state.player.x = clamp(state.player.x, state.player.width / 2, canvas.width - state.player.width / 2);
@@ -6715,7 +7408,7 @@ function updateEntities() {
       bullet.y += bullet.vy;
     }
   }
-  state.bullets = state.bullets.filter((b) => b.y > -30 && b.x > -20 && b.x < canvas.width + 20);
+  compactInPlace(state.bullets, (b) => b.y > -30 && b.x > -20 && b.x < canvas.width + 20);
 
   for (const bullet of state.enemyBullets) {
     // Round 15: homing orbs steer toward the ship with a capped
@@ -6740,7 +7433,7 @@ function updateEntities() {
     bullet.x += bullet.vx;
     bullet.y += bullet.vy;
   }
-  state.enemyBullets = state.enemyBullets.filter((b) => b.y < canvas.height + 35 && b.x > -30 && b.x < canvas.width + 30);
+  compactInPlace(state.enemyBullets, (b) => b.y < canvas.height + 35 && b.x > -30 && b.x < canvas.width + 30);
 
   // Round 10: gimmick tick — wreckage drift/spawn, gravity on enemy
   // bullets and the ship, first-encounter callouts. Runs inside the
@@ -6762,7 +7455,7 @@ function updateEntities() {
     if (enemy.hitShake > 0) enemy.hitShake -= 1;
     // Golden rare enemy leaves a sparkle trail.
     if (enemy.type === 'gold' && state.time % 3 === 0 && state.particles.length < MAX_PARTICLES) {
-      state.particles.push({ x: enemy.x + (Math.random() - 0.5) * 34, y: enemy.y + (Math.random() - 0.5) * 22, vx: (Math.random() - 0.5) * 0.4, vy: 0.7, life: 0, maxLife: 16 + Math.random() * 8, size: 1.4 + Math.random() * 1.4, color: ['#ffd700', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
+      state.particles.push({ x: enemy.x + (drawRandom() - 0.5) * 34, y: enemy.y + (drawRandom() - 0.5) * 22, vx: (drawRandom() - 0.5) * 0.4, vy: 0.7, life: 0, maxLife: 16 + drawRandom() * 8, size: 1.4 + drawRandom() * 1.4, color: ['#ffd700', '#ffe96d', '#ffffff'][state.time % 3], gravity: 0, drag: 0.98, shape: 'spark' });
     }
     enemy.phase += 0.03;
     if (enemy.type === 'diver') {
@@ -6890,7 +7583,7 @@ function updateEntities() {
     if ((boss.form === 'guardian' || boss.form === 'cruiser' || boss.form === 'meteoros') && boss.parts) {
       for (const part of boss.parts) {
         if (part.flash > 0) part.flash -= 1;
-        if (!part.alive && Math.random() < 0.07) {
+        if (!part.alive && drawRandom() < 0.07) {
           const p = bossPartPos(boss, part);
           spawnParticles(p.x, p.y, { count: 2, colors: ['#ffb35c', '#8d99ae', '#ffffff'], speed: 1.2, size: 1.4, gravity: 0.05 });
         }
@@ -6969,10 +7662,10 @@ function updateEntities() {
   }
 
   for (const power of state.powerups) power.y += power.vy;
-  state.powerups = state.powerups.filter((p) => p.y < canvas.height + 30);
+  compactInPlace(state.powerups, (p) => p.y < canvas.height + 30);
 
   for (const effect of state.effects) { effect.life -= 1; effect.radius += effect.type === 'shockwave' ? 13 : effect.type === 'flash' ? 2.5 : 1.6; }
-  state.effects = state.effects.filter((e) => e.life > 0);
+  compactInPlace(state.effects, (e) => e.life > 0);
 }
 
 function advanceAfterWaveClear() {
@@ -7329,7 +8022,7 @@ function resolveCollisions() {
   // summons, splitter minis at the parent's position), so an enemy
   // more than 120px past a side edge is lost for good; keeping it in
   // the array would soft-lock the wave, which needs enemies === 0.
-  state.enemies = state.enemies.filter((e) => e.y < canvas.height + 90 && e.x > -120 && e.x < canvas.width + 120);
+  compactInPlace(state.enemies, (e) => e.y < canvas.height + 90 && e.x > -120 && e.x < canvas.width + 120);
 
   const playerBox = getPlayerBounds();
   for (const bullet of state.enemyBullets) {
@@ -7390,7 +8083,7 @@ function resolveCollisions() {
     playerHit();
   }
   if (state.mines.some((m) => m.dead)) {
-    state.mines = state.mines.filter((m) => !m.dead);
+    compactInPlace(state.mines, (m) => !m.dead);
   }
 
   // Round 20: an unshot meteor that reaches the ship is a hit
@@ -7402,7 +8095,7 @@ function resolveCollisions() {
     playerHit();
   }
   if (state.meteors.some((m) => m.dead)) {
-    state.meteors = state.meteors.filter((m) => !m.dead);
+    compactInPlace(state.meteors, (m) => !m.dead);
   }
 
   // Round 10: flying into wreckage wrecks the block and the ship
@@ -7516,10 +8209,10 @@ function resolveCollisions() {
     applyPowerup(power.kind);
   }
 
-  state.powerups = state.powerups.filter((p) => p.y < canvas.height + 40);
+  compactInPlace(state.powerups, (p) => p.y < canvas.height + 40);
   // Round 10: sweep wreckage destroyed this pass.
   if (state.debrisBlocks.some((b) => b.dead)) {
-    state.debrisBlocks = state.debrisBlocks.filter((b) => !b.dead);
+    compactInPlace(state.debrisBlocks, (b) => !b.dead);
   }
   if (state.comboTimer > 0) state.comboTimer -= 1;
   else state.combo = 1;
@@ -7535,13 +8228,17 @@ function drawStarLayers(alphaMul = 1) {
   const puriAlpha = PURIFY_STAR_ALPHA[tier];
   // Round 18: performance mode draws half the stars (positions
   // still scroll for all of them, so nothing bunches up).
-  const perfFrac = perfLight() ? 0.5 : 1;
+  // Phase 3: the fraction is the preset's starFrac (LIGHT = 0.5).
+  const perfFrac = qualityPreset().starFrac;
   state.starLayers.forEach((layer, li) => {
     const limit = Math.floor(layer.length * frac * perfFrac);
     for (let i = 0; i < layer.length; i += 1) {
       const star = layer[i];
-      star.y += star.speed;
-      if (star.y > canvas.height) { star.y = -3; star.x = Math.random() * canvas.width; }
+      // Review R03: scroll by elapsed time (frameGf), not per
+      // rAF — the field falls at the same px/s at any refresh
+      // rate (identical at 60 Hz).
+      star.y += star.speed * frameGf;
+      if (star.y > canvas.height) { star.y = -3; star.x = drawRandom() * canvas.width; }
       if (i >= limit) continue;
       ctx.fillStyle = `${shades[li]}${(0.35 + li * 0.3) * alphaMul * puriAlpha})`;
       ctx.fillRect(star.x, star.y, star.size, star.size);
@@ -8002,25 +8699,40 @@ function drawBackground() {
 }
 
 // ---------- Round 8: purification background ----------
-// The background scene (theme + drift clusters + debris) is drawn
-// exactly as before, then — below tier 4 during a run — the finished scene is
-// downscaled into a small offscreen buffer and blitted back up with
-// smoothing off, so the whole world reads as coarse pixels. A grey
-// wash and a few glitch slices sit on top, both weakening as the
-// tier rises. Only the background is pixelated: ships, bullets and
-// text are drawn afterwards at full resolution, and the cost is two
-// extra drawImage ops per frame — no per-pixel passes.
+// Below tier 4 during a run, the background scene (theme + drift
+// clusters + debris) is rendered into a small offscreen buffer at
+// the tier's resolution and blitted back up with smoothing off, so
+// the whole world reads as coarse pixels. A grey wash and a few
+// glitch slices sit on top, both weakening as the tier rises. Only
+// the background is pixelated: ships, bullets and text are drawn
+// afterwards at full resolution.
+// Round 26: the scene used to be drawn at full resolution on the
+// main canvas and then downscaled into the buffer
+// (bctx.drawImage(canvas, ...)). Phase 1 profiling showed that
+// readback is ~90% of in-frame CPU: it forces a full-canvas flush
+// and scaled copy every frame. The scene is now drawn directly
+// into the buffer under a scale transform — the same draw calls in
+// the same logical coordinates, rasterised at 1/64..1/4 of the
+// pixels — and the main canvas only receives the upscale blit.
+// The displayed result is the same coarse-pixel scene (the buffer
+// content is what was always shown; the full-res render was only
+// ever an intermediate). The Round 18 perf-mode snapshot throttle
+// existed to amortise the readback and is gone with it: the scene
+// renders into the buffer every frame in both modes, which is
+// still strictly less work than the old throttled path (a full-res
+// scene render plus a readback every third frame).
 let bgPixCanvas = null;
+let bgPixCtx = null;
 
 function drawPurificationGlitch(tier) {
   const strength = [1, 0.72, 0.45, 0.2][tier];
   // Horizontal slice offsets sampled from the pixelated buffer.
   const sliceCount = Math.round(4 * strength);
   for (let i = 0; i < sliceCount; i += 1) {
-    if (Math.random() > 0.75) continue;
-    const y = Math.floor(Math.random() * canvas.height);
-    const h = 3 + Math.floor(Math.random() * 16);
-    const dx = Math.round((Math.random() - 0.5) * 44 * strength);
+    if (drawRandom() > 0.75) continue;
+    const y = Math.floor(drawRandom() * canvas.height);
+    const h = 3 + Math.floor(drawRandom() * 16);
+    const dx = Math.round((drawRandom() - 0.5) * 44 * strength);
     const sy = Math.floor((y / canvas.height) * bgPixCanvas.height);
     const sh = Math.max(1, Math.floor((h / canvas.height) * bgPixCanvas.height));
     ctx.drawImage(bgPixCanvas, 0, sy, bgPixCanvas.width, sh, dx, y, canvas.width, h);
@@ -8028,42 +8740,57 @@ function drawPurificationGlitch(tier) {
   // Mosaic noise blocks.
   const blocks = Math.round(7 * strength);
   for (let i = 0; i < blocks; i += 1) {
-    if (Math.random() > 0.6) continue;
-    const s = 6 + Math.random() * 30;
-    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.16)';
-    ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, s, s * 0.6);
+    if (drawRandom() > 0.6) continue;
+    const s = 6 + drawRandom() * 30;
+    ctx.fillStyle = drawRandom() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.16)';
+    ctx.fillRect(drawRandom() * canvas.width, drawRandom() * canvas.height, s, s * 0.6);
   }
 }
 
-let bgPixTick = 0;
-function drawPurifiedBackground() {
-  const tier = purificationTier(renderPurification());
+function drawSceneLayers() {
   drawBackground();
   drawDriftClusters();
   // Round 18: performance mode drops the mid debris layer (the
   // AEGIS planet, drift clusters and purification tiers stay).
-  if (!perfLight()) drawDebris();
-  if (!state.started || tier >= 4) return;
+  // Phase 3: only the LIGHT preset drops it.
+  if (qualityPreset().debris) drawDebris();
+}
+
+function drawPurifiedBackground() {
+  const tier = purificationTier(renderPurification());
+  if (!state.started || tier >= 4) {
+    // Title screen and fully purified sectors: the scene goes
+    // straight onto the main canvas at full resolution, exactly
+    // as before (screen shake, when active, applies to it via
+    // the transform frame() set).
+    drawSceneLayers();
+    return;
+  }
   const scale = PURIFY_BG_SCALES[tier];
   const w = Math.max(2, Math.round(canvas.width * scale));
   const h = Math.max(2, Math.round(canvas.height * scale));
   if (!bgPixCanvas) bgPixCanvas = document.createElement('canvas');
-  const sizeChanged = bgPixCanvas.width !== w || bgPixCanvas.height !== h;
-  if (sizeChanged) {
+  if (bgPixCanvas.width !== w || bgPixCanvas.height !== h) {
     bgPixCanvas.width = w;
     bgPixCanvas.height = h;
   }
-  bgPixTick += 1;
-  // Round 18: in performance mode the pixelation snapshot only
-  // refreshes every third frame and the previous buffer is
-  // re-blitted in between — at these block sizes the staleness
-  // is invisible, and the two full-canvas copies are the priciest
-  // part of the background. A size change always re-snapshots.
-  if (!perfLight() || sizeChanged || bgPixTick % 3 === 1) {
-    const bctx = bgPixCanvas.getContext('2d');
-    bctx.imageSmoothingEnabled = true;
-    bctx.drawImage(canvas, 0, 0, w, h);
-  }
+  if (!bgPixCtx) bgPixCtx = bgPixCanvas.getContext('2d');
+  // Render the scene into the buffer. The scene functions draw
+  // through the global `ctx` in logical canvas coordinates, so
+  // point it at the buffer under a scale transform for the
+  // duration; every theme opens with a full-canvas fill, so the
+  // buffer needs no clearing. Note the buffer render ignores the
+  // main canvas's screen-shake transform — the old snapshot path
+  // behaved the same way (its upscale blit reset the transform),
+  // so the pixelated background never shook. Unchanged.
+  const mainCtx = ctx;
+  ctx = bgPixCtx;
+  ctx.save();
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  drawSceneLayers();
+  ctx.restore();
+  ctx = mainCtx;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
@@ -8084,9 +8811,10 @@ function drawPurifiedBackground() {
 function drawDebris() {
   ctx.save();
   for (const rock of state.debris) {
-    rock.y += rock.speed;
-    rock.x += rock.drift;
-    if (rock.y - rock.size > canvas.height) { rock.y = -rock.size; rock.x = Math.random() * canvas.width; }
+    // Review R03: drift by elapsed time (frameGf), not per rAF.
+    rock.y += rock.speed * frameGf;
+    rock.x += rock.drift * frameGf;
+    if (rock.y - rock.size > canvas.height) { rock.y = -rock.size; rock.x = drawRandom() * canvas.width; }
     if (rock.x < -40) rock.x = canvas.width + 30;
     if (rock.x > canvas.width + 40) rock.x = -30;
     ctx.beginPath();
@@ -8153,8 +8881,9 @@ function drawDriftClusters() {
   ctx.save();
   ctx.globalAlpha = 0.5;
   for (const rock of state.driftRocks) {
-    rock.y += rock.speed;
-    if (rock.y - 60 > canvas.height) { rock.y = -120; rock.x = 40 + Math.random() * (canvas.width - 260); }
+    // Review R03: drift by elapsed time (frameGf), not per rAF.
+    rock.y += rock.speed * frameGf;
+    if (rock.y - 60 > canvas.height) { rock.y = -120; rock.x = 40 + drawRandom() * (canvas.width - 260); }
     ctx.drawImage(img, rock.x, rock.y, 220 * rock.s, 110 * rock.s);
   }
   ctx.restore();
@@ -8166,11 +8895,12 @@ function drawDriftClusters() {
 function drawNearDebris() {
   ctx.save();
   for (const rock of state.debrisNear) {
-    rock.y += rock.speed;
-    rock.x += rock.drift;
+    // Review R03: drift by elapsed time (frameGf), not per rAF.
+    rock.y += rock.speed * frameGf;
+    rock.x += rock.drift * frameGf;
     if (rock.y - rock.size > canvas.height) {
       rock.y = -rock.size;
-      rock.x = Math.random() < 0.5 ? 16 + Math.random() * 64 : canvas.width - 80 + Math.random() * 64;
+      rock.x = drawRandom() < 0.5 ? 16 + drawRandom() * 64 : canvas.width - 80 + drawRandom() * 64;
     }
     ctx.beginPath();
     for (let k = 0; k < rock.pts.length; k += 1) {
@@ -8197,13 +8927,16 @@ function drawDust() {
   ctx.fillStyle = '#cfe9ff';
   // Round 18: performance mode draws every other mote (all of
   // them still fall, so the field stays evenly spread).
-  const light = perfLight();
+  // Phase 3: the stride is the preset's dustStride (LIGHT = 2,
+  // the same every-other-mote pattern).
+  const stride = qualityPreset().dustStride;
   let idx = 0;
   for (const d of state.dust) {
-    d.y += d.speed;
-    if (d.y > canvas.height + 4) { d.y = -4; d.x = Math.random() * canvas.width; }
+    // Review R03: fall by elapsed time (frameGf), not per rAF.
+    d.y += d.speed * frameGf;
+    if (d.y > canvas.height + 4) { d.y = -4; d.x = drawRandom() * canvas.width; }
     idx += 1;
-    if (light && idx % 2 === 0) continue;
+    if (stride > 1 && idx % stride === 0) continue;
     ctx.globalAlpha = 0.22;
     ctx.fillRect(d.x, d.y, d.size, d.size * 3.2);
   }
@@ -8454,7 +9187,7 @@ function drawEnemyBullets() {
   // bullets keep a STEADY glow at their mean radius instead of
   // breathing, so a dense field stops flickering. The shapes,
   // colours and sizes are unchanged; only the temporal wobble goes.
-  const pulseMul = perfLight() ? 0 : 1;
+  const pulseMul = qualityPreset().glowAnim ? 1 : 0;
   for (const bullet of state.enemyBullets) {
     const kind = enemyBulletKind(bullet);
     if (kind === 'homing') {
@@ -8538,7 +9271,7 @@ function drawEntities() {
   drawPlayerBullets();
   drawEnemyBullets();
   for (const enemy of state.enemies) {
-    const shakeX = enemy.hitShake > 0 ? (Math.random() - 0.5) * 3 : 0;
+    const shakeX = enemy.hitShake > 0 ? (drawRandom() - 0.5) * 3 : 0;
     if (enemy.type === 'gold') {
       const glowR = 30 + Math.sin(state.time * 0.16 + enemy.phase) * 4;
       ctx.save();
@@ -8564,9 +9297,10 @@ function drawEntities() {
       // freeze — the hull stays lit and the ring holds a steady
       // alpha, so the warning still reads, without the flashing.
       if (enemy.type === 'kamikaze' && enemy.mode === 'fuse') {
-        if (perfLight() || Math.floor(state.time / 3) % 2 === 0) spr2Flash(entry, enemy.x + shakeX, enemy.y);
+        const glowAnim = qualityPreset().glowAnim;
+        if (!glowAnim || Math.floor(state.time / 3) % 2 === 0) spr2Flash(entry, enemy.x + shakeX, enemy.y);
         ctx.save();
-        ctx.strokeStyle = `rgba(255, 80, 80, ${perfLight() ? 0.5 : 0.35 + 0.25 * Math.sin(state.time * 0.6)})`;
+        ctx.strokeStyle = `rgba(255, 80, 80, ${glowAnim ? 0.35 + 0.25 * Math.sin(state.time * 0.6) : 0.5})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(enemy.x + shakeX, enemy.y, 74, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
@@ -8577,7 +9311,7 @@ function drawEntities() {
       spriteCenterDraw(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
       if (enemy.flash > 0) drawFlashSprite(drawSpr, enemy.x + shakeX, enemy.y, ENEMY_SCALE);
     }
-    if (enemy.type === 'diver' && enemy.mode === 'telegraph' && (perfLight() || Math.floor(state.time / 4) % 2 === 0)) {
+    if (enemy.type === 'diver' && enemy.mode === 'telegraph' && (!qualityPreset().glowAnim || Math.floor(state.time / 4) % 2 === 0)) {
       // Dive telegraph: a blinking warning mark above the drone
       // (round 19: in perf mode the mark is simply always on).
       ctx.save();
@@ -8655,7 +9389,7 @@ function drawEntities() {
   const blinkOff = state.player.invincible > 0 && Math.floor(state.player.invincible / 6) % 2 === 0;
   if (!blinkOff && state.started) {
     const flameBaseY = state.player.y + state.player.height / 2 - 2;
-    const flame = 12 + Math.sin(state.time * 0.9) * 4 + Math.random() * 3;
+    const flame = 12 + Math.sin(state.time * 0.9) * 4 + drawRandom() * 3;
     ctx.save(); ctx.shadowColor = '#42ff9e'; ctx.shadowBlur = 12;
     const fg = ctx.createLinearGradient(0, flameBaseY, 0, flameBaseY + flame + 12);
     fg.addColorStop(0, 'rgba(255,255,255,0.9)'); fg.addColorStop(0.3, 'rgba(82,255,217,0.85)'); fg.addColorStop(1, 'rgba(66,255,158,0)');
@@ -8722,6 +9456,7 @@ function drawEntities() {
   if (state.started) drawPlayerCore();
 
   // particles
+  perfProbe.fxBegin();
   for (const pt of state.particles) {
     const a = 1 - pt.life / pt.maxLife;
     ctx.globalAlpha = Math.max(0, a);
@@ -8883,7 +9618,7 @@ function drawScreenTexts() {
     ctx.fillStyle = hg;
     ctx.beginPath(); ctx.arc(hx, hy, 130, 0, Math.PI * 2); ctx.fill();
     // engine flame
-    const flame = 16 + Math.sin(performance.now() * 0.02) * 5 + Math.random() * 3;
+    const flame = 16 + Math.sin(performance.now() * 0.02) * 5 + drawRandom() * 3;
     const flameY = hy + heroHalfH - 2;
     ctx.shadowColor = '#42ff9e'; ctx.shadowBlur = 14;
     const fg = ctx.createLinearGradient(0, flameY, 0, flameY + flame + 14);
@@ -8932,6 +9667,7 @@ function drawScreenTexts() {
       ctx.fillText('ENTER で再挑戦 / CONTINUEでセーブ再開', canvas.width / 2, canvas.height / 2 + 20);
     }
   }
+  perfProbe.fxEnd();
 }
 
 function updateDebugPanel() {
@@ -8955,40 +9691,130 @@ function updateDebugPanel() {
   ].join('\n');
 }
 
-function frame() {
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+// Phase 4: fixed-timestep constants for frame(). STEP_MS is the
+// game's native step quantum (60Hz); MAX_FRAME_MS clamps the
+// elapsed time a single frame may claim (tab return, long hitch)
+// and MAX_STEPS_PER_FRAME caps catch-up work per frame — excess
+// accumulated time is dropped, so a hitch reads as a brief
+// slow-down, never a fast-forward spiral.
+const STEP_MS = 1000 / 60;
+const MAX_FRAME_MS = 250;
+const MAX_STEPS_PER_FRAME = 3;
+let frameLastTs = null;
+// Review R03: the current frame's elapsed time in 60Hz-frame
+// units, published by frame() for the rAF-driven (non-step)
+// timers and draw-side scroll fields below. Anything that used
+// to advance "once per rAF" advances by frameGf instead, so its
+// wall-clock speed is the same at 30/60/120 Hz; at a true 60 Hz
+// cadence frameGf === 1 and every behaviour is bit-identical to
+// the pre-R03 form. Defaults to 1 for direct calls (test
+// harnesses, first frame).
+let frameGf = 1;
 
-  // Round 24: BGM crossfades ride the frame loop (no extra timers).
+// Review R02: the single source of truth for "gameplay steps may
+// run". frame() checks it before accumulating, and — since
+// Phase 4 — again before EVERY step: a step itself can close the
+// gate (game over, stage clear into a cutscene, the upgrade
+// choice, a boss-rush intermission, the campaign ending), and
+// the steps still queued in the accumulator must not advance a
+// world that just froze.
+function gameplayGateOpen() {
+  return state.started && state.running && !state.paused && !state.cutscene && !state.upgradeChoosing && !state.ending;
+}
+
+function frame(ts) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  perfProbe.beginFrame();
+  // Phase 3: the AUTO quality sampler rides the same loop (it is
+  // a no-op outside AUTO and never mutates gameplay state).
+  qualityAutoTick();
+
+  // Phase 4: fixed-timestep clock. `gf` is the time since the
+  // previous frame expressed in 60Hz-frame units, derived from the
+  // rAF timestamp (performance.now fallback for direct calls). The
+  // world used to advance at most one step per rAF, so game speed
+  // was whatever the display's refresh rate was (2x at 120Hz, half
+  // at 30Hz); now elapsed real time is accumulated and converted
+  // into whole 60Hz steps below, so progression per real second is
+  // the same at any refresh rate. At a true 60Hz cadence gf is 1
+  // and every behaviour below reduces to the pre-Phase-4 form.
+  // The timestamp is tracked on EVERY frame (including hit-stop
+  // and non-playing frames) so resuming never sees a time jump;
+  // the elapsed clamp + step cap drop long hitches instead of
+  // spiralling.
+  const nowTs = (typeof ts === 'number' && Number.isFinite(ts)) ? ts : perfProbe._now();
+  // First frame: no predecessor exists, so assume one 60Hz
+  // frame (gf = 1) rather than 0 — a 0 would stall every
+  // frameGf consumer (BGM fade, banner, shake, draw scroll)
+  // for a frame and would leave frameGf at 0 for direct-call
+  // environments (test harnesses) where frame() runs once.
+  let gf = 1;
+  if (frameLastTs !== null) {
+    const elapsed = Math.min(Math.max(nowTs - frameLastTs, 0), MAX_FRAME_MS);
+    gf = elapsed / STEP_MS;
+  }
+  frameLastTs = nowTs;
+  frameGf = gf;
+
+  // Round 24: BGM crossfades ride the frame loop (no extra
+  // timers). Final-confirmation fix: this call used to sit BEFORE
+  // the clock computation above, so every fade step consumed the
+  // PREVIOUS frame's frameGf. At a steady cadence the stale value
+  // equals the current one (the 60 Hz fade curve is unchanged),
+  // but under irregular intervals each step lagged one frame, and
+  // a fade starting right after a long-gap frame (gf clamped to
+  // 15) jumped 15 frames' worth in a single tick. It still runs
+  // before the hit-stop early return below, so fades keep
+  // playing through a freeze exactly as before.
   tickBgmFade();
 
   // Round 8 hit-stop: freeze the whole frame — the last image simply
   // stays on screen. Key/touch listeners keep updating state during
   // the freeze, so control resumes exactly as held; nothing is queued
-  // or dropped.
+  // or dropped. The counter ticks in 60Hz-frame units (gf), so the
+  // freeze lasts the same wall-clock time at any refresh rate.
   if (state.hitStop > 0) {
-    state.hitStop -= 1;
+    // Final-confirmation fix: hitStop is an integer count of
+    // 60Hz frames decremented by the float gf. When the freeze
+    // length is an exact multiple of the tick's gf, the
+    // subtraction chain can leave a ~1e-13 residue whose sign
+    // depends on the accumulated rAF timestamp's rounding; a
+    // positive residue kept `hitStop > 0` true for one extra
+    // whole tick — worth 2 gf at 30 Hz but only 0.5 gf at
+    // 120 Hz, which is exactly the rate-dependent spread hz-qa
+    // measured (10 gf at 30 Hz, spread 3). A remainder that
+    // small can only be float error (a legitimate remainder is
+    // at least a full tick's gf), so snap it to zero and the
+    // freeze lasts exactly the nominal number of ticks at
+    // every rate.
+    const rest = state.hitStop - gf;
+    state.hitStop = rest <= 1e-9 ? 0 : rest;
+    perfProbe.endFrame();
     requestAnimationFrame(frame);
     return;
   }
   // Flourish timers run on real frames so they play out at full
-  // speed even while the world is in slow motion or a scene is open.
+  // speed even while the world is in slow motion or a scene is
+  // open. Review R03: they tick by elapsed time (frameGf), not
+  // by frame count, so the beats last the same wall-clock time
+  // at any refresh rate.
   if (state.purifiedBanner) {
-    state.purifiedBanner.life -= 1;
+    state.purifiedBanner.life -= frameGf;
     if (state.purifiedBanner.life <= 0) state.purifiedBanner = null;
   }
-  if (state.purifySweep > 0) state.purifySweep -= 1;
+  if (state.purifySweep > 0) state.purifySweep = Math.max(0, state.purifySweep - frameGf);
   // Fix v12: the upgrade pacing sequence ticks in real frames too —
   // the world (and its normal timers) stay frozen while choosing.
   if (state.upgradeChoosing) tickUpgradePacing();
-  // Slow-mo clock: ticks in real frames (including during scenes and
-  // pauses, so an effect triggered on a stage boundary cannot leak
-  // into the next stage), and is converted to whole update steps via
-  // the accumulator below. All in-game timers (OVERDRIVE, bomb fx,
-  // weapon timers) live inside updateEntities, so they dilate
-  // together and stay consistent.
+  // Slow-mo clock: ticks in 60Hz-frame units (gf) — including
+  // during scenes and pauses, so an effect triggered on a stage
+  // boundary cannot leak into the next stage — and is converted to
+  // whole update steps via the accumulator below. All in-game
+  // timers (OVERDRIVE, bomb fx, weapon timers) live inside
+  // updateEntities, so they dilate together and stay consistent.
   let timeScale = 1;
   if (state.slowTimer > 0) {
-    state.slowTimer -= 1;
+    state.slowTimer = Math.max(0, state.slowTimer - gf);
     timeScale = state.slowScale;
   }
 
@@ -8997,20 +9823,53 @@ function frame() {
   // Round 18: performance mode suppresses shake outright (it
   // overrides the shake toggle while on, like mute overrides the
   // volume sliders).
-  if (state.settings.screenShake && !perfLight() && state.shake > 0) {
-    const dx = (Math.random() - 0.5) * state.shake;
-    const dy = (Math.random() - 0.5) * state.shake;
+  if (state.settings.screenShake && qualityPreset().shake && state.shake > 0) {
+    const dx = (drawRandom() - 0.5) * state.shake;
+    const dy = (drawRandom() - 0.5) * state.shake;
     ctx.setTransform(1, 0, 0, 1, dx, dy);
-    state.shake *= 0.85;
+    // Review R03: exponential decay per elapsed time, not per
+    // frame — pow(0.85, gf) reduces to the old x0.85 at 60 Hz.
+    state.shake *= Math.pow(0.85, frameGf);
   }
 
   drawPurifiedBackground();
-  if (state.started && state.running && !state.paused && !state.cutscene && !state.upgradeChoosing && !state.ending) {
-    state.timeAcc += timeScale;
-    if (state.timeAcc >= 1) {
-      state.timeAcc -= 1;
+  perfProbe.lap('bg');
+  if (gameplayGateOpen()) {
+    // Phase 4: accumulate real elapsed time (scaled by slow-mo)
+    // and run whole 60Hz steps: 0 on some 120Hz frames, 2 on a
+    // 30Hz frame, capped per frame with the excess dropped. No
+    // render interpolation — steps are the game's native quantum
+    // and every timer lives inside them, exactly as before.
+    state.timeAcc += gf * timeScale;
+    let steps = Math.floor(state.timeAcc);
+    if (steps > MAX_STEPS_PER_FRAME) {
+      steps = MAX_STEPS_PER_FRAME;
+      state.timeAcc = 0;
+    } else {
+      state.timeAcc -= steps;
+    }
+    for (let s = 0; s < steps; s += 1) {
+      // Review R02: re-evaluate before every step. The previous
+      // step may have closed the gate (see gameplayGateOpen),
+      // punched the hit-stop clock (boss defeat — the freeze
+      // starts NOW, not after the queued steps), or armed
+      // slow-mo while this frame's steps were accumulated at
+      // full speed (timeScale === 1 with a fresh slowTimer).
+      // Stopping early DISCARDS the accumulator remainder:
+      // every gate-closed state is pause-like, and banking the
+      // leftover would release a catch-up burst the moment the
+      // gate reopens (e.g. up to 3 instant steps after a
+      // cutscene). The discarded amount is bounded by the step
+      // cap and lands on a transition that freezes or replaces
+      // the scene anyway, so it is not observable in play.
+      if (!gameplayGateOpen() || state.hitStop > 0 || (timeScale === 1 && state.slowTimer > 0)) {
+        state.timeAcc = 0;
+        break;
+      }
       updateEntities();
+      perfProbe.lap('logic');
       resolveCollisions();
+      perfProbe.lap('collision');
     }
   }
   // Round 10: the gravity well reads over the restored background
@@ -9029,8 +9888,11 @@ function frame() {
   // under the screen texts (and draw nothing unless toggled on).
   drawDebugHpNumbers();
   drawScreenTexts();
+  perfProbe.lap('draw');
   updateHud();
+  perfProbe.lap('hud');
   updateDebugPanel();
+  perfProbe.endFrame();
   requestAnimationFrame(frame);
 }
 
@@ -9142,7 +10004,7 @@ function rotateTitleGreeting() {
   castGreeting.className = `cast-greeting ${g.who}`;
 }
 
-function initTitleCast() {
+function fillTitleCastPortraits() {
   if (castAoi) {
     const src = portraitFor('aoi');
     if (src) castAoi.src = src;
@@ -9151,8 +10013,15 @@ function initTitleCast() {
     const src = portraitFor('mira');
     if (src) castMira.src = src;
   }
+}
+
+function initTitleCast() {
+  fillTitleCastPortraits();
   rotateTitleGreeting();
-  setInterval(rotateTitleGreeting, 4200);
+  // Phase 5: a hidden tab does not need its greeting rotated —
+  // skip the DOM write while hidden (the logo animator below
+  // already follows the same pattern).
+  setInterval(() => { if (!document.hidden) rotateTitleGreeting(); }, 4200);
 }
 
 // Mini stat bars on the ship cards, derived from SHIPS so the bars
@@ -9307,7 +10176,7 @@ function applySettingsFromUI() {
   // starting a run can never lose a slider move).
   if (bgmVolumeInput) state.settings.bgmVolume = Number(bgmVolumeInput.value);
   if (seVolumeInput) state.settings.seVolume = Number(seVolumeInput.value);
-  if (perfModeInput) state.settings.perfMode = perfModeInput.checked;
+  if (qualityInput) setQualityMode(qualityInput.value);
   applyVolumeSettings();
   persistAudioSettings();
   applyShipStats();
@@ -9332,9 +10201,9 @@ function bindVolumeSlider(input, valEl, key) {
 }
 bindVolumeSlider(bgmVolumeInput, bgmVolumeVal, 'bgmVolume');
 bindVolumeSlider(seVolumeInput, seVolumeVal, 'seVolume');
-if (perfModeInput) {
-  perfModeInput.addEventListener('change', () => {
-    state.settings.perfMode = perfModeInput.checked;
+if (qualityInput) {
+  qualityInput.addEventListener('change', () => {
+    setQualityMode(qualityInput.value);
     persistAudioSettings();
   });
 }
@@ -9730,11 +10599,15 @@ updateDebugUI();
 state.settings.bgmVolume = profile.audio.bgm;
 state.settings.seVolume = profile.audio.se;
 state.settings.perfMode = !!profile.perfMode;
+// Phase 3: the persisted quality mode drives the engine (the
+// profile was already migrated by loadProfile, so a legacy
+// perfMode=true profile arrives here as quality 'light').
+setQualityMode(profile.quality || 'auto');
 if (bgmVolumeInput) bgmVolumeInput.value = String(state.settings.bgmVolume);
 if (seVolumeInput) seVolumeInput.value = String(state.settings.seVolume);
 if (bgmVolumeVal) bgmVolumeVal.textContent = `${state.settings.bgmVolume}%`;
 if (seVolumeVal) seVolumeVal.textContent = `${state.settings.seVolume}%`;
-if (perfModeInput) perfModeInput.checked = state.settings.perfMode;
+if (qualityInput) qualityInput.value = state.settings.quality;
 applyVolumeSettings();
 // Round 24: pre-create the title track (preload='auto') so the
 // title screen's music is ready the moment a gesture unlocks
@@ -9753,6 +10626,72 @@ window.addEventListener('keydown', () => {
   ensureAudio();
   syncBgmPlayback();
 });
+// ---- Phase 5: deferred loading of non-critical scripts ----------
+// portraits.js (192KB of base64 portrait data) and
+// developer-portal.js (debug-only UI) used to be blocking <script>
+// tags ahead of game.js: every player paid their transfer and
+// parse before the title screen could respond, although portraits
+// are first painted by the title cast / cutscenes and the portal
+// only exists for debug-unlocked users. Both files remain in the
+// SW required precache, so offline availability is unchanged —
+// they are now fetched in parallel with the opening film instead
+// of in series before it. portraitFor() already tolerates
+// PORTRAITS being absent, and the title cast is re-filled when
+// the file lands. The portal loader re-runs from unlockDebug(),
+// so a mid-session code unlock loads it then.
+// Review R05: a failed fetch must not latch a loader for the
+// whole session (first visit before the SW controls the page, a
+// dropped connection, a transient 404). Both loaders therefore
+// clear their started flag on error, and retry triggers exist:
+// the 'online' event (below) for both, unlockDebug() re-entry
+// for the portal. The loaded flag is separate, so a success is
+// never fetched twice.
+let deferredPortraitsStarted = false;
+let deferredPortraitsLoaded = false;
+function loadPortraitsDeferred() {
+  if (deferredPortraitsStarted || deferredPortraitsLoaded) return;
+  deferredPortraitsStarted = true;
+  try {
+    const s = document.createElement('script');
+    s.src = 'portraits.js';
+    s.onload = () => {
+      deferredPortraitsLoaded = true;
+      fillTitleCastPortraits();
+    };
+    s.onerror = () => { deferredPortraitsStarted = false; };
+    (document.head || document.body).appendChild(s);
+  } catch {
+    // Even a synchronous failure leaves the loader retryable;
+    // until a retry lands, portraitFor() returns '' as before.
+    deferredPortraitsStarted = false;
+  }
+}
+
+let deferredPortalStarted = false;
+let deferredPortalLoaded = false;
+function ensureDeveloperPortal() {
+  if (deferredPortalStarted || deferredPortalLoaded || !debugTools.unlocked) return;
+  deferredPortalStarted = true;
+  try {
+    const s = document.createElement('script');
+    s.src = 'developer-portal.js?v=noise-v4-1';
+    s.onload = () => { deferredPortalLoaded = true; };
+    s.onerror = () => { deferredPortalStarted = false; };
+    (document.head || document.body).appendChild(s);
+  } catch {
+    deferredPortalStarted = false;
+  }
+}
+
+// R05: regaining connectivity retries whichever deferred loads
+// are still missing (both loaders no-op when loaded/started).
+window.addEventListener('online', () => {
+  loadPortraitsDeferred();
+  ensureDeveloperPortal();
+});
+
+loadPortraitsDeferred();
+ensureDeveloperPortal();
 renderShipPreviews();
 renderShipBars();
 updateShipCards();
@@ -10314,6 +11253,7 @@ function validateImportedProfile(value) {
     if ('se' in value.audio && !pwaIsNumberInRange(value.audio.se, 0, 100)) return false;
   }
   if ('perfMode' in value && typeof value.perfMode !== 'boolean') return false;
+  if ('quality' in value && !QUALITY_MODES.includes(value.quality)) return false;
   if ('bossRush' in value) {
     if (!pwaIsPlainObject(value.bossRush)) return false;
     for (const field of ['bestTime', 'bestScore', 'clears']) {

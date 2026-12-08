@@ -1,0 +1,501 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07T12:32:17.909Z",
+    "browser": "Chrome/158.0.8127.91",
+    "viewport": "390x844 (iPhone emulation, deviceScaleFactor 2)",
+    "probe_mode": "auto",
+    "sound": "disabled during measurement (headless audio is not representative)",
+    "page_errors": [],
+    "caveat": "Headless Chromium on a software-rendering VM: absolute FPS values are NOT representative of a real phone. Use for relative comparison only.",
+    "notes": "S6 は初回実行で部位破壊に至らなかったため、計測手法（ページ内rAFトラッキング＋腕HP 8）を修正して同日・同一コードで再実行し差し替えた。ゲームコードは不変。"
+  },
+  "scenarios": [
+    {
+      "id": "S9",
+      "label": "オープニング再生",
+      "setup": "ページ読み込み直後の自動再生を最初から計測",
+      "summary": {
+        "frames": 100,
+        "duration_s": 11.4,
+        "fps_avg": 8.7,
+        "fps_1pct_low": 0.4,
+        "frame_ms_avg": 115.11,
+        "frame_ms_max": 2571.2,
+        "frame_ms_p95": 172.4,
+        "counts": {
+          "enemies": {
+            "avg": 0,
+            "max": 0
+          },
+          "player_bullets": {
+            "avg": 0,
+            "max": 0
+          },
+          "enemy_bullets": {
+            "avg": 0,
+            "max": 0
+          },
+          "particles": {
+            "avg": 0,
+            "max": 0
+          },
+          "effects": {
+            "avg": 0,
+            "max": 0
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": null,
+      "extra": {
+        "opening_finished_within_window": true,
+        "window_cap_s": 30
+      }
+    },
+    {
+      "id": "S1",
+      "label": "タイトル画面",
+      "setup": "オープニングをスキップしタイトルで静止",
+      "summary": {
+        "frames": 585,
+        "duration_s": 9.99,
+        "fps_avg": 58.5,
+        "fps_1pct_low": 22.4,
+        "frame_ms_avg": 17.11,
+        "frame_ms_max": 62.5,
+        "frame_ms_p95": 23,
+        "counts": {
+          "enemies": {
+            "avg": 0,
+            "max": 0
+          },
+          "player_bullets": {
+            "avg": 0,
+            "max": 0
+          },
+          "enemy_bullets": {
+            "avg": 0,
+            "max": 0
+          },
+          "particles": {
+            "avg": 0,
+            "max": 0
+          },
+          "effects": {
+            "avg": 0,
+            "max": 0
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": null
+    },
+    {
+      "id": "S2",
+      "label": "通常ステージ",
+      "setup": "デバッグステージジャンプで STAGE 1 を開始（無敵・自動射撃）",
+      "summary": {
+        "frames": 513,
+        "duration_s": 11.97,
+        "fps_avg": 42.8,
+        "fps_1pct_low": 15.5,
+        "frame_ms_avg": 23.38,
+        "frame_ms_max": 70.2,
+        "frame_ms_p95": 45.7,
+        "counts": {
+          "enemies": {
+            "avg": 15.29,
+            "max": 20
+          },
+          "player_bullets": {
+            "avg": 6.04,
+            "max": 8
+          },
+          "enemy_bullets": {
+            "avg": 24.31,
+            "max": 46
+          },
+          "particles": {
+            "avg": 64,
+            "max": 140
+          },
+          "effects": {
+            "avg": 0.88,
+            "max": 4
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": null
+    },
+    {
+      "id": "S3",
+      "label": "高密度（敵・弾幕）",
+      "setup": "STAGE 9 で敵15体以上・敵弾20発以上の状態に到達してから計測",
+      "summary": {
+        "frames": 484,
+        "duration_s": 11.99,
+        "fps_avg": 40.3,
+        "fps_1pct_low": 14.8,
+        "frame_ms_avg": 24.83,
+        "frame_ms_max": 69.7,
+        "frame_ms_p95": 49,
+        "counts": {
+          "enemies": {
+            "avg": 25.94,
+            "max": 26
+          },
+          "player_bullets": {
+            "avg": 2.74,
+            "max": 7
+          },
+          "enemy_bullets": {
+            "avg": 35.42,
+            "max": 51
+          },
+          "particles": {
+            "avg": 39.74,
+            "max": 62
+          },
+          "effects": {
+            "avg": 0.02,
+            "max": 1
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": null,
+      "extra": {
+        "dense_threshold_reached": true,
+        "counts_at_start": {
+          "reached": true,
+          "en": 25,
+          "eb": 25
+        }
+      }
+    },
+    {
+      "id": "S8",
+      "label": "長時間プレイ（短縮プロキシ 120 秒）",
+      "setup": "STAGE 9 の高密度状態を継続。実時間の短縮プロキシであり、実機の長時間劣化そのものではない",
+      "summary": {
+        "frames": 4225,
+        "duration_s": 120,
+        "fps_avg": 35.2,
+        "fps_1pct_low": 11.9,
+        "frame_ms_avg": 28.41,
+        "frame_ms_max": 138.3,
+        "frame_ms_p95": 46.6,
+        "counts": {
+          "enemies": {
+            "avg": 25.94,
+            "max": 26
+          },
+          "player_bullets": {
+            "avg": 2.05,
+            "max": 7
+          },
+          "enemy_bullets": {
+            "avg": 63.47,
+            "max": 108
+          },
+          "particles": {
+            "avg": 46.41,
+            "max": 115
+          },
+          "effects": {
+            "avg": 0.13,
+            "max": 2
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": null,
+      "extra": {
+        "dense_threshold_reached": true,
+        "heap_start_bytes": 11230696,
+        "heap_end_bytes": 13409917,
+        "heap_delta_bytes": 2179221,
+        "first_10s": {
+          "frames": 369,
+          "duration_s": 9.99,
+          "fps_avg": 36.8,
+          "fps_1pct_low": 13.6,
+          "frame_ms_avg": 27.14,
+          "frame_ms_max": 88.1,
+          "frame_ms_p95": 44.9,
+          "counts": {
+            "enemies": {
+              "avg": 25.77,
+              "max": 26
+            },
+            "player_bullets": {
+              "avg": 2.63,
+              "max": 6
+            },
+            "enemy_bullets": {
+              "avg": 52.73,
+              "max": 76
+            },
+            "particles": {
+              "avg": 44.01,
+              "max": 100
+            },
+            "effects": {
+              "avg": 0.21,
+              "max": 2
+            }
+          },
+          "boss_forms": [],
+          "laser_fire_share": 0
+        },
+        "last_10s": {
+          "frames": 368,
+          "duration_s": 9.97,
+          "fps_avg": 36.8,
+          "fps_1pct_low": 15,
+          "frame_ms_avg": 27.16,
+          "frame_ms_max": 72.3,
+          "frame_ms_p95": 46,
+          "counts": {
+            "enemies": {
+              "avg": 25.99,
+              "max": 26
+            },
+            "player_bullets": {
+              "avg": 2.49,
+              "max": 7
+            },
+            "enemy_bullets": {
+              "avg": 56.02,
+              "max": 70
+            },
+            "particles": {
+              "avg": 49.15,
+              "max": 80
+            },
+            "effects": {
+              "avg": 0.21,
+              "max": 2
+            }
+          },
+          "boss_forms": [],
+          "laser_fire_share": 0
+        }
+      }
+    },
+    {
+      "id": "S4",
+      "label": "ボス戦",
+      "setup": "ボスラッシュ 1 戦目ガーディアン戦（無敵・自動射撃）",
+      "summary": {
+        "frames": 469,
+        "duration_s": 12,
+        "fps_avg": 39,
+        "fps_1pct_low": 14.7,
+        "frame_ms_avg": 25.64,
+        "frame_ms_max": 74.2,
+        "frame_ms_p95": 47.3,
+        "counts": {
+          "enemies": {
+            "avg": 1.36,
+            "max": 3
+          },
+          "player_bullets": {
+            "avg": 6.1,
+            "max": 8
+          },
+          "enemy_bullets": {
+            "avg": 71.87,
+            "max": 111
+          },
+          "particles": {
+            "avg": 26.39,
+            "max": 47
+          },
+          "effects": {
+            "avg": 0.21,
+            "max": 2
+          }
+        },
+        "boss_forms": [
+          "guardian"
+        ],
+        "laser_fire_share": 0
+      },
+      "sections": null
+    },
+    {
+      "id": "S5",
+      "label": "極太レーザー発射",
+      "setup": "ボスラッシュを METEOROS まで進め、laserState=fire を確認してから 12 秒計測（発射の時間占有率は summary.laser_fire_share）",
+      "summary": {
+        "frames": 535,
+        "duration_s": 11.99,
+        "fps_avg": 44.5,
+        "fps_1pct_low": 15.9,
+        "frame_ms_avg": 22.45,
+        "frame_ms_max": 68.3,
+        "frame_ms_p95": 44.9,
+        "counts": {
+          "enemies": {
+            "avg": 1.53,
+            "max": 2
+          },
+          "player_bullets": {
+            "avg": 2.97,
+            "max": 4
+          },
+          "enemy_bullets": {
+            "avg": 9.43,
+            "max": 16
+          },
+          "particles": {
+            "avg": 75.28,
+            "max": 260
+          },
+          "effects": {
+            "avg": 1.18,
+            "max": 5
+          }
+        },
+        "boss_forms": [
+          "meteoros"
+        ],
+        "laser_fire_share": 0.191
+      },
+      "sections": null,
+      "extra": {
+        "laser_fire_seen_before_window": true
+      }
+    },
+    {
+      "id": "S6",
+      "label": "部位分割破壊",
+      "setup": "ガーディアンの左腕 HP を計測用に 8 へ下げ、自機をページ内 rAF トラッキングで腕の判定ボックスへ追随させ実射撃で破壊",
+      "summary": {
+        "frames": 208,
+        "duration_s": 4.9,
+        "fps_avg": 42.2,
+        "fps_1pct_low": 14.7,
+        "frame_ms_avg": 23.69,
+        "frame_ms_max": 71.7,
+        "frame_ms_p95": 46.2,
+        "counts": {
+          "enemies": {
+            "avg": 0.37,
+            "max": 1
+          },
+          "player_bullets": {
+            "avg": 0.9,
+            "max": 2
+          },
+          "enemy_bullets": {
+            "avg": 38.83,
+            "max": 72
+          },
+          "particles": {
+            "avg": 47.09,
+            "max": 88
+          },
+          "effects": {
+            "avg": 0.69,
+            "max": 2
+          }
+        },
+        "boss_forms": [
+          "guardian"
+        ],
+        "laser_fire_share": 0
+      },
+      "sections": null,
+      "extra": {
+        "part_break_after_ms": 1811,
+        "window_around_break_2s": {
+          "frames": 84,
+          "duration_s": 1.98,
+          "fps_avg": 41.8,
+          "fps_1pct_low": 15.6,
+          "frame_ms_avg": 23.9,
+          "frame_ms_max": 63.9,
+          "frame_ms_p95": 49.5,
+          "counts": {
+            "enemies": {
+              "avg": 0,
+              "max": 0
+            },
+            "player_bullets": {
+              "avg": 0.8,
+              "max": 2
+            },
+            "enemy_bullets": {
+              "avg": 31.1,
+              "max": 46
+            },
+            "particles": {
+              "avg": 53.83,
+              "max": 88
+            },
+            "effects": {
+              "avg": 0.92,
+              "max": 2
+            }
+          },
+          "boss_forms": [
+            "guardian"
+          ],
+          "laser_fire_share": 0
+        }
+      }
+    },
+    {
+      "id": "S7",
+      "label": "大規模撃破エフェクト",
+      "setup": "部位を無効化し本体 HP を計測用に 3 へ下げ、実射撃で撃破。撃破後 4 秒まで計測",
+      "summary": {
+        "frames": 462,
+        "duration_s": 11.31,
+        "fps_avg": 40.8,
+        "fps_1pct_low": 16,
+        "frame_ms_avg": 24.52,
+        "frame_ms_max": 74,
+        "frame_ms_p95": 48.2,
+        "counts": {
+          "enemies": {
+            "avg": 1.16,
+            "max": 2
+          },
+          "player_bullets": {
+            "avg": 6.39,
+            "max": 8
+          },
+          "enemy_bullets": {
+            "avg": 58.74,
+            "max": 83
+          },
+          "particles": {
+            "avg": 98.56,
+            "max": 223
+          },
+          "effects": {
+            "avg": 2.14,
+            "max": 6
+          }
+        },
+        "boss_forms": [
+          "guardian"
+        ],
+        "laser_fire_share": 0
+      },
+      "sections": null,
+      "extra": {
+        "boss_death_after_ms": 7315
+      }
+    }
+  ]
+}

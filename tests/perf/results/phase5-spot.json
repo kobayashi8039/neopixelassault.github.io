@@ -1,0 +1,208 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07T16:26:47.603Z",
+    "browser": "Chrome/158.0.8127.91",
+    "viewport": "390x844 (iPhone emulation, deviceScaleFactor 2)",
+    "probe_mode": "on",
+    "quality_mode": "(profile default)",
+    "sound": "disabled during measurement (headless audio is not representative)",
+    "page_errors": [],
+    "caveat": "Headless Chromium on a software-rendering VM: absolute FPS values are NOT representative of a real phone. Use for relative comparison only."
+  },
+  "scenarios": [
+    {
+      "id": "S1",
+      "label": "S1",
+      "setup": "",
+      "error": "Cannot read properties of undefined (reading 'start')",
+      "summary": null,
+      "sections": null
+    },
+    {
+      "id": "S2",
+      "label": "通常ステージ",
+      "setup": "デバッグステージジャンプで STAGE 1 を開始（無敵・自動射撃）",
+      "summary": {
+        "frames": 683,
+        "duration_s": 12,
+        "fps_avg": 56.8,
+        "fps_1pct_low": 20.6,
+        "frame_ms_avg": 17.59,
+        "frame_ms_max": 65.7,
+        "frame_ms_p95": 26.5,
+        "counts": {
+          "enemies": {
+            "avg": 10.83,
+            "max": 20
+          },
+          "player_bullets": {
+            "avg": 7.75,
+            "max": 21
+          },
+          "enemy_bullets": {
+            "avg": 21.34,
+            "max": 34
+          },
+          "particles": {
+            "avg": 70.21,
+            "max": 150
+          },
+          "effects": {
+            "avg": 0.94,
+            "max": 5
+          }
+        },
+        "boss_forms": [],
+        "laser_fire_share": 0
+      },
+      "sections": {
+        "frames": 683,
+        "total": {
+          "avg": 2.536,
+          "p95": 5.2,
+          "max": 22.4
+        },
+        "bg": {
+          "avg": 1.735,
+          "p95": 3.7,
+          "max": 11.2
+        },
+        "logic": {
+          "avg": 0.128,
+          "p95": 0.2,
+          "max": 12.3
+        },
+        "collision": {
+          "avg": 0.065,
+          "p95": 0.2,
+          "max": 7.6
+        },
+        "draw": {
+          "avg": 0.358,
+          "p95": 0.5,
+          "max": 21.5
+        },
+        "fx": {
+          "avg": 0.199,
+          "p95": 0.3,
+          "max": 21.5
+        },
+        "hud": {
+          "avg": 0.048,
+          "p95": 0.1,
+          "max": 2.7
+        },
+        "other": {
+          "avg": 0.002,
+          "p95": 0,
+          "max": 0.1
+        }
+      },
+      "quality": {
+        "mode": "auto",
+        "level": "high",
+        "emaMs": 20.84,
+        "vsyncMs": 14,
+        "switches": [
+          {
+            "t": 18.6,
+            "from": "ultra",
+            "to": "high",
+            "emaMs": 21.2,
+            "missFrac": 0.244
+          }
+        ]
+      }
+    },
+    {
+      "id": "S4",
+      "label": "ボス戦",
+      "setup": "ボスラッシュ 1 戦目ガーディアン戦（無敵・自動射撃）",
+      "summary": {
+        "frames": 718,
+        "duration_s": 11.98,
+        "fps_avg": 59.8,
+        "fps_1pct_low": 32.3,
+        "frame_ms_avg": 16.71,
+        "frame_ms_max": 43.5,
+        "frame_ms_p95": 17.1,
+        "counts": {
+          "enemies": {
+            "avg": 2.18,
+            "max": 4
+          },
+          "player_bullets": {
+            "avg": 4.72,
+            "max": 8
+          },
+          "enemy_bullets": {
+            "avg": 82.23,
+            "max": 113
+          },
+          "particles": {
+            "avg": 32.8,
+            "max": 74
+          },
+          "effects": {
+            "avg": 0.13,
+            "max": 2
+          }
+        },
+        "boss_forms": [
+          "guardian"
+        ],
+        "laser_fire_share": 0
+      },
+      "sections": {
+        "frames": 718,
+        "total": {
+          "avg": 1.808,
+          "p95": 2.3,
+          "max": 27.8
+        },
+        "bg": {
+          "avg": 0.9,
+          "p95": 1.1,
+          "max": 26.9
+        },
+        "logic": {
+          "avg": 0.114,
+          "p95": 0.2,
+          "max": 2.8
+        },
+        "collision": {
+          "avg": 0.071,
+          "p95": 0.2,
+          "max": 0.8
+        },
+        "draw": {
+          "avg": 0.49,
+          "p95": 0.7,
+          "max": 8.9
+        },
+        "fx": {
+          "avg": 0.165,
+          "p95": 0.3,
+          "max": 8.4
+        },
+        "hud": {
+          "avg": 0.065,
+          "p95": 0.1,
+          "max": 8.4
+        },
+        "other": {
+          "avg": 0.002,
+          "p95": 0,
+          "max": 0.2
+        }
+      },
+      "quality": {
+        "mode": "auto",
+        "level": "ultra",
+        "emaMs": 16.65,
+        "vsyncMs": 16.4,
+        "switches": []
+      }
+    }
+  ]
+}

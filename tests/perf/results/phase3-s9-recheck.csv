@@ -1,0 +1,2 @@
+scenario,label,window_s,fps_avg,fps_1pct_low,frame_ms_avg,frame_ms_max,frame_ms_p95,enemies_avg,enemies_max,pbullets_avg,pbullets_max,ebullets_avg,ebullets_max,particles_avg,particles_max,effects_avg,effects_max,laser_fire_share
+S9,"オープニング再生",11.06,8.5,0.6,117.65,1786.4,173.3,0,0,0,0,0,0,0,0,0,0,0
