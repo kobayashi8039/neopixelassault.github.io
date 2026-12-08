@@ -1484,7 +1484,7 @@ const state = {
   debug: { enabled: false, lastTime: performance.now(), fps: 0 },
 };
 
-const audioState = { ctx: null, unlocked: false, resumeSeq: 0, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null, bgmPool: {}, bgmCurrentKey: null };
+const audioState = { ctx: null, unlocked: false, resumeSeq: 0, bgmTimer: null, bgmStep: 0, bgmAudio: null, bgmUnavailable: false, seGain: null, bgmGain: null, bgmPool: {}, bgmCurrentKey: null };
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
 function detectTouchDevice() {
@@ -1517,7 +1517,9 @@ function getAudioContext() {
 // soundEnabled off, BGM stops and playSfx never runs at all.
 // SFX route through one persistent master GainNode so a slider
 // move re-levels every future sound the moment it is dragged;
-// the BGM element's own volume is re-set on the same call.
+// the BGM bus is re-levelled on the same call — through its
+// WebAudio master gain for routed tracks (the only level iOS
+// honours), the element volume on the unrouted fallback path.
 const BGM_BASE_VOLUME = 0.35;
 
 function volumeFactor(pct) {
@@ -1538,7 +1540,10 @@ function getSeGain() {
 function applyVolumeSettings() {
   // Round 24: every pooled BGM element (the audible track plus any
   // track still fading out) is re-levelled from its fade level, so
-  // the slider tracks a crossfade in progress too.
+  // the slider tracks a crossfade in progress too. Routed tracks
+  // are levelled through their WebAudio gains (see routeBgmEntry);
+  // the master gain carries the slider level, so a drag re-levels
+  // every routed track — current and future — at once.
   updateBgmVolumes();
   if (audioState.seGain && audioState.ctx) audioState.seGain.gain.value = volumeFactor(state.settings.seVolume);
 }
@@ -1865,8 +1870,19 @@ const perfProbe = {
 // preload='auto'; the rest use preload='metadata' until first
 // needed). Fades are driven by tickBgmFade() from the frame loop —
 // no extra timers — stepping each element's fade level toward its
-// target; the element volume is always slider level x fade level,
+// target; the effective level is always slider level x fade level,
 // so the Round 18 BGM slider and the mute compose with crossfades.
+//
+// Real-device fix (26.0.0): the level used to be applied ONLY via
+// HTMLAudioElement.volume — which iOS Safari ignores (on iOS the
+// media volume is hardware-controlled and the property is not
+// settable), so the BGM slider moved and persisted but changed
+// nothing audible on iPhone. Each element is therefore routed
+// through WebAudio — MediaElementSource -> per-track gain (the
+// fade level) -> BGM master gain (BASE x slider) -> destination —
+// and updateBgmVolumes() drives those gains. The element-volume
+// path remains as the fallback for browsers where routing is
+// unavailable, with identical math.
 //
 // Failure handling mirrors the old single-track contract, per
 // track: a track that errors (e.g. 404) is marked failed and the
@@ -1889,6 +1905,49 @@ function bgmTargetVolume() {
   return BGM_BASE_VOLUME * volumeFactor(state.settings.bgmVolume);
 }
 
+// The BGM master gain: BASE x the Round 18 slider factor, shared
+// by every routed track so a slider move (or a persisted value at
+// boot) re-levels the whole BGM bus at once — including tracks
+// created later, which join the bus at creation time.
+function getBgmMasterGain() {
+  const audioCtx = getAudioContext();
+  if (!audioState.bgmGain) {
+    audioState.bgmGain = audioCtx.createGain();
+    audioState.bgmGain.connect(audioCtx.destination);
+  }
+  audioState.bgmGain.gain.value = bgmTargetVolume();
+  return audioState.bgmGain;
+}
+
+// Route one pooled element through WebAudio (see the Round 24
+// header): MediaElementSource -> per-track gain -> master gain.
+// Best-effort by design: createMediaElementSource may be missing
+// or throw (an element can only be routed once; a fake/swapped
+// context in tests lacks the factory), and any failure leaves the
+// entry on the element-volume fallback with entry.gain null.
+// Once routed, the element's own volume is pinned to 1 — from
+// then on the gains are the only level control, which is exactly
+// what makes the slider work on iOS.
+function routeBgmEntry(entry) {
+  if (entry.source) return true;
+  try {
+    const audioCtx = getAudioContext();
+    if (!audioCtx || typeof audioCtx.createMediaElementSource !== 'function'
+      || typeof audioCtx.createGain !== 'function') return false;
+    const gain = audioCtx.createGain();
+    gain.gain.value = entry.level;
+    const source = audioCtx.createMediaElementSource(entry.el);
+    source.connect(gain);
+    gain.connect(getBgmMasterGain());
+    entry.source = source;
+    entry.gain = gain;
+    entry.el.volume = 1;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function getBgmTrack(key) {
   let entry = audioState.bgmPool[key];
   if (entry) return entry;
@@ -1897,11 +1956,13 @@ function getBgmTrack(key) {
   el.preload = key === 'title' ? 'auto' : 'metadata';
   el.playsInline = true;
   el.volume = 0;
-  entry = { el, failed: false, level: 0, target: 0, playing: false, pendingPlay: false };
+  entry = { el, failed: false, level: 0, target: 0, playing: false, pendingPlay: false, source: null, gain: null, hiddenPaused: false, playDeferred: false };
   el.addEventListener('error', () => {
     entry.failed = true;
     entry.playing = false;
     entry.pendingPlay = false;
+    entry.hiddenPaused = false;
+    entry.playDeferred = false;
     if (key === 'stage') audioState.bgmUnavailable = true;
     if (audioState.bgmCurrentKey === key) {
       audioState.bgmCurrentKey = null;
@@ -1916,9 +1977,14 @@ function getBgmTrack(key) {
 
 function updateBgmVolumes() {
   const base = bgmTargetVolume();
+  // The master gain carries the slider level for every routed
+  // track at once (present and future); unrouted entries keep the
+  // element-volume math below.
+  if (audioState.bgmGain && audioState.ctx) audioState.bgmGain.gain.value = base;
   for (const key of Object.keys(audioState.bgmPool)) {
     const entry = audioState.bgmPool[key];
-    entry.el.volume = base * entry.level;
+    if (entry.gain) entry.gain.gain.value = entry.level;
+    else entry.el.volume = base * entry.level;
   }
 }
 
@@ -1932,10 +1998,33 @@ function desiredBgmKey() {
 }
 
 function playBgmEntry(key, entry) {
+  // Route through WebAudio before the element can become audible,
+  // so the slider-driven gains govern it from the first sample
+  // (the iOS volume fix above). No-op once routed / on fallback.
+  routeBgmEntry(entry);
+  // Background guard (real-device fix): a sync that lands while
+  // the page is hidden must not START media playback — iOS would
+  // happily keep it playing behind the home screen. The start is
+  // deferred instead (entry.playDeferred); resumeBgmAfterBackground()
+  // performs it when the page returns (or on the next gesture).
+  // `playing` is deliberately left false here, so if that deferred
+  // play() is later rejected (no gesture yet), the ordinary sync
+  // retry path still works — nothing wedges.
+  if (document.hidden) {
+    entry.hiddenPaused = true;
+    entry.playDeferred = true;
+    return;
+  }
   entry.pendingPlay = true;
   entry.el.play().then(() => {
     entry.pendingPlay = false;
     entry.playing = true;
+    // The play() raced a trip to the background and won: park the
+    // element immediately and owe it the same resume as above.
+    if (document.hidden) {
+      entry.el.pause();
+      entry.hiddenPaused = true;
+    }
     // A real track is audible: the synth fallback stands down.
     if (audioState.bgmTimer) {
       clearInterval(audioState.bgmTimer);
@@ -2026,6 +2115,11 @@ function ensureAudio() {
   const audioCtx = getAudioContext();
   if (audioCtx.state === 'running') {
     audioState.unlocked = true;
+    // Gesture recovery for the background BGM pause: if the
+    // programmatic resume on returning to the foreground was
+    // rejected, this tap is the next chance to restart exactly
+    // the tracks we parked (a no-op when none are parked).
+    resumeBgmAfterBackground();
     return;
   }
   if (audioCtx.state !== 'suspended' && audioCtx.state !== 'interrupted') return;
@@ -2036,6 +2130,7 @@ function ensureAudio() {
     p.then(() => {
       if (audioState.resumeSeq === attempt && audioCtx.state === 'running') {
         audioState.unlocked = true;
+        resumeBgmAfterBackground();
       }
     }).catch(() => {
       // Rejected (e.g. iOS demands a user gesture): stay locked;
@@ -2075,19 +2170,61 @@ function startSynthBgmFallback() {
   }, 230);
 }
 
+// Real-device fix (26.0.0): BGM kept playing after the player
+// switched away from the PWA. HTMLAudio elements follow the OS
+// media behaviour, which on iOS means "keep playing in the
+// background" — Phase 5 suspended only the WebAudio context and
+// deliberately left the elements alone, so the (audible) file BGM
+// never stopped. Now hiding the page pauses every element WE
+// started and remembers exactly that (entry.hiddenPaused), and
+// returning resumes only those entries — and only while they are
+// still the live/fading tracks (entry.playing survived; stopBgm,
+// a finished fade-out and the error path all clear it) and sound
+// is still enabled. Fade levels/targets are untouched, so a
+// crossfade in progress simply freezes while hidden (rAF is
+// stopped anyway) and continues on return — the fade driver can
+// never resurrect a parked track, because it never calls play().
+function pauseBgmForBackground() {
+  for (const key of Object.keys(audioState.bgmPool)) {
+    const entry = audioState.bgmPool[key];
+    if (entry.playing && !entry.el.paused) {
+      entry.el.pause();
+      entry.hiddenPaused = true;
+    }
+  }
+}
+
+function resumeBgmAfterBackground() {
+  if (document.hidden) return;
+  for (const key of Object.keys(audioState.bgmPool)) {
+    const entry = audioState.bgmPool[key];
+    if (!entry.hiddenPaused) continue;
+    entry.hiddenPaused = false;
+    const wasDeferred = entry.playDeferred;
+    entry.playDeferred = false;
+    if (!state.settings.soundEnabled) continue; // muted meanwhile: stays silent
+    if (entry.playing || wasDeferred) playBgmEntry(key, entry);
+  }
+}
+
 // Phase 5: a hidden tab needs no live WebAudio render thread —
 // the frame loop is already stopped by rAF, and suspending the
 // context also stops the synth-BGM fallback's node churn at the
-// source. BGM itself is an HTMLAudio element and is deliberately
-// NOT touched: it keeps following the OS/browser media behaviour,
-// exactly as before.
+// source. The file BGM is an HTMLAudio element: originally left
+// to the OS media behaviour, it is now paused explicitly (see
+// pauseBgmForBackground above) because that behaviour kept it
+// playing behind the iOS home screen.
 // Review R01: the return to the foreground is itself a resume
 // trigger via ensureAudio() (state-driven, see above). On iOS
 // the attempt may be rejected outside a user gesture — that is
 // tolerated, and the next gesture retries; a full reload is
-// never required.
+// never required. The same applies to the BGM elements: if the
+// programmatic resume on return is rejected, ensureAudio()'s
+// gesture path re-runs resumeBgmAfterBackground() on the next
+// tap, so no reload is needed there either.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    pauseBgmForBackground();
     const actx = audioState.ctx;
     if (actx && actx.state === 'running' && typeof actx.suspend === 'function') {
       // Invalidate any in-flight resume bookkeeping (R01 race
@@ -2099,7 +2236,15 @@ document.addEventListener('visibilitychange', () => {
     return;
   }
   if (audioState.ctx) ensureAudio();
+  resumeBgmAfterBackground();
 });
+
+// Belt-and-braces for the same fix: pagehide also fires where
+// visibilitychange may not (bfcache teardown, some iOS app-
+// switcher paths); pageshow is the matching return signal when
+// the document never went through a hidden state we observed.
+window.addEventListener('pagehide', pauseBgmForBackground);
+window.addEventListener('pageshow', () => { resumeBgmAfterBackground(); });
 
 function stopBgm() {
   // Round 24: hard stop — every pooled element is paused and
@@ -2111,6 +2256,8 @@ function stopBgm() {
     entry.level = 0;
     entry.playing = false;
     entry.pendingPlay = false;
+    entry.hiddenPaused = false;
+    entry.playDeferred = false;
     entry.el.pause();
     entry.el.currentTime = 0;
   }
