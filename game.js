@@ -1956,13 +1956,14 @@ function getBgmTrack(key) {
   el.preload = key === 'title' ? 'auto' : 'metadata';
   el.playsInline = true;
   el.volume = 0;
-  entry = { el, failed: false, level: 0, target: 0, playing: false, pendingPlay: false, source: null, gain: null, hiddenPaused: false, playDeferred: false };
+  entry = { el, failed: false, level: 0, target: 0, playing: false, pendingPlay: false, source: null, gain: null, hiddenPaused: false, playDeferred: false, resumeAttempt: 0 };
   el.addEventListener('error', () => {
     entry.failed = true;
     entry.playing = false;
     entry.pendingPlay = false;
     entry.hiddenPaused = false;
     entry.playDeferred = false;
+    entry.resumeAttempt = 0;
     if (key === 'stage') audioState.bgmUnavailable = true;
     if (audioState.bgmCurrentKey === key) {
       audioState.bgmCurrentKey = null;
@@ -1997,7 +1998,16 @@ function desiredBgmKey() {
   return state.stage % 2 === 0 ? 'descent' : 'stage';
 }
 
-function playBgmEntry(key, entry) {
+// onSettled (optional, used by the background-resume path) is
+// called exactly once with the play attempt's outcome:
+//   'playing'  — play() resolved and the element stayed live;
+//   'reparked' — the page was (or became) hidden, so the start
+//                was deferred / the element parked again and
+//                the resume debt is still owed;
+//   'rejected' — play() rejected with NotAllowedError /
+//                AbortError: transient, safe to retry later;
+//   'failed'   — any other rejection; the entry is failed.
+function playBgmEntry(key, entry, onSettled) {
   // Route through WebAudio before the element can become audible,
   // so the slider-driven gains govern it from the first sample
   // (the iOS volume fix above). No-op once routed / on fallback.
@@ -2013,6 +2023,7 @@ function playBgmEntry(key, entry) {
   if (document.hidden) {
     entry.hiddenPaused = true;
     entry.playDeferred = true;
+    if (onSettled) onSettled('reparked');
     return;
   }
   entry.pendingPlay = true;
@@ -2021,20 +2032,26 @@ function playBgmEntry(key, entry) {
     entry.playing = true;
     // The play() raced a trip to the background and won: park the
     // element immediately and owe it the same resume as above.
+    let reparked = false;
     if (document.hidden) {
       entry.el.pause();
       entry.hiddenPaused = true;
+      reparked = true;
     }
     // A real track is audible: the synth fallback stands down.
     if (audioState.bgmTimer) {
       clearInterval(audioState.bgmTimer);
       audioState.bgmTimer = null;
     }
+    if (onSettled) onSettled(reparked ? 'reparked' : 'playing');
   }).catch((err) => {
     entry.pendingPlay = false;
     // NotAllowedError: no gesture yet — retry on the next sync.
     // AbortError: a pause/stop raced the play — also transient.
-    if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) return;
+    if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+      if (onSettled) onSettled('rejected');
+      return;
+    }
     entry.failed = true;
     if (key === 'stage') audioState.bgmUnavailable = true;
     if (audioState.bgmCurrentKey === key) {
@@ -2043,6 +2060,7 @@ function playBgmEntry(key, entry) {
       entry.level = 0;
       syncBgmPlayback();
     }
+    if (onSettled) onSettled('failed');
   });
 }
 
@@ -2177,13 +2195,14 @@ function startSynthBgmFallback() {
 // deliberately left the elements alone, so the (audible) file BGM
 // never stopped. Now hiding the page pauses every element WE
 // started and remembers exactly that (entry.hiddenPaused), and
-// returning resumes only those entries — and only while they are
-// still the live/fading tracks (entry.playing survived; stopBgm,
-// a finished fade-out and the error path all clear it) and sound
-// is still enabled. Fade levels/targets are untouched, so a
-// crossfade in progress simply freezes while hidden (rAF is
-// stopped anyway) and continues on return — the fade driver can
-// never resurrect a parked track, because it never calls play().
+// returning resumes only those entries — and only while the
+// resume is still wanted when the attempt is made (see
+// bgmResumeWanted / resumeBgmAfterBackground below; stopBgm and
+// the error path also clear the flag directly). Fade levels/
+// targets are untouched, so a crossfade in progress simply
+// freezes while hidden (rAF is stopped anyway) and continues on
+// return — the fade driver can never resurrect a parked track,
+// because it never calls play().
 function pauseBgmForBackground() {
   for (const key of Object.keys(audioState.bgmPool)) {
     const entry = audioState.bgmPool[key];
@@ -2194,16 +2213,70 @@ function pauseBgmForBackground() {
   }
 }
 
+// Whether a parked entry is STILL owed a resume, re-validated
+// at attempt time rather than park time — the world may have
+// moved on while the page was hidden: the player muted the game,
+// the campaign ending began (it plays in silence), the track
+// errored, or its fade-out completed behind a pagehide park
+// (frames keep running there, so the fade driver can finish and
+// clear `playing` while the park flag survives). A deferred
+// start is owed only while its key is still the live track at
+// an audible target; a parked-while-playing entry only while it
+// is still flagged playing and has not faded fully out.
+function bgmResumeWanted(key, entry) {
+  if (!state.settings.soundEnabled) return false;
+  if (state.ending) return false;
+  if (entry.failed) return false;
+  if (entry.playDeferred) {
+    return audioState.bgmCurrentKey === key && entry.target > 0;
+  }
+  if (!entry.playing) return false;
+  if (entry.target === 0 && entry.level === 0) return false;
+  return true;
+}
+
+// Final-review fix (26.0.0): the resume debt (hiddenPaused /
+// playDeferred) is cleared ONLY once a resume attempt actually
+// gets the element playing. The first version cleared both
+// flags BEFORE calling play(), so when iOS rejected the
+// programmatic resume (NotAllowedError outside a user gesture)
+// the debt was gone and no later gesture could ever retry —
+// the BGM stayed dead until a reload. Now:
+//   - an entry whose intent is no longer wanted (see
+//     bgmResumeWanted) has its debt cancelled outright — any
+//     future desire for that track is re-established by the
+//     normal sync path (switchBgmTo / playBgmEntry), never by
+//     resurrecting the parked element;
+//   - a wanted entry gets exactly one attempt at a time
+//     (entry.resumeAttempt token; a concurrent call is a
+//     no-op, and stopBgm / the error path zero the token so a
+//     stale settle callback can never act);
+//   - 'playing' settles the debt; 'rejected' (NotAllowedError
+//     / AbortError) and 'reparked' keep it, so the next
+//     ensureAudio() gesture — or pageshow / visibility return —
+//     retries; 'failed' keeps it for one more call, whose
+//     intent re-validation then cancels it via entry.failed.
 function resumeBgmAfterBackground() {
   if (document.hidden) return;
   for (const key of Object.keys(audioState.bgmPool)) {
     const entry = audioState.bgmPool[key];
     if (!entry.hiddenPaused) continue;
-    entry.hiddenPaused = false;
-    const wasDeferred = entry.playDeferred;
-    entry.playDeferred = false;
-    if (!state.settings.soundEnabled) continue; // muted meanwhile: stays silent
-    if (entry.playing || wasDeferred) playBgmEntry(key, entry);
+    if (entry.resumeAttempt) continue; // attempt already in flight
+    if (!bgmResumeWanted(key, entry)) {
+      entry.hiddenPaused = false;
+      entry.playDeferred = false;
+      continue;
+    }
+    const attempt = (audioState.resumeSeq += 1);
+    entry.resumeAttempt = attempt;
+    playBgmEntry(key, entry, (outcome) => {
+      if (entry.resumeAttempt !== attempt) return; // superseded
+      entry.resumeAttempt = 0;
+      if (outcome === 'playing') {
+        entry.hiddenPaused = false;
+        entry.playDeferred = false;
+      }
+    });
   }
 }
 
@@ -2258,6 +2331,7 @@ function stopBgm() {
     entry.pendingPlay = false;
     entry.hiddenPaused = false;
     entry.playDeferred = false;
+    entry.resumeAttempt = 0;
     entry.el.pause();
     entry.el.currentTime = 0;
   }
