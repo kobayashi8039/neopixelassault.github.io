@@ -19,9 +19,14 @@
 // mirror, dangerous destinations (HOME / repo root / /tmp /
 // symlink to HOME), stale harness copy (check + rebuild),
 // harness DIR mismatch, and Puppeteer unresolvable.
+// R09 adds: foreign (unmanaged) destination refusal, adoption
+// of a verifiable unmarked destination, identical / nested
+// output destinations, and swap evacuation / installation
+// failure safety via an fs.renameSync fault-injection hook
+// loaded only into the child tool process.
 //
 // Prints "N passed, M failed" like the other suites; exit 0 iff
-// all checks pass. Expected count: 32 (kept in sync with the
+// all checks pass. Expected count: 46 (kept in sync with the
 // expect value for stage-qa-env-qa in tools/run-tests.mjs).
 
 import { spawnSync } from 'node:child_process';
@@ -299,6 +304,85 @@ if (fixtureReady) {
     // PUPPETEER_PATH='' falls back to 'puppeteer' via NODE_PATH, which
     // points nowhere here, so the pre-verification must fail.
     check('Puppeteer unresolvable: --check exits non-zero', rp.status !== 0, `status=${rp.status}`);
+  }
+
+  // --- R09: a foreign destination (no marker, content does not
+  // verify) is refused and left byte-for-byte untouched.
+  {
+    const { env } = envFor('foreign', {}, SHARED_CDN);
+    fs.mkdirSync(env.QA_BGM_DIR, { recursive: true });
+    fs.writeFileSync(path.join(env.QA_BGM_DIR, 'keep-me.txt'), 'not staged by the tool\n');
+    const r = runTool([], env);
+    check('foreign destination (no marker, unverifiable): non-zero exit', r.status !== 0, `status=${r.status}`);
+    check('foreign destination left untouched',
+      fs.readFileSync(path.join(env.QA_BGM_DIR, 'keep-me.txt'), 'utf8') === 'not staged by the tool\n'
+        && !fs.existsSync(path.join(env.QA_BGM_DIR, 'bgm-title.mp3')));
+  }
+
+  // --- R09: a verifiable destination without a marker is adopted
+  // (marker written), not silently replaced.
+  {
+    const { env } = envFor('adopt', {}, SHARED_CDN);
+    fs.mkdirSync(env.QA_BGM_DIR, { recursive: true });
+    for (const f of BGM_FILES) fs.copyFileSync(path.join(ROOT, f), path.join(env.QA_BGM_DIR, f));
+    const rc = runTool(['--check'], env);
+    check('adoptable BGM dir: --check reports it as not yet tool-managed',
+      rc.status !== 0 && rc.stdout.includes('not marked as tool-managed'), `status=${rc.status}`);
+    const r = runTool([], env);
+    check('adoption build exits 0 and writes the management marker',
+      r.status === 0 && fs.existsSync(path.join(env.QA_BGM_DIR, '.stage-qa-env-managed.json')), `status=${r.status}`);
+    const rc2 = runTool(['--check'], env);
+    check('--check passes after adoption', rc2.status === 0, `status=${rc2.status}`);
+  }
+
+  // --- R09: the three outputs must be pairwise disjoint.
+  {
+    const { env } = envFor('overlap-same');
+    const same = path.join(TMP, 'overlap-same', 'one-dir');
+    const r = runTool([], { ...env, QA_BGM_DIR: same, QA_CDN_MIRROR: same });
+    check('identical BGM/CDN outputs are refused', r.status !== 0, `status=${r.status}`);
+    check('identical outputs: nothing was created', !fs.existsSync(same));
+    const { env: env2 } = envFor('overlap-nested');
+    const r2 = runTool([], { ...env2, QA_CDN_MIRROR: path.join(env2.QA_BGM_DIR, 'cdn-inside-bgm') });
+    check('nested outputs (CDN inside BGM) are refused', r2.status !== 0, `status=${r2.status}`);
+    check('nested outputs: nothing was created', !fs.existsSync(env2.QA_BGM_DIR));
+  }
+
+  // --- R09: swap failure safety. An fs.renameSync fault-injection
+  // hook is loaded ONLY into the child tool process (NODE_OPTIONS
+  // --require, hook file in this suite's temp dir): 'evacuate'
+  // fails the rename of the original into the backup path,
+  // 'install' fails the rename of the staging dir into place.
+  {
+    const hook = path.join(TMP, 'rename-fail-hook.cjs');
+    fs.writeFileSync(hook, [
+      "const fs = require('node:fs');",
+      'const orig = fs.renameSync;',
+      'fs.renameSync = function (src, dst, ...rest) {',
+      "  const mode = process.env.STAGE_QA_FAIL_RENAME || '';",
+      '  const s = String(src); const d = String(dst);',
+      "  if (mode === 'evacuate' && d.includes('.stage-qa-backup-')) throw new Error('injected evacuation failure');",
+      "  if (mode === 'install' && s.includes('.stage-qa-bgm-')) throw new Error('injected install failure');",
+      '  return orig.call(this, src, dst, ...rest);',
+      '};',
+      '',
+    ].join('\n'));
+    const { env } = envFor('swap-fail', {}, SHARED_CDN);
+    const r0 = runTool([], env);
+    check('swap-failure setup: build exits 0', r0.status === 0, `status=${r0.status}`);
+    // Corrupt one staged file so the next build must swap BGM in.
+    fs.appendFileSync(path.join(env.QA_BGM_DIR, 'bgm-title.mp3'), 'x');
+    const snapshot = () => Object.fromEntries(
+      fs.readdirSync(env.QA_BGM_DIR).sort().map((f) => [f, safeSha(path.join(env.QA_BGM_DIR, f))]));
+    const before = snapshot();
+    const rEvac = runTool([], { ...env, NODE_OPTIONS: `--require ${hook}`, STAGE_QA_FAIL_RENAME: 'evacuate' });
+    check('swap evacuation failure: non-zero exit', rEvac.status !== 0, `status=${rEvac.status}`);
+    check('swap evacuation failure: original directory untouched',
+      JSON.stringify(snapshot()) === JSON.stringify(before));
+    const rInst = runTool([], { ...env, NODE_OPTIONS: `--require ${hook}`, STAGE_QA_FAIL_RENAME: 'install' });
+    check('swap install failure: non-zero exit', rInst.status !== 0, `status=${rInst.status}`);
+    check('swap install failure: original directory restored byte-for-byte',
+      JSON.stringify(snapshot()) === JSON.stringify(before));
   }
 }
 

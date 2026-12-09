@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Neo Pixel Assault — reproducible QA staging setup (v27 Phase 2.5,
-// hardened by the PR #4 review fixes R01–R04, R07).
+// hardened by the PR #4 review fixes R01–R04, R07, and the final
+// fixes R09–R10).
 //
 // Builds the "complete staging environment" that
 // docs/dev-efficiency/testing.md defines, from sources that are
@@ -52,10 +53,12 @@
 //      also verifies the remaining complete-environment
 //      conditions — the external VM harness scripts exist and
 //      point at the staging copy / this checkout, and Puppeteer
-//      is resolvable (NODE_PATH / PUPPETEER_PATH). The new
-//      stage-qa-env-qa suite runs --check as part of run-tests,
-//      so a full-suite PASS requires this pre-verification to
-//      pass too.
+//      is resolvable (NODE_PATH / PUPPETEER_PATH). Since R10,
+//      tools/run-tests.mjs runs this --check against the REAL
+//      environment as an independent pre-gate (suite id
+//      stage-env-gate): a full-suite RESULT: PASS requires the
+//      gate to pass. That is distinct from the stage-qa-env-qa
+//      suite, which is tool QA in isolated temp environments.
 //
 // Safety (R01): every destination is validated BEFORE any
 // write or delete — resolved real path (symlinks followed),
@@ -71,6 +74,20 @@
 // verification failure therefore leaves the existing
 // environment exactly as it was — the old destination is
 // never deleted first.
+//
+// Management boundary (R09): every directory this tool creates
+// carries a marker file (.stage-qa-env-managed.json). A
+// pre-existing destination WITHOUT the marker is replaced
+// only if its content fully verifies against the pins / the
+// checkout — in that case the tool adopts it by writing the
+// marker — and is otherwise REFUSED, untouched: the tool
+// never replaces a directory it does not manage. The three
+// output destinations must also be pairwise disjoint: no two
+// may be identical, and none may contain another. swapIn()
+// tracks its evacuation / installation state explicitly, so
+// a failed evacuation leaves the original directory exactly
+// as it was (an earlier version could delete the original
+// while trying to clean up a swap that never happened).
 //
 // Usage:
 //   node tools/stage-qa-env.mjs [--check]
@@ -242,27 +259,71 @@ function assertManagedDir(p, label) {
   return resolved;
 }
 
+// --- R09: management marker ------------------------------------------
+// A directory is "managed" only if it carries this tool's marker
+// with the matching kind. The marker is written into every staging
+// directory before it is swapped in, and into an adopted directory
+// at adoption time (see destState below).
+const MARKER_NAME = '.stage-qa-env-managed.json';
+function writeMarker(dir, kind) {
+  fs.writeFileSync(path.join(dir, MARKER_NAME), `${JSON.stringify({ tool: 'stage-qa-env', kind, v: 1 })}\n`);
+}
+function markerKind(dir) {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(dir, MARKER_NAME), 'utf8'));
+    return m && m.tool === 'stage-qa-env' ? m.kind : null;
+  } catch {
+    return null;
+  }
+}
+// Classify an existing destination:
+//   absent    — does not exist; the tool may create it
+//   managed   — carries this tool's marker for `kind`
+//   adoptable — no marker, but the content fully verifies, so the
+//               tool may adopt it by writing the marker
+//   foreign   — anything else (no marker and unverifiable content,
+//               a marker for another kind, a non-directory): the
+//               tool must REFUSE to replace it and leave it untouched
+function destState(destDir, kind, contentOk) {
+  if (!fs.existsSync(destDir)) return 'absent';
+  if (!fs.statSync(destDir).isDirectory()) return 'foreign';
+  if (markerKind(destDir) === kind) return 'managed';
+  if (markerKind(destDir) !== null) return 'foreign';
+  return contentOk ? 'adoptable' : 'foreign';
+}
+
 // Swap a fully built + verified staging directory into place.
 // The old destination (if any) is renamed aside first and only
 // removed once the new one is in place; on any failure the old
 // destination is restored, so a failed swap never loses the
 // existing environment.
+//
+// R09: the cleanup is driven by explicit state. The original is
+// deleted ONLY when the new content was actually installed in
+// its place; if the evacuation rename itself fails, nothing at
+// the destination is touched at all.
 function swapIn(stagingDir, destDir, label) {
   const parent = path.dirname(destDir);
-  const backup = fs.mkdtempSync(path.join(parent, '.stage-qa-backup-'));
-  fs.rmdirSync(backup);
-  let movedOld = false;
+  const backup = path.join(parent, `.stage-qa-backup-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  let evacuated = false;
+  let installed = false;
   try {
     if (fs.existsSync(destDir)) {
       fs.renameSync(destDir, backup);
-      movedOld = true;
+      evacuated = true;
     }
     fs.renameSync(stagingDir, destDir);
-    if (movedOld) fs.rmSync(backup, { recursive: true, force: true });
+    installed = true;
+    if (evacuated) fs.rmSync(backup, { recursive: true, force: true });
   } catch (e) {
-    try { if (fs.existsSync(destDir)) fs.rmSync(destDir, { recursive: true, force: true }); } catch { /* best effort */ }
-    try { if (movedOld) fs.renameSync(backup, destDir); } catch { /* best effort */ }
-    throw new Error(`${label} swap failed (${e.message}); existing environment restored`);
+    let restored = !evacuated;
+    if (installed) {
+      try { fs.rmSync(destDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+    if (evacuated) {
+      try { fs.renameSync(backup, destDir); restored = true; } catch { restored = false; }
+    }
+    throw new Error(`${label} swap failed (${e.message}); ${evacuated ? (restored ? 'existing environment restored' : 'RESTORE FAILED — backup left at ' + backup) : 'existing environment left untouched'}`);
   }
 }
 
@@ -411,6 +472,18 @@ try {
   destBgm = assertManagedDir(BGM_DIR, 'QA_BGM_DIR');
   destCdn = assertManagedDir(CDN_MIRROR, 'QA_CDN_MIRROR');
   destHarness = assertManagedDir(NPA_BGM_DIR, 'QA_NPA_BGM_DIR');
+  // R09: the three outputs must be pairwise disjoint — identical
+  // paths, or one output inside another, would let one section's
+  // swap delete or overwrite another section's environment.
+  const outs = [['QA_BGM_DIR', destBgm], ['QA_CDN_MIRROR', destCdn], ['QA_NPA_BGM_DIR', destHarness]];
+  for (let i = 0; i < outs.length; i += 1) {
+    for (let j = i + 1; j < outs.length; j += 1) {
+      const [la, a] = outs[i];
+      const [lb, b] = outs[j];
+      if (a === b) throw new Error(`staging outputs overlap: ${la} and ${lb} resolve to the same directory (${a})`);
+      if (isInside(a, b) || isInside(b, a)) throw new Error(`staging outputs overlap: ${la} (${a}) and ${lb} (${b}) — one contains the other`);
+    }
+  }
 } catch (e) {
   console.log(`  MISSING/STALE: ${e.message}`);
   problems.push(e.message);
@@ -437,8 +510,20 @@ if (!problems.length) {
       const dst = path.join(destBgm, f);
       return fs.existsSync(dst) && sha256File(dst) === BGM_SHA256[f];
     });
-    if (inSync) {
-      note(`ok: all 5 BGM files already staged and hash-verified (via ${bgmVia})`);
+    const state = destState(destBgm, 'bgm', inSync);
+    if (state === 'foreign') {
+      problem(`QA_BGM_DIR exists but is not managed by this tool (no ${MARKER_NAME}) and its content does not verify — refusing to replace it, left untouched: ${BGM_DIR}`);
+    } else if (inSync) {
+      if (state === 'adoptable') {
+        if (checkOnly) {
+          problem(`QA_BGM_DIR content verifies but is not marked as tool-managed — run a build once to adopt it: ${BGM_DIR}`);
+        } else {
+          writeMarker(destBgm, 'bgm');
+          note(`ok: all 5 BGM files already staged and hash-verified (via ${bgmVia}); adopted — management marker written`);
+        }
+      } else {
+        note(`ok: all 5 BGM files already staged and hash-verified (via ${bgmVia})`);
+      }
     } else if (checkOnly) {
       problem('BGM not staged (or stale / hash mismatch) in QA_BGM_DIR');
     } else {
@@ -448,6 +533,7 @@ if (!problems.length) {
         for (const f of BGM_FILES) {
           if (sha256File(path.join(staging, f)) !== BGM_SHA256[f]) throw new Error(`staged BGM hash mismatch: ${f}`);
         }
+        writeMarker(staging, 'bgm');
         swapIn(staging, destBgm, 'BGM staging');
         note(`staged: 5 BGM files (via ${bgmVia}), hashes verified`);
       } catch (e) {
@@ -462,8 +548,20 @@ if (!problems.length) {
 console.log(`[2/3] CDN mirror -> ${CDN_MIRROR} (three@${THREE_VERSION}, tarball SHA-256 pinned)`);
 if (!problems.length) {
   const errs = fs.existsSync(destCdn) ? verifyCdnDir(destCdn) : ['CDN mirror missing'];
-  if (errs.length === 0) {
-    note('ok: mirror present, all 11 CDN_WARMUP_URLS files hash-verified');
+  const state = destState(destCdn, 'cdn', errs.length === 0);
+  if (state === 'foreign') {
+    problem(`QA_CDN_MIRROR exists but is not managed by this tool (no ${MARKER_NAME}) and its content does not verify — refusing to replace it, left untouched: ${CDN_MIRROR}`);
+  } else if (errs.length === 0) {
+    if (state === 'adoptable') {
+      if (checkOnly) {
+        problem(`QA_CDN_MIRROR content verifies but is not marked as tool-managed — run a build once to adopt it: ${CDN_MIRROR}`);
+      } else {
+        writeMarker(destCdn, 'cdn');
+        note('ok: mirror present, all 11 CDN_WARMUP_URLS files hash-verified; adopted — management marker written');
+      }
+    } else {
+      note('ok: mirror present, all 11 CDN_WARMUP_URLS files hash-verified');
+    }
   } else if (checkOnly) {
     for (const e of errs) problem(`CDN mirror: ${e}`);
   } else {
@@ -493,6 +591,7 @@ if (!problems.length) {
         if (!fs.existsSync(stagedPkg)) throw new Error('tarball did not extract a package/ directory');
         const verrs = verifyCdnDir(stagedPkg);
         if (verrs.length) throw new Error(`extracted CDN mirror failed verification: ${verrs.join('; ')}`);
+        writeMarker(stagedPkg, 'cdn');
         swapIn(stagedPkg, destCdn, 'CDN mirror');
         try { fs.rmdirSync(staging); } catch { /* staging is empty after the swap */ }
         note('ok: mirror extracted and all 11 CDN files hash-verified');
@@ -517,8 +616,20 @@ if (!problems.length) {
     const dst = path.join(destHarness, f);
     return fs.existsSync(src) && fs.existsSync(dst) && sameBytes(src, dst);
   }) && SITE_DIRS.every((d) => fs.existsSync(path.join(destHarness, d)));
-  if (inSync) {
-    note('ok: harness staging copy in sync with this checkout');
+  const state = destState(destHarness, 'harness', inSync);
+  if (state === 'foreign') {
+    problem(`QA_NPA_BGM_DIR exists but is not managed by this tool (no ${MARKER_NAME}) and its content does not verify — refusing to replace it, left untouched: ${NPA_BGM_DIR}`);
+  } else if (inSync) {
+    if (state === 'adoptable') {
+      if (checkOnly) {
+        problem(`QA_NPA_BGM_DIR content verifies but is not marked as tool-managed — run a build once to adopt it: ${NPA_BGM_DIR}`);
+      } else {
+        writeMarker(destHarness, 'harness');
+        note('ok: harness staging copy in sync with this checkout; adopted — management marker written');
+      }
+    } else {
+      note('ok: harness staging copy in sync with this checkout');
+    }
   } else if (checkOnly) {
     for (const f of wantFiles) {
       const src = BGM_FILES.includes(f) ? path.join(destBgm, f) : path.join(ROOT, f);
@@ -545,6 +656,7 @@ if (!problems.length) {
         const src = BGM_FILES.includes(f) ? path.join(destBgm, f) : path.join(ROOT, f);
         if (!sameBytes(src, path.join(staging, f))) throw new Error(`staged harness file mismatch: ${f}`);
       }
+      writeMarker(staging, 'harness');
       swapIn(staging, destHarness, 'harness staging copy');
       note(`refreshed: ${wantFiles.length} files + ${SITE_DIRS.join(', ')}/`);
     } catch (e) {
