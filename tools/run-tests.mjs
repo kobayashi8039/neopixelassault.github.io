@@ -30,6 +30,15 @@
 // Tolerances inside suites are never loosened to make this runner
 // green (see docs/dev-efficiency/testing.md).
 //
+// Pre-gate (R10): the first suite, stage-env-gate, runs
+// tools/stage-qa-env.mjs --check against the REAL environment this
+// run will use (the QA_* destinations in the environment). It is
+// an independent gate, not a suite result: if the real
+// environment's prerequisites are missing or stale, the gate is
+// FAIL and the overall result can never be PASS. This is distinct
+// from the stage-qa-env-qa suite, which is tool QA exercised in
+// isolated temp environments.
+//
 // Usage:
 //   node tools/run-tests.mjs [--only <substring>] [--list]
 //
@@ -168,7 +177,11 @@ const branchName = gitOrNull('rev-parse', '--abbrev-ref', 'HEAD') || '(unknown)'
 const headSha = gitOrNull('rev-parse', '--short', 'HEAD') || '(unknown)';
 
 const SUITES = [
-  // Version gates first: cheap, and a mismatch invalidates the rest.
+  // R10 pre-gate: verify the REAL staging environment before any
+  // suite runs against it. A missing/stale prerequisite is a FAIL,
+  // so a run against an incomplete environment is never a PASS.
+  { id: 'stage-env-gate', cmd: ['node', 'tools/stage-qa-env.mjs', '--check'], expect: null, preGate: true, guards: 'real-environment pre-verification: complete staging integrity (stage-qa-env --check)' },
+  // Version gates next: cheap, and a mismatch invalidates the rest.
   { id: 'version-sync', cmd: ['node', 'tests/pwa/check-version-sync.js'], expect: null, guards: 'BUILD_VERSION === CACHE_VERSION' },
   {
     id: 'pwa-version-gate',
@@ -179,7 +192,10 @@ const SUITES = [
     guards: `precache set / version-bump gate vs base ${GATE.base ? GATE.base.slice(0, 12) : '(unresolved)'} [${GATE.how}]`,
   },
   // Tests for the v27 tools themselves (normal + error cases).
-  { id: 'tools-qa', cmd: ['node', 'tests/dev-efficiency/tools-qa.mjs'], expect: 22, guards: 'measure / index / run-tests tooling behavior' },
+  { id: 'tools-qa', cmd: ['node', 'tests/dev-efficiency/tools-qa.mjs'], expect: 25, guards: 'measure / index / run-tests tooling behavior' },
+  // Tests for the QA staging tool itself (PR #4 review R05): normal
+  // + error cases in isolated temp environments.
+  { id: 'stage-qa-env-qa', cmd: ['node', 'tests/dev-efficiency/stage-qa-env-qa.mjs'], expect: 62, guards: 'stage-qa-env safety, BGM/CDN hash gates, harness freshness, management boundary (R09), unmanaged-file preservation + backup-removal separation (final-review F1–F2)' },
   // VM harness (outside repo). Target is fingerprint-verified (R04).
   { id: 'vm-harness-r23', file: path.join(HARNESS_DIR, 'round23-qa', 'r23-harness.js'), expect: 147, harness: true, guards: 'boss rush, upgrades persistence, core logic' },
   { id: 'vm-harness-r24', file: path.join(HARNESS_DIR, 'round24-qa', 'r24-harness.js'), expect: 70, harness: true, guards: 'multi-track BGM selection logic' },
@@ -187,7 +203,7 @@ const SUITES = [
   // Perf / determinism suites (in repo).
   { id: 'quality-qa', cmd: ['node', 'tests/perf/quality-qa.js'], expect: 33, guards: 'adaptive quality presets + migration' },
   { id: 'hz-qa', cmd: ['node', 'tests/perf/hz-qa.js'], expect: 56, guards: 'fixed 60Hz timestep at 30/60/120Hz, hit-stop, fades' },
-  { id: 'rng-qa', cmd: ['node', 'tests/perf/rng-qa.js'], expect: 15, guards: 'draw/logic RNG separation, exact score across Hz/quality' },
+  { id: 'rng-qa', cmd: ['node', 'tests/perf/rng-qa.js'], expect: 19, guards: 'draw/logic RNG separation, exact score across Hz/quality, graze-x20 leak regression (R06)' },
   { id: 'audio-resume-qa', cmd: ['node', 'tests/perf/audio-resume-qa.js'], expect: 11, guards: 'AudioContext resume (R01)' },
   { id: 'audio-device-qa', cmd: ['node', 'tests/perf/audio-device-qa.js'], expect: 31, guards: 'iOS audio: WebAudio gain volume, background pause/resume' },
   { id: 'audio-resume-reject-qa', cmd: ['node', 'tests/perf/audio-resume-reject-qa.js'], expect: 27, guards: 'BGM resume after play() rejection (NotAllowedError/AbortError)' },

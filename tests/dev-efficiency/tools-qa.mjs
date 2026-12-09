@@ -13,13 +13,15 @@
 //     harness target-mismatch FAIL (R04), the hardened static server
 //     end-to-end via a probe harness (R03, symlink containment R21),
 //     the version gate's PR-base comparison (R02), strict gate-base
-//     resolution (R18), and strict CLI parsing (R25)
+//     resolution (R18), strict CLI parsing (R25), and the R10
+//     stage-env pre-gate against the real environment (FAIL on an
+//     empty environment, PASS on a complete one)
 //   - tools/check-pwa-version.mjs: negative case — a precache-set
 //     change with no version bump must be detected, and the same
 //     tree with the bump made must pass (R18)
 //
 // Prints "N passed, M failed" like the other suites; exit 0 iff all
-// checks pass. Expected count: 22 (kept in sync with the expect
+// checks pass. Expected count: 25 (kept in sync with the expect
 // value for tools-qa in tools/run-tests.mjs).
 
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -294,6 +296,67 @@ function indexStdout() {
   } finally {
     fs.rmSync(outLink, { force: true });
     fs.rmSync(inLink, { force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// ---------- run-tests.mjs stage-env pre-gate (R10) ----------
+{
+  // The gate verifies the REAL environment the run will use. With
+  // every QA_* destination pointing at empty temp dirs, the gate
+  // must FAIL and the run must be a FAIL (never a PASS).
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'npa-gate-env-'));
+  const emptyEnv = {
+    QA_BGM_DIR: path.join(tmp, 'bgm'),
+    QA_CDN_MIRROR: path.join(tmp, 'cdn'),
+    QA_NPA_BGM_DIR: path.join(tmp, 'npa'),
+    QA_HARNESS_DIR: path.join(tmp, 'harness'),
+  };
+  const r = run(['tools/run-tests.mjs', '--only', 'stage-env-gate'], { env: emptyEnv });
+  check('run-tests pre-gate FAILs when the real staging environment is missing (R10)',
+    r.status === 1 && /stage-env-gate: FAIL/.test(r.stdout), `status=${r.status}`);
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+{
+  // Positive control: build a complete isolated environment with
+  // the staging tool itself, then the pre-gate alone must PASS.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'npa-gate-ok-'));
+  try {
+    const res = await fetch('https://registry.npmjs.org/three/-/three-0.160.0.tgz');
+    if (!res.ok) throw new Error(`tarball fixture download failed: HTTP ${res.status}`);
+    fs.writeFileSync(path.join(tmp, 'three.tgz'), Buffer.from(await res.arrayBuffer()));
+    const npa = path.join(tmp, 'npa');
+    const harness = path.join(tmp, 'harness');
+    const REAL_HARNESS = process.env.QA_HARNESS_DIR
+      || path.join(os.homedir(), 'workspace', 'goals', 'goal', 'hidden_files');
+    for (const rel of ['round23-qa/r23-harness.js', 'round23-qa/r23-browser-qa.js', 'round24-qa/r24-harness.js', 'round24-qa/r24-regression.js']) {
+      const dst = path.join(harness, rel);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      let text = fs.readFileSync(path.join(REAL_HARNESS, rel), 'utf8');
+      if (rel.endsWith('r24-harness.js')) {
+        text = text.replace(/const\s+DIR\s*=\s*'[^']+'/, `const DIR = '${npa}/'`);
+      }
+      fs.writeFileSync(dst, text);
+    }
+    const NODE_PATH = process.env.NODE_PATH
+      || (fs.existsSync('/home/hatch/qa-tools/node_modules/puppeteer') ? '/home/hatch/qa-tools/node_modules' : '');
+    const env = {
+      QA_BGM_DIR: path.join(tmp, 'bgm'),
+      QA_CDN_MIRROR: path.join(tmp, 'cdn'),
+      QA_NPA_BGM_DIR: npa,
+      QA_HARNESS_DIR: harness,
+      QA_THREE_TARBALL_FILE: path.join(tmp, 'three.tgz'),
+      NODE_PATH,
+    };
+    const build = run(['tools/stage-qa-env.mjs'], { env });
+    check('pre-gate positive control: staging build exits 0', build.status === 0, `status=${build.status}`);
+    const r = run(['tools/run-tests.mjs', '--only', 'stage-env-gate'], { env });
+    check('run-tests pre-gate PASSes against a complete environment (R10)',
+      r.status === 2 && /^PASS\s+stage-env-gate/m.test(r.stdout), `status=${r.status}`);
+  } catch (e) {
+    check('pre-gate positive control: staging build exits 0', false, e.message);
+    check('run-tests pre-gate PASSes against a complete environment (R10)', false, e.message);
+  } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

@@ -6,15 +6,21 @@
 //                    (default: 'puppeteer', resolved via NODE_PATH)
 //   QA_CDN_MIRROR  — directory holding the three@0.160.0 npm
 //                    package layout (build/, examples/jsm/, …).
+//                    This is the package directory itself: any
+//                    safe directory name works (R07), it need not
+//                    end in `package`.
 //                    This sandbox's headless Chromium cannot tunnel
 //                    to cdn.jsdelivr.net, so CDN requests are
 //                    answered from this byte-identical mirror, at
 //                    page level AND at service-worker level.
 //                    (default: <os tmp>/cdn-mirror/package)
 //   QA_BGM_DIR     — directory holding the bgm-*.mp3 files. They
-//                    are live on the site but are not part of this
-//                    branch's tree; stageSite copies them into the
-//                    staged site when the directory exists.
+//                    are tracked in the repo tree (bgm-*.mp3); the
+//                    staging tool (tools/stage-qa-env.mjs) copies
+//                    them from the Git checkout (primary source,
+//                    hash-verified) into this directory, and
+//                    stageSite copies them into the staged site
+//                    when the directory exists.
 //                    (default: <os tmp>/bgm-assets)
 'use strict';
 const fs = require('fs');
