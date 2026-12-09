@@ -113,6 +113,20 @@ async function runCase(hz, quality) {
   const baseline = await page.evaluate((seed) => {
     const inp = document.getElementById('dbgStageInput');
     if (inp) inp.value = '9';
+    // Phase 2.5 root cause (test-side): the five cases share one
+    // browser profile, so daily-mission progress/completion from
+    // an earlier case leaks into the next case's starting state.
+    // A mission that completes mid-window adds
+    // MISSION_REWARD_SCORE (+5000) to that case's score only,
+    // which broke the exact-score premise (the gameplay stream
+    // itself was verified identical: same kills, same graze
+    // count, same purification). Reset the daily state to the
+    // fresh-profile state — what ensureDaily() generates for a
+    // first launch today — so every case starts from identical
+    // state, as this suite's method requires. The mission then
+    // completes (or not) identically in every case.
+    profile.daily = null;
+    ensureDaily();
     window.__reseedRng(seed);
     startDebugStage();
     cancelScene();

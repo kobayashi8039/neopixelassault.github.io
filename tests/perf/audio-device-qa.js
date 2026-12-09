@@ -326,6 +326,15 @@ async function waitFor(page, fn, timeout = 12000) {
       JSON.stringify(muted));
     await page.evaluate(() => {
       state.settings.soundEnabled = true;
+      // Phase 2.5 premise fix (test-side): this case exercises a
+      // mid-run unmute, but the suite never started a run, so
+      // desiredBgmKey() — which keys off state.started — named
+      // the title track and the stage entry this case watches
+      // never restarted. (The suite used to pass only because
+      // an unstaged bgm-title.mp3 fell back to the stage file.)
+      // Establish the started state the case intends: with
+      // stage 1 loaded, the desired track is 'stage'.
+      state.started = true;
       ensureAudio();
       syncBgmPlayback();
     });

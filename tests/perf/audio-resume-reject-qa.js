@@ -264,6 +264,14 @@ const FAKE_RUNNING_CTX_SRC = `
         state.settings.soundEnabled = false;
         syncBgmPlayback();
         state.settings.soundEnabled = true;
+        // Phase 2.5 premise fix (test-side): the product unmute
+        // paths this mimics run mid-run, where state.started is
+        // true and desiredBgmKey() names the stage track. The
+        // suite never started a run, so the sync restarted the
+        // title track instead and the stage entry watched below
+        // never came back. Establish the started state the
+        // sequence intends (stage 1 -> desired 'stage').
+        state.started = true;
         syncBgmPlayback();
       });
       return waitFor(page, () => {
