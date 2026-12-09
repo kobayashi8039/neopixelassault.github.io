@@ -89,9 +89,19 @@ Service Worker は `game.js` 末尾の Round 25 セクションで登録され�
 - 各ステップ冒頭で `gameplayGateOpen()` を再評価し、ゲームオーバー/
   ヒットストップ/スローモ/ステージクリア/選択/紙芝居/幕間/エンディングでは
   進行を止める（R02）。
-- ヒットストップ・スローモ・BGM フェード・背景スクロール等はすべて
-  経過時間（gf）基準。60Hz では従来動作と一致（hz-qa / rng-qa が
-  30/60/120Hz の等価性を厳密値で保証）。
+- **スローモの仕組み（R14 で説明を訂正）**: スローモはステップ内部の
+  進行を遅くするのではない。`state.slowTimer` が残っている間、
+  アキュムレータへの加算が `timeAcc += gf * timeScale`
+  （`timeScale = state.slowScale`）となり、**実時間あたりに実行される
+  60Hz ステップの数が減る**。ステップ内部のタイマー（OVERDRIVE、
+  武器タイマー等）は通常速度のままなので、世界全体が一様に間引かれて
+  進む。スローモの残り時間自体は実時間の gf で減算される。
+- ヒットストップは別機構で、フレーム全体を凍結する（カウンタを gf で
+  減算し、残量が尽きるまでステップも描画更新も止める）。
+- BGM フェード・バナー・背景スクロール等の演出系タイマーは実時間の
+  gf 基準で進み、スローモの影響を受けない（演出は実時間で再生される）。
+  60Hz では従来動作と一致（hz-qa / rng-qa が 30/60/120Hz の等価性を
+  厳密値で保証）。
 - エンティティ配列の掃引は `compactInPlace`（L4523）によるインプレース
   圧縮。filter() の毎ステップ割り当ては排除済み。
 
@@ -102,8 +112,12 @@ Service Worker は `game.js` 末尾の Round 25 セクションで登録され�
 | `neo-pixel-assault-save-v2` | ラン継続セーブ（`SAVE_KEY`、L114） | アップグレードも内包（R22） |
 | `neo-pixel-assault-profile-v1` | 生涯プロフィール（実績・塗装・音量・品質・ボスラッシュ記録） | `loadProfile` が移行を担当 |
 | `neo-pixel-assault-debug-unlock-v1` | デバッグ解放フラグ | コード 8039 / AMETHYST とは別系統 |
-| `neo-pixel-assault-pwa` | PWA 関連の補助状態 | |
-| `neo-pixel-assault-tab-*` | マルチタブ協調（ハートビート） | 一時キー |
+| `neo-pixel-assault-tab-*` | マルチタブ協調（ハートビート） | localStorage の一時キー（接頭辞 `PWA_TAB_HEARTBEAT_PREFIX`、L11027） |
+
+ストレージではない協調チャネル: `neo-pixel-assault-pwa` は
+**BroadcastChannel 名**（L11036）であり、localStorage キーではない
+（初版はキー表に混ぜており R07 で訂正）。タブ間のロールコールと
+インポート完了通知に使う。
 
 セーブ互換の原則: 旧プロフィールは `loadProfile` の移行で読み、
 未知キーは無視する。26.0.0 が書いたプロフィールを 25.0.4 が読んでも
@@ -153,8 +167,16 @@ AUTO はフレーム間隔サンプラ（ミス率としきい値、ヒステリ
 
 | 依存 | バージョン | 用途 | 備考 |
 |---|---|---|---|
-| Three.js | 0.160.0（jsdelivr ピン） | opening.js、opening-demo | importmap で解決。プリキャッシュ対象 |
+| Three.js | 0.160.0（jsdelivr ピン） | opening.js、opening-demo | importmap で解決。SW 分類では任意 CDN ウォームアップ側（下記） |
 | Google Fonts 等 | なし | — | フォントはシステムフォント＋CSS 変数 |
 | BGM (Suno 生成 MP3 ×5 + Untitled) | — | リポジトリ外周（ルート配置） | バイナリのためテキスト push 不可 |
 
 その他の外部ライブラリ依存はない（フレームワーク不使用）。
+
+sw.js のキャッシュ分類（R11 で明記、件数は実数検証済み）:
+
+| 分類 | 件数 | 失敗時の扱い |
+|---|---|---|
+| 必須プリキャッシュ `REQUIRED_PRECACHE_URLS` | 14 | 揃わなければその世代は有効化されない |
+| 任意 CDN ウォームアップ `CDN_WARMUP_URLS`（Three.js 本体＋postprocessing/shaders） | 11 | ベストエフォート。失敗してもインストール・世代有効化は止まらない |
+| 任意メディア `MEDIA_WARMUP_URLS`（`./bgm-title.mp3`） | 1 | ベストエフォート。同上 |

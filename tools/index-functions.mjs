@@ -16,6 +16,29 @@
 // scrubbed). Heuristic, not a full parser — regenerate and diff to
 // detect drift; do not hand-edit the output.
 //
+// Determinism (review fix R08): the output embeds no date and no
+// other run-dependent value, so two runs over the same tree produce
+// byte-identical output and a regeneration diff shows content drift
+// only.
+//
+// Parser limits and dependency-candidate caveats (review fix R09):
+//   - regex literals are not recognized: a literal containing a
+//     quote, backtick, or comment opener can desynchronize the
+//     scrubber for the rest of the file
+//   - template literals: `${ ... }` nesting (including nested
+//     templates) is not tracked — the literal ends at the first
+//     unescaped backtick
+//   - the census sees only line-anchored `function name(` and the
+//     FIRST declarator of each `const|let|var` statement; methods,
+//     getters, destructured declarations, and later declarators of
+//     a multi-declaration statement are missed
+//   - cross-file "dependencies" are name-match candidates: a name
+//     used in a file and defined at another file's top level. Common
+//     words produce false positives, and dynamic access (window[x],
+//     eval, script-order side effects) produces false negatives.
+//     Confirm every edge against the real source before relying on
+//     it. Parser behavior is pinned by tests/dev-efficiency/tools-qa.mjs.
+//
 // Usage: node tools/index-functions.mjs [--stdout]
 
 import fs from 'node:fs';
@@ -122,12 +145,19 @@ for (const [f, a] of perFile) {
   for (const [name, def] of [...used.entries()].sort()) edges.push({ from: f, name, def });
 }
 
-const today = new Date().toISOString().slice(0, 10);
 let md = `# 関数・変数・依存関係 索引（自動生成）
 
-> 生成: \`node tools/index-functions.mjs\`（${today}）。
+> 生成: \`node tools/index-functions.mjs\`。
 > このファイルは自動生成です。手で編集しないでください。
+> 生成結果に日付等の実行依存値は含みません（再生成 diff は内容の差分だけを表します）。
 > パースは簡易トークナイザ（コメント・文字列を除去）によるヒューリスティックです。
+> 制約: 正規表現リテラルは認識しません（引用符・バッククォート・コメント開始記号を
+> 含むリテラルは以降の走査をずらすことがあります）。テンプレートリテラルの
+> \`\${ ... }\` のネストは追跡しません（最初の未エスケープのバッククォートで終了）。
+> 関数・変数の census は行頭の宣言と \`const|let|var\` の最初の宣言子のみが対象で、
+> メソッド・getter・分割代入・2つ目以降の宣言子は取りこぼします。
+> 「ファイル間依存」は名前一致による候補であり、偽陽性（同名ローカル等）と
+> 偽陰性（動的アクセス等）を含みます。依存として扱う前に実コードで確認してください。
 >
 > 読み方の注意:
 > - \`opening.js\` は ES モジュールです。そのトップレベル名はモジュールスコープであり

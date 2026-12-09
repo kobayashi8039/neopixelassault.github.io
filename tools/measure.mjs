@@ -1,20 +1,59 @@
 #!/usr/bin/env node
-// Neo Pixel Assault — code size / complexity measurement (v27 Phase 2).
+// Neo Pixel Assault — code size / complexity measurement (v27 Phase 2,
+// definitions and missing-file handling pinned down by review fix R10).
 //
 // Dependency-free, read-only. Reports per file:
-//   lines        total lines (wc -l equivalent: newline count + final line)
-//   codeLines    lines that are neither blank nor comment-only
-//   functions    named function declarations + const-assigned arrow functions
-//   longestFn    longest top-level function span in lines (brace tracking)
-//   maxDepth     maximum brace nesting depth (complexity proxy)
+//   lines        total lines (newline count, plus 1 if the file does
+//                not end with a newline — `wc -l` counts newlines only,
+//                so a final unterminated line differs by one)
+//   codeLines    for JS: lines that are neither blank nor comment-only
+//                AFTER scrubbing (see below); for other files: non-blank
+//                lines of the raw text
+//   functions    `function name(` declarations + `const|let|var name =
+//                (args) =>` arrow assignments + `= function` assignments
+//                (all nesting levels; methods, getters, and anonymous
+//                callbacks are NOT counted)
+//   longestFn    longest depth-0 `function` span in lines (brace
+//                tracking over the scrubbed source)
+//   maxDepth     maximum brace nesting depth in the scrubbed source
+//                (a complexity proxy, not a cyclomatic complexity)
 //
-// Parsing is a lightweight tokenizer that skips comments and string /
-// template literals. It is a heuristic proxy, not a full parser — good
-// enough for trend tracking, which is what the baseline uses it for.
+// Measured targets:
+//   (default)      the 10 runtime files in DEFAULT_FILES below — this
+//                  is the set behind the baseline table in
+//                  docs/dev-efficiency/baseline.md
+//   --extended     the runtime set + tools/*.mjs|js + tests/**/*.js|mjs
+//   [file ...]     exactly the files named (paths resolve against the
+//                  repo root unless absolute)
 //
-// Usage:
-//   node tools/measure.mjs [--json] [file ...]
-// With no files, measures the main runtime + tools + tests set.
+// Reproduction:
+//   node tools/measure.mjs              # baseline runtime table
+//   node tools/measure.mjs --extended   # extended totals
+//   node tools/measure.mjs --json game.js
+//
+// Missing files: a file named explicitly on the command line that
+// does not exist is reported as `MISSING: <path>` on stderr and the
+// exit code is 2 (results for the files that do exist are still
+// printed). A missing member of the default/extended set is noted on
+// stderr and skipped without failing — the set is a list of paths
+// this repo is expected to have, and an absent optional member must
+// not break trend measurement on other checkouts.
+//
+// Parsing limits (shared with tools/index-functions.mjs): the
+// scrubber is a lightweight tokenizer that blanks comments and
+// string/template literals while preserving newlines. It is a
+// heuristic proxy, not a full parser:
+//   - regex literals are not recognized: a `/.../ ` literal containing
+//     a quote, backtick, or comment opener can desynchronize the
+//     scrubber for the rest of the file
+//   - template literals: `${ ... }` nesting (including nested
+//     templates) is not tracked — the literal ends at the first
+//     unescaped backtick
+//   - only the first declarator of a multi-declaration statement and
+//     line-anchored declarations are seen by the census regexes
+// Treat the numbers as trend indicators; verify any single value
+// against the real source before acting on it. Parser behavior on
+// these constructs is pinned by tests/dev-efficiency/tools-qa.mjs.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -116,12 +155,41 @@ function measureFile(absPath) {
   };
 }
 
+function collectExtended() {
+  const found = new Set(DEFAULT_FILES);
+  const walk = (dir, prefix) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) walk(path.join(dir, ent.name), rel);
+      else if (/\.(js|mjs)$/.test(ent.name)) found.add(rel);
+    }
+  };
+  for (const top of ['tools', 'tests']) {
+    const abs = path.join(ROOT, top);
+    if (fs.existsSync(abs)) walk(abs, top);
+  }
+  return [...found].sort();
+}
+
 const args = process.argv.slice(2);
 const asJson = args.includes('--json');
-const files = args.filter((a) => a !== '--json');
-const targets = (files.length ? files : DEFAULT_FILES)
-  .map((f) => ({ rel: f, abs: path.isAbsolute(f) ? f : path.join(ROOT, f) }))
-  .filter((t) => fs.existsSync(t.abs));
+const extended = args.includes('--extended');
+const files = args.filter((a) => a !== '--json' && a !== '--extended');
+const explicit = files.length > 0;
+const wanted = explicit ? files : extended ? collectExtended() : DEFAULT_FILES;
+let missingExplicit = 0;
+const targets = [];
+for (const f of wanted) {
+  const abs = path.isAbsolute(f) ? f : path.join(ROOT, f);
+  if (fs.existsSync(abs)) {
+    targets.push({ rel: f, abs });
+  } else if (explicit) {
+    console.error(`MISSING: ${f}`);
+    missingExplicit += 1;
+  } else {
+    console.error(`note: set member not found, skipped: ${f}`);
+  }
+}
 
 const rows = targets.map((t) => ({ file: t.rel, ...measureFile(t.abs) }));
 const totals = rows.reduce((acc, r) => ({
@@ -141,3 +209,5 @@ if (asJson) {
   }
   console.log(`${pad('TOTAL (listed)', 24)}${padL(totals.lines, 8)}${padL(totals.codeLines, 8)}${padL(totals.functions, 7)}`);
 }
+
+if (missingExplicit > 0) process.exit(2);
