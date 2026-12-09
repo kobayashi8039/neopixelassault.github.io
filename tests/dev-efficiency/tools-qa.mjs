@@ -11,14 +11,18 @@
 //   - tools/run-tests.mjs: --list, no-match error, PARTIAL semantics
 //     for filtered runs (R01), SKIPPED for a missing harness (R01),
 //     harness target-mismatch FAIL (R04), the hardened static server
-//     end-to-end via a probe harness (R03), and the version gate's
-//     PR-base comparison (R02)
+//     end-to-end via a probe harness (R03, symlink containment R21),
+//     the version gate's PR-base comparison (R02), strict gate-base
+//     resolution (R18), and strict CLI parsing (R25)
+//   - tools/check-pwa-version.mjs: negative case — a precache-set
+//     change with no version bump must be detected, and the same
+//     tree with the bump made must pass (R18)
 //
 // Prints "N passed, M failed" like the other suites; exit 0 iff all
-// checks pass. Expected count: 17 (kept in sync with the expect
+// checks pass. Expected count: 22 (kept in sync with the expect
 // value for tools-qa in tools/run-tests.mjs).
 
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -160,6 +164,60 @@ function indexStdout() {
     `status=${r.status}`);
 }
 {
+  const r = run(['tools/run-tests.mjs', '--only', 'pwa-version-gate'], { env: { QA_VERSION_BASE: 'HEAD' } });
+  check('run-tests refuses a gate base that resolves to HEAD itself (R18)',
+    r.status === 1 && r.stdout.includes('resolves to HEAD itself'), `status=${r.status}`);
+}
+{
+  const r = run(['tools/run-tests.mjs', '--only', 'pwa-version-gate'], { env: { QA_VERSION_BASE: 'refs/heads/npa-no-such-ref' } });
+  check('run-tests fails loudly when the gate base cannot be resolved (R18)',
+    r.status === 1 && r.stdout.includes('does not resolve to a commit'), `status=${r.status}`);
+}
+{
+  const r = run(['tools/run-tests.mjs', '--bogus']);
+  check('run-tests unknown CLI argument is a usage error, exit 64 (R25)',
+    r.status === 64 && r.stderr.includes('usage:'), `status=${r.status}`);
+}
+{
+  // Negative case for the version gate itself (R18): in a scratch
+  // git repo, change a precached file's bytes without bumping and
+  // the gate must FAIL; bump both constants and it must PASS. This
+  // proves the gate detects a missed bump instead of only checking
+  // that the two constants are equal.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'npa-gate-neg-'));
+  try {
+    const repo = path.join(tmp, 'repo');
+    fs.mkdirSync(repo);
+    const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+    git('init', '-q');
+    git('config', 'user.email', 'tools-qa@example.invalid');
+    git('config', 'user.name', 'tools-qa');
+    for (const f of ['sw.js', 'game.js']) fs.copyFileSync(path.join(ROOT, f), path.join(repo, f));
+    git('add', '-A');
+    git('commit', '-q', '-m', 'base');
+    const base = git('rev-parse', 'HEAD').trim();
+    const gate = () => run(['tools/check-pwa-version.mjs', '--root', repo, '--base', base]);
+    fs.appendFileSync(path.join(repo, 'game.js'), '\n// tools-qa negative case: bytes change, no bump\n');
+    const miss = gate();
+    check('version gate detects a precache change with no bump (R18 negative)',
+      miss.status === 1 && `${miss.stdout}\n${miss.stderr}`.includes('CACHE_VERSION stayed'),
+      `status=${miss.status}`);
+    const bump = (file, name) => {
+      const p = path.join(repo, file);
+      const src = fs.readFileSync(p, 'utf8');
+      const m = new RegExp(`const ${name} = '([0-9]+)\\.([0-9]+)\\.([0-9]+)';`).exec(src);
+      fs.writeFileSync(p, src.replace(m[0], `const ${name} = '${m[1]}.${m[2]}.${Number(m[3]) + 1}';`));
+    };
+    bump('game.js', 'BUILD_VERSION');
+    bump('sw.js', 'CACHE_VERSION');
+    const okRun = gate();
+    check('version gate passes once the bump is made (R18 positive control)',
+      okRun.status === 0 && okRun.stdout.includes('bumped'), `status=${okRun.status}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+{
   // Stale staging copy: the fake harness would print a full pass if
   // run — the runner must refuse before running it (R04).
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'npa-stale-harness-'));
@@ -201,24 +259,43 @@ function indexStdout() {
   t('dotfile not served', dot.status === 404);
   const post = await fetch(base + '/index.html', { method: 'POST' });
   t('POST rejected', post.status === 405);
+  const esc = await fetch(base + '/tests/dev-efficiency/fixtures/outside-link/secret.txt');
+  t('symlink escape outside root rejected', esc.status === 404);
+  const inl = await fetch(base + '/tests/dev-efficiency/fixtures/inside-link.js');
+  t('symlink staying inside root still served', inl.status === 200);
   console.log(p + ' passed, ' + f + ' failed');
   if (f === 0) console.log('PROBE-OK');
   process.exit(f ? 1 : 0);
 })();
 `;
   fs.writeFileSync(path.join(harnessDir, 'round23-qa', 'r23-browser-qa.js'), probe);
-  const r = run(['tools/run-tests.mjs', '--only', 'r23-browser-qa'], { env: { QA_HARNESS_DIR: harnessDir } });
-  // The probe reports 4 checks against an expectation of 27, so the
-  // suite status is PARTIAL by design (R01 count semantics). The
-  // summary line "PARTIAL r23-browser-qa  4 passed  0 failed" is the
-  // evidence the server behaved: any failed probe assertion would
-  // surface as a failed check and a FAIL status instead (the runner
-  // only prints full suite output on FAIL, so the probe's own
-  // PROBE-OK line is not visible here by design).
-  check('run-tests static server: localhost-only, traversal/dotfile/POST rejected (R03)',
-    /^PARTIAL\s+r23-browser-qa\s+4 passed\s+0 failed/m.test(r.stdout),
-    `status=${r.status}`);
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // R21 fixtures: a symlink inside the served root pointing outside
+  // it, and one pointing back inside. Created only for this probe
+  // run and removed immediately afterwards.
+  const outsideDir = path.join(tmp, 'outside');
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, 'secret.txt'), 'outside-the-root\n');
+  const outLink = path.join(FIX, 'outside-link');
+  const inLink = path.join(FIX, 'inside-link.js');
+  fs.symlinkSync(outsideDir, outLink);
+  fs.symlinkSync(path.join(ROOT, 'game.js'), inLink);
+  try {
+    const r = run(['tools/run-tests.mjs', '--only', 'r23-browser-qa'], { env: { QA_HARNESS_DIR: harnessDir } });
+    // The probe reports 6 checks against an expectation of 27, so the
+    // suite status is PARTIAL by design (R01 count semantics). The
+    // summary line "PARTIAL r23-browser-qa  6 passed  0 failed" is the
+    // evidence the server behaved: any failed probe assertion would
+    // surface as a failed check and a FAIL status instead (the runner
+    // only prints full suite output on FAIL, so the probe's own
+    // PROBE-OK line is not visible here by design).
+    check('run-tests static server: localhost-only, traversal/dotfile/POST rejected (R03), symlink escape rejected (R21)',
+      /^PARTIAL\s+r23-browser-qa\s+6 passed\s+0 failed/m.test(r.stdout),
+      `status=${r.status}`);
+  } finally {
+    fs.rmSync(outLink, { force: true });
+    fs.rmSync(inLink, { force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

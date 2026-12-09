@@ -25,6 +25,7 @@
 //   PARTIAL  no FAIL, but SKIPPED / PARTIAL suites exist, or the run
 //            was filtered with --only         -> exit 2
 //   (no suites matched --only)               -> exit 3
+//   invalid CLI arguments (R25)              -> exit 64 (usage error)
 // "The full suite passes" may only be claimed on RESULT: PASS.
 // Tolerances inside suites are never loosened to make this runner
 // green (see docs/dev-efficiency/testing.md).
@@ -44,9 +45,15 @@
 //                    suites are reported as SKIPPED, never as passed.
 //   QA_VERSION_BASE  git ref used as the PWA version gate's base.
 //                    Default: merge-base(HEAD, origin/main) — the PR
-//                    base point. `--base HEAD` is meaningless (it
-//                    compares the tree with itself) and is never used
-//                    (R02).
+//                    base point. The base is resolved strictly (R18):
+//                    a ref that does not resolve to a commit, or one
+//                    that resolves to HEAD itself, is an error — the
+//                    gate suite is reported FAIL with that error and
+//                    the gate is never invoked without an explicit,
+//                    resolved base (no silent fallback to the gate
+//                    script's own defaults). `--base HEAD` is
+//                    meaningless (it compares the tree with itself)
+//                    and is never used (R02).
 
 import { spawn, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -84,15 +91,37 @@ function gitOrNull(...gitArgs) {
   }
 }
 
-// R02: resolve the version gate's comparison base. The gate compares
-// the current tree against the PR's base point; HEAD itself would
-// compare the tree with its own commit and can never detect a missed
-// bump on a branch.
+// R02/R18: resolve the version gate's comparison base, strictly.
+// The gate compares the current tree against the PR's base point;
+// HEAD itself would compare the tree with its own commit and can
+// never detect a missed bump on a branch, so a base that resolves
+// to HEAD is refused, and a base that cannot be resolved at all is
+// an explicit error — never a silent fallback (the gate script's
+// own defaults, origin/main -> HEAD~1, are for direct invocation
+// only; this runner always passes an explicit resolved base or
+// does not run the gate).
 function resolveGateBase() {
-  if (process.env.QA_VERSION_BASE) return { base: process.env.QA_VERSION_BASE, how: 'env QA_VERSION_BASE' };
+  const head = gitOrNull('rev-parse', 'HEAD');
+  const resolveCommit = (ref) => gitOrNull('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+  if (process.env.QA_VERSION_BASE) {
+    const ref = process.env.QA_VERSION_BASE;
+    const sha = resolveCommit(ref);
+    if (!sha) {
+      return { base: null, how: `env QA_VERSION_BASE=${ref}`, error: `gate base error: QA_VERSION_BASE "${ref}" does not resolve to a commit` };
+    }
+    if (head && sha === head) {
+      return { base: null, how: `env QA_VERSION_BASE=${ref}`, error: `gate base error: QA_VERSION_BASE "${ref}" resolves to HEAD itself — comparing the tree with itself cannot detect a missed bump` };
+    }
+    return { base: sha, how: `env QA_VERSION_BASE=${ref}` };
+  }
   const mb = gitOrNull('merge-base', 'HEAD', 'origin/main');
-  if (mb) return { base: mb, how: 'merge-base(HEAD, origin/main)' };
-  return { base: null, how: 'unresolved' };
+  if (!mb) {
+    return { base: null, how: 'merge-base(HEAD, origin/main)', error: 'gate base error: merge-base(HEAD, origin/main) could not be resolved — fetch origin/main or set QA_VERSION_BASE to the PR base' };
+  }
+  if (head && mb === head) {
+    return { base: null, how: 'merge-base(HEAD, origin/main)', error: 'gate base error: merge-base(HEAD, origin/main) is HEAD itself (the branch has no commits of its own) — there is no PR base to compare against' };
+  }
+  return { base: mb, how: 'merge-base(HEAD, origin/main)' };
 }
 const GATE = resolveGateBase();
 
@@ -143,15 +172,14 @@ const SUITES = [
   { id: 'version-sync', cmd: ['node', 'tests/pwa/check-version-sync.js'], expect: null, guards: 'BUILD_VERSION === CACHE_VERSION' },
   {
     id: 'pwa-version-gate',
-    cmd: GATE.base
-      ? ['node', 'tools/check-pwa-version.mjs', '--base', GATE.base]
-      : ['node', 'tools/check-pwa-version.mjs'],
+    cmd: ['node', 'tools/check-pwa-version.mjs', '--base', GATE.base || '(unresolved)'],
     expect: null,
     gate: true,
+    gateError: GATE.error || null,
     guards: `precache set / version-bump gate vs base ${GATE.base ? GATE.base.slice(0, 12) : '(unresolved)'} [${GATE.how}]`,
   },
   // Tests for the v27 tools themselves (normal + error cases).
-  { id: 'tools-qa', cmd: ['node', 'tests/dev-efficiency/tools-qa.mjs'], expect: 17, guards: 'measure / index / run-tests tooling behavior' },
+  { id: 'tools-qa', cmd: ['node', 'tests/dev-efficiency/tools-qa.mjs'], expect: 22, guards: 'measure / index / run-tests tooling behavior' },
   // VM harness (outside repo). Target is fingerprint-verified (R04).
   { id: 'vm-harness-r23', file: path.join(HARNESS_DIR, 'round23-qa', 'r23-harness.js'), expect: 147, harness: true, guards: 'boss rush, upgrades persistence, core logic' },
   { id: 'vm-harness-r24', file: path.join(HARNESS_DIR, 'round24-qa', 'r24-harness.js'), expect: 70, harness: true, guards: 'multi-track BGM selection logic' },
@@ -183,9 +211,13 @@ const SUITES = [
 //   decoded, resolved, and required to stay inside the root
 //   (encoded traversal included); dotfile segments (.git etc.) are
 //   never served
+// - containment is verified on the REAL path as well (R21): a
+//   symlink inside the root that points outside it is refused,
+//   because the lexical path alone cannot see through symlinks
 // - GET/HEAD only; every failure is a plain 4xx/5xx, never a crash
 function startStaticServer(root, port) {
   const rootResolved = path.resolve(root);
+  const realRoot = fs.realpathSync(rootResolved);
   return new Promise((resolve, reject) => {
     const srv = http.createServer((req, res) => {
       try {
@@ -207,12 +239,23 @@ function startStaticServer(root, port) {
         if (segments.some((s) => s.startsWith('.'))) { res.writeHead(404); res.end(); return; }
         fs.stat(p, (err, st) => {
           if (err || !st.isFile()) { res.writeHead(404); res.end(); return; }
+          // R21: fs.stat follows symlinks, so re-verify containment
+          // on the resolved real path before serving anything.
+          let real;
+          try {
+            real = fs.realpathSync(p);
+          } catch {
+            res.writeHead(404); res.end(); return;
+          }
+          if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
+            res.writeHead(404); res.end(); return;
+          }
           res.writeHead(200, {
             'Content-Type': MIME[path.extname(p).toLowerCase()] || 'application/octet-stream',
             'Content-Length': st.size,
           });
           if (req.method === 'HEAD') { res.end(); return; }
-          const stream = fs.createReadStream(p);
+          const stream = fs.createReadStream(real);
           stream.on('error', () => res.destroy());
           stream.pipe(res);
         });
@@ -248,13 +291,33 @@ async function verifyServedFile(port, urlPath, diskPath) {
   if (!body.equals(disk)) throw new Error(`served content mismatch: ${urlPath} differs from ${path.relative(ROOT, diskPath)} on disk`);
 }
 
+// R25: strict CLI parsing — an unknown argument, or --only without
+// a value, is a usage error (exit 64), never silently ignored.
+const USAGE = 'usage: node tools/run-tests.mjs [--only <substring>] [--list]';
 const args = process.argv.slice(2);
-if (args.includes('--list')) {
+let only = null;
+let listOnly = false;
+for (let i = 0; i < args.length; i += 1) {
+  const a = args[i];
+  if (a === '--list') {
+    listOnly = true;
+  } else if (a === '--only') {
+    const v = args[i + 1];
+    if (v === undefined || v.startsWith('--')) {
+      console.error(`error: --only requires a value\n${USAGE}`);
+      process.exit(64);
+    }
+    only = v;
+    i += 1;
+  } else {
+    console.error(`error: unknown argument "${a}"\n${USAGE}`);
+    process.exit(64);
+  }
+}
+if (listOnly) {
   for (const s of SUITES) console.log(`${s.id}\t${s.guards}`);
   process.exit(0);
 }
-const onlyIdx = args.indexOf('--only');
-const only = onlyIdx >= 0 ? args[onlyIdx + 1] : null;
 
 const selected = SUITES.filter((s) => !only || s.id.includes(only));
 if (only && selected.length === 0) {
@@ -283,6 +346,14 @@ for (const s of selected) {
     console.log(`--- ${s.id}: ${status}${note ? ` (${note})` : ''} (${pass} passed, ${fail} failed, ${secs.toFixed(1)}s)`);
   };
 
+  // R18: a gate whose base could not be resolved strictly is a
+  // FAIL with the error stated — the gate is not invoked at all,
+  // so it can never fall back to comparing against a default ref.
+  if (s.gateError) {
+    console.log(`\n=== ${s.id}: FAIL (${s.gateError})`);
+    record('FAIL', 0, 0, 0, s.gateError);
+    continue;
+  }
   // External harness suites: missing script = SKIPPED (prerequisite
   // absent), never a pass.
   if (!s.cmd && !fs.existsSync(s.file)) {
