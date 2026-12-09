@@ -195,7 +195,7 @@ const SUITES = [
   { id: 'tools-qa', cmd: ['node', 'tests/dev-efficiency/tools-qa.mjs'], expect: 25, guards: 'measure / index / run-tests tooling behavior' },
   // Tests for the QA staging tool itself (PR #4 review R05): normal
   // + error cases in isolated temp environments.
-  { id: 'stage-qa-env-qa', cmd: ['node', 'tests/dev-efficiency/stage-qa-env-qa.mjs'], expect: 46, guards: 'stage-qa-env safety, BGM/CDN hash gates, harness freshness, management boundary (R09)' },
+  { id: 'stage-qa-env-qa', cmd: ['node', 'tests/dev-efficiency/stage-qa-env-qa.mjs'], expect: 62, guards: 'stage-qa-env safety, BGM/CDN hash gates, harness freshness, management boundary (R09), unmanaged-file preservation + backup-removal separation (final-review F1–F2)' },
   // VM harness (outside repo). Target is fingerprint-verified (R04).
   { id: 'vm-harness-r23', file: path.join(HARNESS_DIR, 'round23-qa', 'r23-harness.js'), expect: 147, harness: true, guards: 'boss rush, upgrades persistence, core logic' },
   { id: 'vm-harness-r24', file: path.join(HARNESS_DIR, 'round24-qa', 'r24-harness.js'), expect: 70, harness: true, guards: 'multi-track BGM selection logic' },

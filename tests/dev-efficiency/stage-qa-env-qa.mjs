@@ -24,9 +24,16 @@
 // output destinations, and swap evacuation / installation
 // failure safety via an fs.renameSync fault-injection hook
 // loaded only into the child tool process.
+// The PR #4 final-review conditions add (F1): an unmanaged
+// file mixed into a managed or adoptable destination refuses
+// the rebuild / adoption and is preserved (BGM, CDN mirror,
+// harness copy), and (F2): a backup-removal failure after a
+// successful swap (fs.rmSync fault injection) leaves the NEW
+// environment in place, exits 0, and warns with the leftover
+// backup's location.
 //
 // Prints "N passed, M failed" like the other suites; exit 0 iff
-// all checks pass. Expected count: 46 (kept in sync with the
+// all checks pass. Expected count: 62 (kept in sync with the
 // expect value for stage-qa-env-qa in tools/run-tests.mjs).
 
 import { spawnSync } from 'node:child_process';
@@ -383,6 +390,103 @@ if (fixtureReady) {
     check('swap install failure: non-zero exit', rInst.status !== 0, `status=${rInst.status}`);
     check('swap install failure: original directory restored byte-for-byte',
       JSON.stringify(snapshot()) === JSON.stringify(before));
+  }
+
+  // --- F1: an unmanaged file mixed into a MANAGED BGM dir must
+  // refuse the rebuild (not be deleted along with the backup).
+  {
+    const { env } = envFor('unmanaged-bgm', {}, SHARED_CDN);
+    const r0 = runTool([], env);
+    check('unmanaged-file setup (BGM): build exits 0', r0.status === 0, `status=${r0.status}`);
+    fs.writeFileSync(path.join(env.QA_BGM_DIR, 'my-notes.txt'), 'do not delete\n');
+    fs.appendFileSync(path.join(env.QA_BGM_DIR, 'bgm-title.mp3'), 'x'); // force a rebuild attempt
+    const staleSha = sha256File(path.join(env.QA_BGM_DIR, 'bgm-title.mp3'));
+    const r = runTool([], env);
+    check('unmanaged file in managed BGM dir: rebuild refused (non-zero exit)', r.status !== 0, `status=${r.status}`);
+    check('unmanaged file preserved; stale BGM content left untouched',
+      fs.readFileSync(path.join(env.QA_BGM_DIR, 'my-notes.txt'), 'utf8') === 'do not delete\n'
+        && sha256File(path.join(env.QA_BGM_DIR, 'bgm-title.mp3')) === staleSha);
+  }
+
+  // --- F1: an unmanaged file mixed into an ADOPTABLE BGM dir
+  // (content verifies, no marker) refuses the adoption itself.
+  {
+    const { env } = envFor('adopt-unmanaged', {}, SHARED_CDN);
+    fs.mkdirSync(env.QA_BGM_DIR, { recursive: true });
+    for (const f of BGM_FILES) fs.copyFileSync(path.join(ROOT, f), path.join(env.QA_BGM_DIR, f));
+    fs.writeFileSync(path.join(env.QA_BGM_DIR, 'extra.dat'), 'extra\n');
+    const r = runTool([], env);
+    check('adoption with an unmanaged file mixed in: refused (non-zero exit)', r.status !== 0, `status=${r.status}`);
+    check('adoption refused: no marker written, every file untouched',
+      !fs.existsSync(path.join(env.QA_BGM_DIR, '.stage-qa-env-managed.json'))
+        && fs.readFileSync(path.join(env.QA_BGM_DIR, 'extra.dat'), 'utf8') === 'extra\n'
+        && bgmOk(env.QA_BGM_DIR));
+  }
+
+  // --- F1: an unmanaged file in the CDN mirror refuses the
+  // rebuild and survives; the rest of the mirror is untouched.
+  {
+    const { env } = envFor('unmanaged-cdn');
+    const r0 = runTool([], env);
+    check('unmanaged-file setup (CDN): build exits 0', r0.status === 0, `status=${r0.status}`);
+    if (r0.status === 0) {
+      fs.writeFileSync(path.join(env.QA_CDN_MIRROR, 'keep.txt'), 'mine\n');
+      fs.rmSync(path.join(env.QA_CDN_MIRROR, 'examples', 'jsm', 'shaders', 'OutputShader.js'), { force: true }); // force a rebuild attempt
+      const r = runTool([], env);
+      check('unmanaged file in CDN mirror: rebuild refused (non-zero exit)', r.status !== 0, `status=${r.status}`);
+      check('unmanaged file preserved; mirror otherwise untouched',
+        fs.readFileSync(path.join(env.QA_CDN_MIRROR, 'keep.txt'), 'utf8') === 'mine\n'
+          && !fs.existsSync(path.join(env.QA_CDN_MIRROR, 'examples', 'jsm', 'shaders', 'OutputShader.js'))
+          && fs.existsSync(path.join(env.QA_CDN_MIRROR, 'build', 'three.module.js')));
+    }
+  }
+
+  // --- F1: an unmanaged file in the harness staging copy
+  // refuses the refresh and survives; the stale copy is kept.
+  {
+    const { env } = envFor('unmanaged-harness', {}, SHARED_CDN);
+    const r0 = runTool([], env);
+    check('unmanaged-file setup (harness): build exits 0', r0.status === 0, `status=${r0.status}`);
+    fs.writeFileSync(path.join(env.QA_NPA_BGM_DIR, 'scratch.txt'), 'mine\n');
+    fs.appendFileSync(path.join(env.QA_NPA_BGM_DIR, 'game.js'), '\n// stale\n');
+    const r = runTool([], env);
+    check('unmanaged file in harness copy: refresh refused (non-zero exit)', r.status !== 0, `status=${r.status}`);
+    check('unmanaged file preserved; stale harness copy left untouched',
+      fs.readFileSync(path.join(env.QA_NPA_BGM_DIR, 'scratch.txt'), 'utf8') === 'mine\n'
+        && fs.readFileSync(path.join(env.QA_NPA_BGM_DIR, 'game.js'), 'utf8').endsWith('// stale\n'));
+  }
+
+  // --- F2: backup-removal failure AFTER a successful swap.
+  // An fs.rmSync fault-injection hook (child process only)
+  // makes removing the .stage-qa-backup-* directory throw.
+  // The swap must still succeed: exit 0, the NEW environment
+  // in place, a WARNING naming the leftover backup, and the
+  // backup itself still holding the previous environment.
+  {
+    const hook = path.join(TMP, 'rm-fail-hook.cjs');
+    fs.writeFileSync(hook, [
+      "const fs = require('node:fs');",
+      'const orig = fs.rmSync;',
+      'fs.rmSync = function (p, ...rest) {',
+      "  if (String(p).includes('.stage-qa-backup-')) throw new Error('injected backup-removal failure');",
+      '  return orig.call(this, p, ...rest);',
+      '};',
+      '',
+    ].join('\n'));
+    const { env } = envFor('backup-rm-fail', {}, SHARED_CDN);
+    const r0 = runTool([], env);
+    check('backup-removal-failure setup: build exits 0', r0.status === 0, `status=${r0.status}`);
+    fs.appendFileSync(path.join(env.QA_BGM_DIR, 'bgm-title.mp3'), 'x'); // force a swap
+    const r = runTool([], { ...env, NODE_OPTIONS: `--require ${hook}` });
+    const parent = path.dirname(env.QA_BGM_DIR);
+    const leftovers = fs.readdirSync(parent).filter((n) => n.startsWith('.stage-qa-backup-'));
+    check('backup removal failure: build still exits 0 (warning, not a failure)', r.status === 0, `status=${r.status} out=${(r.stdout + r.stderr).slice(-300)}`);
+    check('backup removal failure: NEW environment is in place (not rolled back)', bgmOk(env.QA_BGM_DIR));
+    check('backup removal failure: warning names the leftover backup location',
+      r.stdout.includes('WARNING') && leftovers.length === 1 && r.stdout.includes(leftovers[0]),
+      `leftovers=${leftovers.join(',')}`);
+    check('backup removal failure: leftover backup still holds the previous environment',
+      leftovers.length === 1 && fs.existsSync(path.join(parent, leftovers[0], 'bgm-title.mp3')));
   }
 }
 

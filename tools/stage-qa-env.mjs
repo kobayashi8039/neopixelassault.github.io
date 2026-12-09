@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Neo Pixel Assault — reproducible QA staging setup (v27 Phase 2.5,
-// hardened by the PR #4 review fixes R01–R04, R07, and the final
-// fixes R09–R10).
+// hardened by the PR #4 review fixes R01–R04, R07, the final
+// fixes R09–R10, and the PR #4 final-review conditions F1–F2
+// (97/100, conditional approval)).
 //
 // Builds the "complete staging environment" that
 // docs/dev-efficiency/testing.md defines, from sources that are
@@ -88,6 +89,18 @@
 // a failed evacuation leaves the original directory exactly
 // as it was (an earlier version could delete the original
 // while trying to clean up a swap that never happened).
+//
+// Final-review conditions (F1–F2): a swap must never make a
+// file this tool does not manage disappear. Before anything
+// is moved, swapIn() compares the existing destination's file
+// set with the incoming staging's: a destination file that the
+// new content does not contain refuses the swap, untouched.
+// Where the managed file set is enumerable up front (BGM,
+// harness copy), adoption applies the same rule — a directory
+// with unmanaged files mixed in is not adopted. And backup
+// removal after a successful install is a separate, non-fatal
+// step: if it fails, the NEW environment stays in place and
+// the leftover backup's location is reported as a warning.
 //
 // Usage:
 //   node tools/stage-qa-env.mjs [--check]
@@ -292,6 +305,18 @@ function destState(destDir, kind, contentOk) {
   return contentOk ? 'adoptable' : 'foreign';
 }
 
+// All files under a directory, as '/'-joined relative paths
+// (files only; a symlink to a directory counts as one entry).
+function listRelFiles(dir, prefix = '') {
+  const out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+    if (ent.isDirectory()) out.push(...listRelFiles(path.join(dir, ent.name), rel));
+    else out.push(rel);
+  }
+  return out;
+}
+
 // Swap a fully built + verified staging directory into place.
 // The old destination (if any) is renamed aside first and only
 // removed once the new one is in place; on any failure the old
@@ -302,9 +327,28 @@ function destState(destDir, kind, contentOk) {
 // deleted ONLY when the new content was actually installed in
 // its place; if the evacuation rename itself fails, nothing at
 // the destination is touched at all.
+//
+// F1: before anything is moved, the existing destination's
+// file set is compared with the incoming staging's. A file
+// that exists at the destination but not in the new content
+// is not managed by this tool, and replacing the directory
+// would delete it along with the backup — so the swap is
+// REFUSED, before any rename, with the directory untouched.
+//
+// F2: removing the backup after a successful install is a
+// separate step AFTER the swap proper. Its failure must not
+// roll anything back: the new environment stays in place and
+// the leftover backup is reported as a warning.
 function swapIn(stagingDir, destDir, label) {
   const parent = path.dirname(destDir);
   const backup = path.join(parent, `.stage-qa-backup-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  if (fs.existsSync(destDir) && fs.statSync(destDir).isDirectory()) {
+    const incoming = new Set(listRelFiles(stagingDir));
+    const stray = listRelFiles(destDir).filter((rel) => !incoming.has(rel));
+    if (stray.length) {
+      throw new Error(`${label}: refusing to replace ${destDir} — it contains ${stray.length} file(s) not managed by this tool (${stray.slice(0, 5).join(', ')}${stray.length > 5 ? ', …' : ''}); remove or move them aside and re-run. The existing directory was left untouched`);
+    }
+  }
   let evacuated = false;
   let installed = false;
   try {
@@ -314,7 +358,6 @@ function swapIn(stagingDir, destDir, label) {
     }
     fs.renameSync(stagingDir, destDir);
     installed = true;
-    if (evacuated) fs.rmSync(backup, { recursive: true, force: true });
   } catch (e) {
     let restored = !evacuated;
     if (installed) {
@@ -324,6 +367,13 @@ function swapIn(stagingDir, destDir, label) {
       try { fs.renameSync(backup, destDir); restored = true; } catch { restored = false; }
     }
     throw new Error(`${label} swap failed (${e.message}); ${evacuated ? (restored ? 'existing environment restored' : 'RESTORE FAILED — backup left at ' + backup) : 'existing environment left untouched'}`);
+  }
+  if (evacuated) {
+    try {
+      fs.rmSync(backup, { recursive: true, force: true });
+    } catch (e) {
+      console.log(`  WARNING: ${label}: the new environment is installed at ${destDir}, but the previous environment's backup could not be removed (${e.message}); it remains at ${backup} and can be deleted manually`);
+    }
   }
 }
 
@@ -510,8 +560,18 @@ if (!problems.length) {
       const dst = path.join(destBgm, f);
       return fs.existsSync(dst) && sha256File(dst) === BGM_SHA256[f];
     });
-    const state = destState(destBgm, 'bgm', inSync);
-    if (state === 'foreign') {
+    // F1: files beyond the managed set (the 5 BGM files + the
+    // marker) disqualify adoption — the tool will not take a
+    // directory under management while it holds files the tool
+    // does not own. (A directory already managed is protected
+    // by the swapIn() file-set guard instead.)
+    const bgmExtras = (fs.existsSync(destBgm) && fs.statSync(destBgm).isDirectory())
+      ? listRelFiles(destBgm).filter((rel) => rel !== MARKER_NAME && !BGM_FILES.includes(rel))
+      : [];
+    const state = destState(destBgm, 'bgm', inSync && bgmExtras.length === 0);
+    if (bgmExtras.length && state !== 'managed') {
+      problem(`QA_BGM_DIR contains file(s) not managed by this tool (${bgmExtras.join(', ')}) — refusing to adopt or replace it, left untouched: ${BGM_DIR}`);
+    } else if (state === 'foreign') {
       problem(`QA_BGM_DIR exists but is not managed by this tool (no ${MARKER_NAME}) and its content does not verify — refusing to replace it, left untouched: ${BGM_DIR}`);
     } else if (inSync) {
       if (state === 'adoptable') {
@@ -616,8 +676,24 @@ if (!problems.length) {
     const dst = path.join(destHarness, f);
     return fs.existsSync(src) && fs.existsSync(dst) && sameBytes(src, dst);
   }) && SITE_DIRS.every((d) => fs.existsSync(path.join(destHarness, d)));
-  const state = destState(destHarness, 'harness', inSync);
-  if (state === 'foreign') {
+  // F1: the managed file set is enumerable here (site files +
+  // BGM + the mirrored directories' checkout contents + the
+  // marker); anything beyond it disqualifies adoption, as in
+  // the BGM section.
+  const harnessExpected = new Set([...wantFiles, MARKER_NAME]);
+  for (const d of SITE_DIRS) {
+    const srcDir = path.join(ROOT, d);
+    if (fs.existsSync(srcDir)) {
+      for (const rel of listRelFiles(srcDir)) harnessExpected.add(`${d}/${rel}`);
+    }
+  }
+  const harnessExtras = (fs.existsSync(destHarness) && fs.statSync(destHarness).isDirectory())
+    ? listRelFiles(destHarness).filter((rel) => !harnessExpected.has(rel))
+    : [];
+  const state = destState(destHarness, 'harness', inSync && harnessExtras.length === 0);
+  if (harnessExtras.length && state !== 'managed') {
+    problem(`QA_NPA_BGM_DIR contains file(s) not managed by this tool (${harnessExtras.join(', ')}) — refusing to adopt or replace it, left untouched: ${NPA_BGM_DIR}`);
+  } else if (state === 'foreign') {
     problem(`QA_NPA_BGM_DIR exists but is not managed by this tool (no ${MARKER_NAME}) and its content does not verify — refusing to replace it, left untouched: ${NPA_BGM_DIR}`);
   } else if (inSync) {
     if (state === 'adoptable') {
