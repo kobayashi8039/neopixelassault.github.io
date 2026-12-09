@@ -180,6 +180,9 @@ const SUITES = [
   },
   // Tests for the v27 tools themselves (normal + error cases).
   { id: 'tools-qa', cmd: ['node', 'tests/dev-efficiency/tools-qa.mjs'], expect: 22, guards: 'measure / index / run-tests tooling behavior' },
+  // Tests for the QA staging tool itself (PR #4 review R05): normal
+  // + error cases in isolated temp environments.
+  { id: 'stage-qa-env-qa', cmd: ['node', 'tests/dev-efficiency/stage-qa-env-qa.mjs'], expect: 32, guards: 'stage-qa-env safety, BGM/CDN hash gates, harness freshness' },
   // VM harness (outside repo). Target is fingerprint-verified (R04).
   { id: 'vm-harness-r23', file: path.join(HARNESS_DIR, 'round23-qa', 'r23-harness.js'), expect: 147, harness: true, guards: 'boss rush, upgrades persistence, core logic' },
   { id: 'vm-harness-r24', file: path.join(HARNESS_DIR, 'round24-qa', 'r24-harness.js'), expect: 70, harness: true, guards: 'multi-track BGM selection logic' },
@@ -187,7 +190,7 @@ const SUITES = [
   // Perf / determinism suites (in repo).
   { id: 'quality-qa', cmd: ['node', 'tests/perf/quality-qa.js'], expect: 33, guards: 'adaptive quality presets + migration' },
   { id: 'hz-qa', cmd: ['node', 'tests/perf/hz-qa.js'], expect: 56, guards: 'fixed 60Hz timestep at 30/60/120Hz, hit-stop, fades' },
-  { id: 'rng-qa', cmd: ['node', 'tests/perf/rng-qa.js'], expect: 15, guards: 'draw/logic RNG separation, exact score across Hz/quality' },
+  { id: 'rng-qa', cmd: ['node', 'tests/perf/rng-qa.js'], expect: 19, guards: 'draw/logic RNG separation, exact score across Hz/quality, graze-x20 leak regression (R06)' },
   { id: 'audio-resume-qa', cmd: ['node', 'tests/perf/audio-resume-qa.js'], expect: 11, guards: 'AudioContext resume (R01)' },
   { id: 'audio-device-qa', cmd: ['node', 'tests/perf/audio-device-qa.js'], expect: 31, guards: 'iOS audio: WebAudio gain volume, background pause/resume' },
   { id: 'audio-resume-reject-qa', cmd: ['node', 'tests/perf/audio-resume-reject-qa.js'], expect: 27, guards: 'BGM resume after play() rejection (NotAllowedError/AbortError)' },
