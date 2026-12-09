@@ -1,0 +1,182 @@
+# アーキテクチャ（v26.0.0 時点）
+
+Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
+`docs/dev-efficiency/index-functions.md` の自動生成索引を参照）。
+
+## 1. 全体像
+
+静的サイト（GitHub Pages）として配信される単一ページゲーム。
+ビルド工程なし。スクリプトタグと ES モジュールの素朴な構成で、
+全モジュールが `game.js` を中心にグローバル名前空間を共有する。
+
+| ファイル | 種別 | 役割 |
+|---|---|---|
+| `index.html` | HTML | シェル、HUD、タイトル/設定 UI、importmap |
+| `styles.css` | CSS | 全スタイル（約1,240行） |
+| `sprites2.js` | classic | スプライト画素データ `SPRITES2_SRC`（約3,000行、ほぼデータ） |
+| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game.js の定義を参照し、フック関数を公開 |
+| `game.js` | classic | ゲーム本体すべて（約11,400行 / トップレベル関数 374 / 変数 325） |
+| `opening.js` | ES module | Three.js オープニング映像（three@0.160.0、CDN ピン留め） |
+| `portraits.js` | classic（遅延） | 紙芝居ポートレート `PORTRAITS`（base64 WebP） |
+| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game.js の lexical binding を共有参照 |
+| `sw.js` | Service Worker | PWA 世代管理・キャッシュ（約760行） |
+
+## 2. 読込順序
+
+`index.html` 末尾のブロッキング読込:
+
+1. `sprites2.js`
+2. `noise-v4.js?v=1`
+3. `game.js?v=noise-v4-1`
+4. インラインスクリプト（小規模）
+5. importmap → `opening.js`（module、Three.js は jsdelivr から）
+
+遅延読込（Round 26 Phase 5、`game.js` の `loadDeferredScript` 周辺）:
+`portraits.js` と `developer-portal.js` はブロッキングから外し、
+動的読込する。失敗時は `online` イベント等で再試行する（R05、
+`tests/perf/deferred-load-qa.js` が保証）。
+
+Service Worker は `game.js` 末尾の Round 25 セクションで登録される。
+
+## 3. game.js の内部構造
+
+単一の `state` オブジェクト（約 L1342〜）が実行時状態の中心。
+永続化は `profile`（生涯記録）と run save（継続用）の2系統。
+
+主要セクション（セクション見出しの行はおおよその位置）:
+
+| 領域 | 場所の目安 | 内容 |
+|---|---|---|
+| 定数・DOM 参照 | L1–180 | HUD 要素、`BOSS_HP_MUL = 100/3` 等 |
+| 浄化/グレイズ基礎定義 | L179– | Round 8 の基礎定数 |
+| アップグレード定義 | L235– / L4695– | `UPGRADE_DEFS`（L250）、選択 UI と適用 |
+| ステージギミック定義 | L397– / L5705– | 残骸・重力・暗黒 |
+| スプライト前処理 | L943– | 起動時にオフスクリーンへ事前描画（描画は drawImage のみ） |
+| 機体定義 | L1248 | `SHIPS`（FALCON/RAPTOR/NOVA/PHANTOM） |
+| 状態 | L1342 | `state` |
+| 描画専用 RNG | L1320/L1340 | `drawRandom()`（mulberry32 系、ロジック RNG と分離＝R04） |
+| 音量設定 | L1512– | Round 18 |
+| 適応品質 | L1564– | `QUALITY_PRESETS`（L1595）、AUTO サンプラ |
+| 性能プローブ | L1763– | perfProbe（無効時ほぼゼロコスト） |
+| BGM | L1856– | マルチトラック＋クロスフェード（下記 §6） |
+| プロフィール/実績 | L2438– | `loadProfile`（L2475）、`ACHIEVEMENTS`（L2537） |
+| 塗装 | L2641– | パレット役割リマップ |
+| デイリーミッション | L2726– | 日付シード（mulberry32、L2758） |
+| デバッグ | L2936– | コード 8039 で解放 |
+| 紙芝居 | L3516– | ポートレート会話 |
+| 敵定義・出現 | L3950 | `ENEMY_DEFS`（L3950） |
+| 浄化/グレイズ実行部 | L4575 / L4654 | `purifySuppress` は NOISE 戦の表示抑制 |
+| ミラ救済 | L4944– | 致命傷回避（再充電つき） |
+| ボス捨て身攻撃 | L4956– | Round 19（残 HP ≤30%） |
+| メテオロス | L5182– | Round 20/21（トライデント要塞） |
+| ヒットストップ/スローモ | L6033– | ボス撃破時のみ（Fix v8b の確定仕様） |
+| ボス形態 | L6183– | `BOSS_FORMS`（L6188）、マザーコア L6245 |
+| ボス部位 | L6375 / L6520 | 腕・ポッド（本体は部位生存中無敵） |
+| NOISE 本体 | L6732– | 3 フェイズ、COMPRESSION で浄化を押し戻す |
+| 敵弾種・攻撃パターン集 | L6934 / L6966 | Round 15/16 |
+| エンディング | L7716– | Round 11 |
+| ボスラッシュ | L7777– | `startBossRush`（L7819） |
+| 背景テーマ | L8325– | AEGIS リング＋テーマ別（crystal/abyss 等） |
+| 浄化背景描画 | L8701 / L8759 | `drawPurifiedBackground`（Round 26 で直接描画化） |
+| メインループ | L9721– | `gameplayGateOpen`（L9721）、`frame`（L9725） |
+| 遅延読込 | L10629– | Phase 5 |
+| PWA | L10703– | 登録・更新・マルチタブ・保存入出力（Round 25） |
+
+## 4. メインループと固定タイムステップ（Round 26 Phase 4）
+
+- `frame(ts)` が rAF タイムスタンプから gf（60Hz フレーム単位）を算出し、
+  アキュムレータで整数ステップを実行（上限 3/フレーム、超過は破棄）。
+- 各ステップ冒頭で `gameplayGateOpen()` を再評価し、ゲームオーバー/
+  ヒットストップ/スローモ/ステージクリア/選択/紙芝居/幕間/エンディングでは
+  進行を止める（R02）。
+- **スローモの仕組み（R14 で説明を訂正）**: スローモはステップ内部の
+  進行を遅くするのではない。`state.slowTimer` が残っている間、
+  アキュムレータへの加算が `timeAcc += gf * timeScale`
+  （`timeScale = state.slowScale`）となり、**実時間あたりに実行される
+  60Hz ステップの数が減る**。ステップ内部のタイマー（OVERDRIVE、
+  武器タイマー等）は通常速度のままなので、世界全体が一様に間引かれて
+  進む。スローモの残り時間自体は実時間の gf で減算される。
+- ヒットストップは別機構で、フレーム全体を凍結する（カウンタを gf で
+  減算し、残量が尽きるまでステップも描画更新も止める）。
+- BGM フェード・バナー・背景スクロール等の演出系タイマーは実時間の
+  gf 基準で進み、スローモの影響を受けない（演出は実時間で再生される）。
+  60Hz では従来動作と一致（hz-qa / rng-qa が 30/60/120Hz の等価性を
+  厳密値で保証）。
+- エンティティ配列の掃引は `compactInPlace`（L4523）によるインプレース
+  圧縮。filter() の毎ステップ割り当ては排除済み。
+
+## 5. 状態とセーブ
+
+| キー | 内容 | 備考 |
+|---|---|---|
+| `neo-pixel-assault-save-v2` | ラン継続セーブ（`SAVE_KEY`、L114） | アップグレードも内包（R22） |
+| `neo-pixel-assault-profile-v1` | 生涯プロフィール（実績・塗装・音量・品質・ボスラッシュ記録） | `loadProfile` が移行を担当 |
+| `neo-pixel-assault-debug-unlock-v1` | デバッグ解放フラグ | コード 8039 / AMETHYST とは別系統 |
+| `neo-pixel-assault-tab-*` | マルチタブ協調（ハートビート） | localStorage の一時キー（接頭辞 `PWA_TAB_HEARTBEAT_PREFIX`、L11027） |
+
+ストレージではない協調チャネル: `neo-pixel-assault-pwa` は
+**BroadcastChannel 名**（L11036）であり、localStorage キーではない
+（初版はキー表に混ぜており R07 で訂正）。タブ間のロールコールと
+インポート完了通知に使う。
+
+セーブ互換の原則: 旧プロフィールは `loadProfile` の移行で読み、
+未知キーは無視する。26.0.0 が書いたプロフィールを 25.0.4 が読んでも
+壊れない（`profile.quality` 追加時に両方向で確認済み）。
+
+## 6. オーディオ
+
+- BGM は HTMLAudio 要素を **WebAudio にルーティング**:
+  要素 → トラック別ゲイン（フェード）→ BGM マスターゲイン
+  （0.35 × スライダー）→ 出力。iOS が `HTMLAudioElement.volume` を
+  無視するため、この経路が音量の実効経路（Round 26 実機バグ修正）。
+  ルーティング不可の環境では要素 volume にフォールバック。
+- SFX は WebAudio 合成（ゲインノード経由）。
+- クロスフェード: `switchBgmTo`（L2067）が約1秒で切替。
+  フェードは `tickBgmFade`（L2098）が gf 基準で駆動。
+- バックグラウンド: visibilitychange / pagehide で自ら開始した要素だけを
+  一時停止し、復帰時に再開。復帰債務は `play()` 成功まで保持し、
+  NotAllowedError / AbortError でも次のジェスチャで再試行する
+  （audio-resume-reject-qa が保証）。ミュート中・フェード完了済みは再開しない。
+- トラック割当: タイトル=bgm-title、ボス=bgm-boss、深淵=bgm-abyss、
+  結晶=bgm-ascension、通常面は Untitled / bgm-descent を面パリティで交互。
+  読込失敗時は Untitled → 合成音の順にフォールバック。
+
+## 7. 適応品質（Round 26 Phase 3）
+
+プリセット ULTRA / HIGH / STANDARD / LIGHT / AUTO。
+効くのは表現のみ（粒子率、星・残骸・塵の量、画面シェイク、グロー）。
+敵数・弾速・当たり判定・難易度には触れない。
+AUTO はフレーム間隔サンプラ（ミス率としきい値、ヒステリシス＋
+4秒クールダウン）で段階を上下する。設定は `profile.quality` に保存し、
+旧 `perfMode` は LIGHT 効力のミラーとして併記される。
+
+## 8. PWA 世代管理（Round 25）
+
+- `sw.js` の `CACHE_VERSION` と `game.js` の `BUILD_VERSION` が同値で
+  1 世代を表す。静的キャッシュは世代別名で、完全な世代だけが有効化
+  マーカーを持ち、配信対象になる。前世代は 1 世代だけ保持し、
+  不完全な新世代のフォールバックに使う。ナビゲーションは
+  `resultingClientId` で世代にピン留めされる。
+- 更新はプレイ中に強制しない（ゲーム内通知→ユーザー操作で適用）。
+- ランタイムキャッシュ（BGM 等）も世代別。世代交代で旧音源は破棄され
+  再取得される（Untitled 差し替え時の確認済み挙動）。
+- 詳細と残存リスクは `docs/pwa.md`、ロールバック手順は
+  `docs/performance/release-26.0.0.md`。
+
+## 9. 外部依存
+
+| 依存 | バージョン | 用途 | 備考 |
+|---|---|---|---|
+| Three.js | 0.160.0（jsdelivr ピン） | opening.js、opening-demo | importmap で解決。SW 分類では任意 CDN ウォームアップ側（下記） |
+| Google Fonts 等 | なし | — | フォントはシステムフォント＋CSS 変数 |
+| BGM (Suno 生成 MP3 ×5 + Untitled) | — | リポジトリ外周（ルート配置） | バイナリのためテキスト push 不可 |
+
+その他の外部ライブラリ依存はない（フレームワーク不使用）。
+
+sw.js のキャッシュ分類（R11 で明記、件数は実数検証済み）:
+
+| 分類 | 件数 | 失敗時の扱い |
+|---|---|---|
+| 必須プリキャッシュ `REQUIRED_PRECACHE_URLS` | 14 | 揃わなければその世代は有効化されない |
+| 任意 CDN ウォームアップ `CDN_WARMUP_URLS`（Three.js 本体＋postprocessing/shaders） | 11 | ベストエフォート。失敗してもインストール・世代有効化は止まらない |
+| 任意メディア `MEDIA_WARMUP_URLS`（`./bgm-title.mp3`） | 1 | ベストエフォート。同上 |
