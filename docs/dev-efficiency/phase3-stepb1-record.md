@@ -86,10 +86,10 @@
   管理対象ステージング（BGM 4.4M / CDN ミラー 33M）以外の
   残骸なし。`stage-qa-env.mjs --check` は完全ステージングを
   確認（実 `game-defs.js` を含む 17 ファイル同期済み）
-- 結果: ****851 件合格・0 失敗・0 skip、RESULT: PASS**
+- 結果: **851 件合格・0 失敗・0 skip、RESULT: PASS**
   （単一 uninterrupted run、wall 1,844.3 秒。初回は pwa-qa8 crash、
-  再実行はランタイム再起動で中断し、いずれも §8 に記録した上で
-  再々実行がこの結果）**
+  再実行はランタイム再起動で中断し、いずれも §6 に記録した上で
+  再々実行がこの結果）
 - ログ: ゴールワークスペース
   `hidden_files/run-tests-stepb1-full.log`
   （SHA-256 `2d7dc6f0742d98a08a26cfd9fb12f8be61875f6117f01bf7501193629619a08f`）
@@ -149,9 +149,9 @@ Step 0 の 5 画面と同じ手順で撮影し、目視比較した
 
 | ファイル | 内容 | SHA-256 |
 |---|---|---|
-| `run-tests-stepb1-full.log` | 全件テスト（再実行） |
+| `run-tests-stepb1-full.log` | 全件テスト（再々実行、PASS） | `2d7dc6f0742d98a08a26cfd9fb12f8be61875f6117f01bf7501193629619a08f` |
 | `run-tests-stepb1-full-qa8fail.log` | 全件テスト初回（pwa-qa8 crash） | `3f657f8f3c99393fffcdf55c8dcf7cc394f58b339f95ac452bc6773b206d0f3f` |
-| `run-tests-stepb1-full-interrupted.log` | 全件テスト再実行（ランタイム再起動で中断） | `48ce414c13b3728924ec970cd86b263d66302a569a9b15210bd155a2858897c7` | `2d7dc6f0742d98a08a26cfd9fb12f8be61875f6117f01bf7501193629619a08f` |
+| `run-tests-stepb1-full-interrupted.log` | 全件テスト再実行（ランタイム再起動で中断） | `48ce414c13b3728924ec970cd86b263d66302a569a9b15210bd155a2858897c7` |
 | `bench-stepb1-run1.json` | bench 1 回目 | `e4adce8133219a7e9d08d154ed076f731f6771eb00d9861d26d083568bc5d356` |
 | `bench-stepb1-run2.json` | bench 2 回目 | `2a97787ec7eacdd1288099d86b955867c920f447446a30cb848b53b943340f43` |
 | `bench-stepb1-run3.json` | bench 3 回目 | `69cd98ed64f067f3d145b8419ca6114519e03f2bb7eaf6466046096a9291b1cf` |
