@@ -213,8 +213,8 @@ const SUITES = [
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
     id: `pwa-qa${n}`,
     cmd: ['node', `tests/pwa/pwa-qa${n}.js`],
-    expect: [26, 11, 26, 28, 50, 31, 26, 34][n - 1],
-    guards: ['install/offline basics', 'update flow', 'save import safety', 'portal/cache isolation', 'multi-tab + rollback', 'version gate + generation fallback', 'generation pinning (resultingClientId)', 'generation mixing with a new module (Phase 3 R14/R16/R17)'][n - 1],
+    expect: [26, 11, 26, 28, 50, 31, 26, 40][n - 1],
+    guards: ['install/offline basics', 'update flow', 'save import safety', 'portal/cache isolation', 'multi-tab + rollback', 'version gate + generation fallback', 'generation pinning (resultingClientId)', 'generation mixing with a new module (Phase 3 R14/R16/R17/R20)'][n - 1],
   })),
   // Browser QA (outside repo). Needs the repo served at 127.0.0.1:8901 —
   // the runner starts a hardened throwaway server for this suite (R03).

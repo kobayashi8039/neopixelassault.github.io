@@ -31,7 +31,22 @@
 // module (a game-defs.js stand-in with its own script tag and
 // precache entry) goes through the same split-shaped generation
 // change, and the fixture neither overwrites the real file nor
-// duplicates its script tag; both bindings end up live.
+// duplicates its script tag; both bindings end up live. (Phase 2
+// was later hardened by R20 — see below.)
+//
+// R20 (Step 0 re-review): phase 2's pre-existing-module stand-in
+// must ALSO use a fixture-only name (qa8-existing-module.js). The
+// first revision named it game-defs.js and wrote it unconditionally
+// — the same collision as R16, one level down: once Step B ships
+// the real game-defs.js and stageSite copies it in, phase 2's
+// setup would overwrite the real module and duplicate its script
+// tag and precache entry. Now every fixture write is guarded
+// (flag 'wx': refuse to overwrite an existing file), phase 2 runs
+// on a site where a real game-defs.js ALREADY exists (planted
+// exactly as Step B will ship it — file, script tag, precache
+// entry — or the repo's own file once it lands), and immutability
+// is judged against the bytes captured BEFORE any fixture write,
+// not against the fixture source constant.
 //
 // R17 (Step 0 review): cache assertions are scoped to the TARGET
 // generation's static cache (neo-pixel-assault-static-<version>,
@@ -57,12 +72,28 @@ const sleep = lib.sleep;
 
 const FIXTURE_FILE = 'qa8-fixture-module.js';
 const FIXTURE_SRC = `'use strict';\n// Fixture module for pwa-qa8 (Phase 3 generation-mixing test).\nconst GAME_DEFS_FIXTURE = { marker: 'gen2-module', version: 1 };\n`;
-// Phase 2 stand-in for a real module that already shipped: the
-// file name IS the real Step B module name on purpose — that is
-// the collision R16 is about — but the content is a marker fixture
-// local to the staged copy.
+// Phase 2 stand-in for a module that already shipped in an
+// earlier generation. Fixture-only name (R20): it must never be
+// a real module name, or phase 2's setup would overwrite the
+// real file once stageSite starts copying it.
+const EXISTING_FILE = 'qa8-existing-module.js';
+const EXISTING_SRC = `'use strict';\n// Pre-existing module stand-in (pwa-qa8 phase 2).\nconst QA8_EXISTING_MODULE = { marker: 'existing-module', version: 1 };\n`;
+// The real Step B module. Phase 2 simulates the post-Step-B tree
+// where this file already exists in the staged site; if the repo
+// itself ships it one day, stageSite copies the real bytes and
+// phase 2 must leave them (and their tag/precache entry) alone.
 const REAL_FILE = 'game-defs.js';
-const REAL_SRC = `'use strict';\n// Stand-in for the real game-defs.js module (pwa-qa8 phase 2).\nconst QA8_REAL_MODULE = { marker: 'real-module', version: 1 };\n`;
+const REAL_SRC = `'use strict';\n// Simulated real game-defs.js as shipped by Step B (pwa-qa8 phase 2).\nconst QA8_REAL_GAME_DEFS = { marker: 'real-game-defs', version: 1 };\n`;
+
+// Guarded fixture write (R20): 'wx' fails if the target already
+// exists, so a fixture can never silently overwrite a real file
+// that stageSite copied into the staged site.
+function writeFixtureGuarded(dir, file, src) {
+  fs.writeFileSync(path.join(dir, file), src, { flag: 'wx' });
+}
+function countOccurrences(text, needle) {
+  return text.split(needle).length - 1;
+}
 
 const GAME_TAG = '<script src="game.js?v=noise-v4-1"></script>';
 const GAME_PRECACHE_LINE = "  './game.js?v=noise-v4-1',";
@@ -159,7 +190,7 @@ async function waitForNotice(page, tries) {
     gen1Info ? `tags=${gen1Info.fixtureTags} cached=${gen1Info.fixtureCached}` : 'no data');
 
   // ---- Publish generation 2: a split-shaped release ---------------
-  fs.writeFileSync(path.join(siteDir, FIXTURE_FILE), FIXTURE_SRC);
+  writeFixtureGuarded(siteDir, FIXTURE_FILE, FIXTURE_SRC);
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
   if (!indexHtml.includes(GAME_TAG)) throw new Error('game.js script tag not found in staged index.html');
   fs.writeFileSync(indexPath, indexHtml.replace(GAME_TAG, `<script src="${FIXTURE_FILE}"></script>\n    ${GAME_TAG}`));
@@ -263,28 +294,61 @@ async function waitForNotice(page, tries) {
   await page.close();
   server.close();
 
-  // ============ Phase 2: a real module already exists (R16) =======
-  // Generation 1 of this site already ships REAL_FILE (stand-in):
-  // its file, its script tag and its precache entry are part of
-  // gen1. The same split-shaped gen2 (fixture + bump) is then
-  // published and applied. The fixture machinery must leave the
-  // real module untouched: no overwrite, no duplicate tag, and
-  // both bindings live in the gen2 page.
+  // ============ Phase 2: real + existing modules (R16/R20) =======
+  // This site already ships BOTH a real game-defs.js (as Step B
+  // will land it: file, script tag, precache entry) and an
+  // earlier-generation module (qa8-existing-module.js stand-in).
+  // The same split-shaped gen2 (fixture + bump) is then published
+  // and applied. The fixture machinery must leave both untouched:
+  // no overwrite, no duplicate tag, no duplicate precache entry,
+  // and all bindings live in the gen2 page.
   const siteDir2 = lib.stageSite();
   const swPath2 = path.join(siteDir2, 'sw.js');
   const indexPath2 = path.join(siteDir2, 'index.html');
   const gamePath2 = path.join(siteDir2, 'game.js');
-  fs.writeFileSync(path.join(siteDir2, REAL_FILE), REAL_SRC);
-  const indexHtml2 = fs.readFileSync(indexPath2, 'utf8');
+
+  // -- The real game-defs.js already exists in this tree. If the
+  // repo does not ship it yet, plant it exactly as Step B will
+  // (guarded write); if stageSite already copied the repo's real
+  // file, keep its bytes as the ground truth and touch nothing.
+  const realPath2 = path.join(siteDir2, REAL_FILE);
+  const realPreExisting = fs.existsSync(realPath2);
+  if (!realPreExisting) writeFixtureGuarded(siteDir2, REAL_FILE, REAL_SRC);
+  const realBytesBefore = fs.readFileSync(realPath2);
+  let indexHtml2 = fs.readFileSync(indexPath2, 'utf8');
   if (!indexHtml2.includes(GAME_TAG)) throw new Error('game.js script tag not found in staged index.html (phase 2)');
-  fs.writeFileSync(indexPath2, indexHtml2.replace(GAME_TAG, `<script src="${REAL_FILE}"></script>\n    ${GAME_TAG}`));
+  if (!indexHtml2.includes(`<script src="${REAL_FILE}"></script>`)) {
+    indexHtml2 = indexHtml2.replace(GAME_TAG, `<script src="${REAL_FILE}"></script>\n    ${GAME_TAG}`);
+    fs.writeFileSync(indexPath2, indexHtml2);
+  }
   const originalSw2 = fs.readFileSync(swPath2, 'utf8');
-  const swGen1Real = originalSw2.replace(
-    GAME_PRECACHE_LINE,
-    `${GAME_PRECACHE_LINE}\n  './${REAL_FILE}',`,
-  );
-  if (!swGen1Real.includes(`'./${REAL_FILE}'`)) throw new Error('failed to add real module to staged precache list (phase 2)');
-  fs.writeFileSync(swPath2, swGen1Real);
+  let swGen1 = originalSw2;
+  if (!swGen1.includes(`'./${REAL_FILE}'`)) {
+    swGen1 = swGen1.replace(GAME_PRECACHE_LINE, `${GAME_PRECACHE_LINE}\n  './${REAL_FILE}',`);
+  }
+  if (!swGen1.includes(`'./${REAL_FILE}'`)) throw new Error('failed to add real module to staged precache list (phase 2)');
+
+  // -- Add the pre-existing-module stand-in (guarded write), its
+  // script tag and its precache entry: generation 1 of phase 2.
+  writeFixtureGuarded(siteDir2, EXISTING_FILE, EXISTING_SRC);
+  const existingBytesBefore = fs.readFileSync(path.join(siteDir2, EXISTING_FILE));
+  indexHtml2 = fs.readFileSync(indexPath2, 'utf8');
+  fs.writeFileSync(indexPath2, indexHtml2.replace(GAME_TAG, `<script src="${EXISTING_FILE}"></script>\n    ${GAME_TAG}`));
+  swGen1 = swGen1.replace(GAME_PRECACHE_LINE, `${GAME_PRECACHE_LINE}\n  './${EXISTING_FILE}',`);
+  if (!swGen1.includes(`'./${EXISTING_FILE}'`)) throw new Error('failed to add existing module to staged precache list (phase 2)');
+  fs.writeFileSync(swPath2, swGen1);
+
+  // -- Guard proof (R20): a second guarded write over an existing
+  // file must refuse and leave the bytes untouched.
+  let guardRefused = false;
+  try {
+    writeFixtureGuarded(siteDir2, EXISTING_FILE, 'overwritten!');
+  } catch (e) {
+    guardRefused = e.code === 'EEXIST';
+  }
+  check('phase2 guarded fixture write refuses to overwrite an existing file',
+    guardRefused && fs.readFileSync(path.join(siteDir2, EXISTING_FILE)).equals(existingBytesBefore));
+
   const { server: server2, base: base2 } = await lib.startStaticServer(siteDir2);
 
   const page2 = await browser.newPage();
@@ -297,35 +361,48 @@ async function waitForNotice(page, tries) {
   await page2.goto(`${base2}/index.html`, { waitUntil: 'networkidle2', timeout: 60000 });
   await sleep(3000);
   const ctlR1 = await lib.waitForControl(page2, V1);
-  check('phase2 gen1 (real module shipped) SW installed and controlling', !!ctlR1, ctlR1 ? ctlR1.names.join(',') : 'no control');
+  check('phase2 gen1 (real + existing modules shipped) SW installed and controlling', !!ctlR1, ctlR1 ? ctlR1.names.join(',') : 'no control');
   const realGen1 = await page2.evaluate(() => ({
-    real: typeof QA8_REAL_MODULE !== 'undefined' ? QA8_REAL_MODULE.marker : null,
+    existing: typeof QA8_EXISTING_MODULE !== 'undefined' ? QA8_EXISTING_MODULE.marker : null,
+    real: typeof QA8_REAL_GAME_DEFS !== 'undefined' ? QA8_REAL_GAME_DEFS.marker : null,
     fixture: typeof GAME_DEFS_FIXTURE,
   })).catch(() => null);
-  check('phase2 gen1 page has the real module live and no fixture yet',
-    !!realGen1 && realGen1.real === 'real-module' && realGen1.fixture === 'undefined',
-    realGen1 ? `real=${realGen1.real} fixture=${realGen1.fixture}` : 'no data');
+  check('phase2 gen1 page has the existing module live and no fixture yet',
+    !!realGen1 && realGen1.existing === 'existing-module' && realGen1.fixture === 'undefined',
+    realGen1 ? `existing=${realGen1.existing} fixture=${realGen1.fixture}` : 'no data');
+  check('phase2 gen1 page has the real game-defs.js binding live',
+    !!realGen1 && (realPreExisting || realGen1.real === 'real-game-defs'),
+    realGen1 ? `real=${realGen1.real} preExisting=${realPreExisting}` : 'no data');
 
-  // Publish the split-shaped gen2 on top of the real-module site.
-  fs.writeFileSync(path.join(siteDir2, FIXTURE_FILE), FIXTURE_SRC);
+  // Publish the split-shaped gen2 on top of the existing site.
+  // Gen2's sw.js derives from gen1's (real + existing precache
+  // entries already present) and adds ONLY the fixture entry, so
+  // no precache entry can be duplicated.
+  writeFixtureGuarded(siteDir2, FIXTURE_FILE, FIXTURE_SRC);
   const indexHtml2b = fs.readFileSync(indexPath2, 'utf8');
   fs.writeFileSync(indexPath2, indexHtml2b.replace(GAME_TAG, `<script src="${FIXTURE_FILE}"></script>\n    ${GAME_TAG}`));
-  // Build gen2's sw.js from the PRISTINE staged sw.js (not from
-  // swGen1Real): reusing the gen1 text would duplicate the
-  // './game-defs.js' precache entry, since the replacement below
-  // re-adds it after the game.js line.
-  const swV2Real = lib.setSwVersion(originalSw2, V2).replace(
+  const swV2Real = lib.setSwVersion(swGen1, V2).replace(
     GAME_PRECACHE_LINE,
-    `${GAME_PRECACHE_LINE}\n  './${REAL_FILE}',\n  './${FIXTURE_FILE}',`,
+    `${GAME_PRECACHE_LINE}\n  './${FIXTURE_FILE}',`,
   );
   if (!swV2Real.includes(`'./${FIXTURE_FILE}'`)) throw new Error('failed to add fixture to staged precache list (phase 2)');
   fs.writeFileSync(swPath2, swV2Real);
   fs.writeFileSync(gamePath2, lib.setBuildVersion(fs.readFileSync(gamePath2, 'utf8'), V2));
 
-  check('phase2 fixture publish does not overwrite the real module file',
-    fs.readFileSync(path.join(siteDir2, REAL_FILE), 'utf8') === REAL_SRC);
-  const realTags = (fs.readFileSync(indexPath2, 'utf8').match(new RegExp(`<script src="${REAL_FILE}"></script>`, 'g')) || []).length;
-  check('phase2 staged index.html keeps exactly one real-module script tag', realTags === 1, `tags=${realTags}`);
+  check('phase2 fixture publish leaves the existing module bytes identical to before',
+    fs.readFileSync(path.join(siteDir2, EXISTING_FILE)).equals(existingBytesBefore));
+  check('phase2 real game-defs.js bytes are identical to before any fixture write',
+    fs.readFileSync(realPath2).equals(realBytesBefore));
+  const indexGen2 = fs.readFileSync(indexPath2, 'utf8');
+  const existingTags = countOccurrences(indexGen2, `<script src="${EXISTING_FILE}"></script>`);
+  check('phase2 staged index.html keeps exactly one existing-module script tag', existingTags === 1, `tags=${existingTags}`);
+  const realTags = countOccurrences(indexGen2, `<script src="${REAL_FILE}"></script>`);
+  check('phase2 staged index.html keeps exactly one real game-defs.js script tag', realTags === 1, `tags=${realTags}`);
+  const swGen2Text = fs.readFileSync(swPath2, 'utf8');
+  const precacheCounts = [REAL_FILE, EXISTING_FILE, FIXTURE_FILE]
+    .map((f) => countOccurrences(swGen2Text, `'./${f}'`));
+  check('phase2 gen2 precache lists real, existing and fixture modules exactly once each',
+    precacheCounts.every((n) => n === 1), `counts=${precacheCounts.join('/')}`);
 
   await page2.evaluate(async () => {
     const reg = await navigator.serviceWorker.getRegistration();
@@ -344,16 +421,20 @@ async function waitForNotice(page, tries) {
   const ctlR2 = await lib.waitForControl(page2, V2);
   check('phase2 gen2 SW installed and controlling', !!ctlR2, ctlR2 ? ctlR2.names.join(',') : 'no control');
   const bothLive = await page2.evaluate(() => ({
-    real: typeof QA8_REAL_MODULE !== 'undefined' ? QA8_REAL_MODULE.marker : null,
+    existing: typeof QA8_EXISTING_MODULE !== 'undefined' ? QA8_EXISTING_MODULE.marker : null,
+    real: typeof QA8_REAL_GAME_DEFS !== 'undefined' ? QA8_REAL_GAME_DEFS.marker : null,
     fixture: typeof GAME_DEFS_FIXTURE !== 'undefined' ? GAME_DEFS_FIXTURE.marker : null,
     build: BUILD_VERSION,
   })).catch(() => null);
-  check('phase2 gen2 page has BOTH the real module and the fixture live',
-    !!bothLive && bothLive.real === 'real-module' && bothLive.fixture === 'gen2-module',
-    bothLive ? `real=${bothLive.real} fixture=${bothLive.fixture}` : 'no data');
+  check('phase2 gen2 page has BOTH the existing module and the fixture live',
+    !!bothLive && bothLive.existing === 'existing-module' && bothLive.fixture === 'gen2-module',
+    bothLive ? `existing=${bothLive.existing} fixture=${bothLive.fixture}` : 'no data');
+  check('phase2 gen2 page still has the real game-defs.js binding live',
+    !!bothLive && (realPreExisting || bothLive.real === 'real-game-defs'),
+    bothLive ? `real=${bothLive.real} preExisting=${realPreExisting}` : 'no data');
   check('phase2 gen2 page reports the new BUILD_VERSION', !!bothLive && bothLive.build === V2, bothLive ? `build=${bothLive.build}` : 'no data');
   const gen2Info2 = await inspectGeneration(page2, V2, FIXTURE_FILE);
-  check('phase2 gen2 static cache contains the fixture (coexisting with the real module)',
+  check('phase2 gen2 static cache contains the fixture (coexisting with real + existing modules)',
     !!gen2Info2 && gen2Info2.staticExists && gen2Info2.fixtureCached === true,
     gen2Info2 ? `exists=${gen2Info2.staticExists}` : 'no data');
   check('no page errors through the coexistence flow (phase 2)', errors2.length === 0, errors2.join(' | '));
