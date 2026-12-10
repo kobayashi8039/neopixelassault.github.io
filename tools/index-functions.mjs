@@ -48,7 +48,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'docs', 'dev-efficiency', 'index-functions.md');
 
-const FILES = ['sprites2.js', 'portraits.js', 'noise-v4.js', 'game.js', 'opening.js', 'developer-portal.js', 'sw.js'];
+const FILES = ['sprites2.js', 'portraits.js', 'noise-v4.js', 'game-defs.js', 'game.js', 'opening.js', 'developer-portal.js', 'sw.js'];
 
 function scrub(src) {
   let out = '';

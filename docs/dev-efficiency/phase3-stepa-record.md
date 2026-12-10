@@ -101,7 +101,7 @@
   `hidden_files/run-tests-stepa-full.log`
   （SHA-256 `b9c39f4d8338b768a3ff19c88c4d39033bcaa55372ecaee9e5d11cebc8c148be`）
 - 実行コード変更ゼロの証明: `git diff bb69d71..HEAD` は
-  docs/dev-efficiency 配下 4 ファイルのみ。プリキャッシュ対象
+  docs/dev-efficiency 配下 5 ファイルのみ。プリキャッシュ対象
   ファイルはバイト単位で無変更であり、版数ゲート
   （`tools/check-pwa-version.mjs --base bb69d71`）も
   26.0.0 据え置きで PASS
