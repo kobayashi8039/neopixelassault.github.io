@@ -170,7 +170,7 @@ const HARNESS_SCRIPTS = [
 ];
 // The servable site, mirroring qa-lib's SITE_FILES / SITE_DIRS.
 const SITE_FILES = [
-  'index.html', 'styles.css', 'game.js', 'sw.js', 'manifest.webmanifest',
+  'index.html', 'styles.css', 'game-defs.js', 'game.js', 'sw.js', 'manifest.webmanifest',
   'portraits.js', 'sprites2.js', 'noise-v4.js', 'developer-portal.js',
   'opening.js', 'Untitled.mp3',
 ];

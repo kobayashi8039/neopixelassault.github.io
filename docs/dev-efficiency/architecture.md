@@ -1,4 +1,4 @@
-# アーキテクチャ（v26.0.0 時点）
+# アーキテクチャ（v26.0.1、Phase 3 Step B-1 時点）
 
 Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 `docs/dev-efficiency/index-functions.md` の自動生成索引を参照）。
@@ -7,18 +7,20 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 
 静的サイト（GitHub Pages）として配信される単一ページゲーム。
 ビルド工程なし。スクリプトタグと ES モジュールの素朴な構成で、
-全モジュールが `game.js` を中心にグローバル名前空間を共有する。
+全モジュールが `game-defs.js` / `game.js` を中心にグローバル
+名前空間を共有する。
 
 | ファイル | 種別 | 役割 |
 |---|---|---|
 | `index.html` | HTML | シェル、HUD、タイトル/設定 UI、importmap |
 | `styles.css` | CSS | 全スタイル（約1,240行） |
 | `sprites2.js` | classic | スプライト画素データ `SPRITES2_SRC`（約3,000行、ほぼデータ） |
-| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game.js の定義を参照し、フック関数を公開 |
-| `game.js` | classic | ゲーム本体すべて（約11,400行 / トップレベル関数 374 / 変数 325） |
+| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game-defs.js / game.js の定義を参照し、フック関数を公開 |
+| `game-defs.js` | classic | 定数・定義（476行 / トップレベル関数 2 / 変数 172、候補 1＋R21） |
+| `game.js` | classic | ゲーム本体（10,972行 / トップレベル関数 372 / 変数 153） |
 | `opening.js` | ES module | Three.js オープニング映像（three@0.160.0、CDN ピン留め） |
 | `portraits.js` | classic（遅延） | 紙芝居ポートレート `PORTRAITS`（base64 WebP） |
-| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game.js の lexical binding を共有参照 |
+| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game-defs.js / game.js の lexical binding を共有参照 |
 | `sw.js` | Service Worker | PWA 世代管理・キャッシュ（約760行） |
 
 ## 2. 読込順序
@@ -27,9 +29,10 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 
 1. `sprites2.js`
 2. `noise-v4.js?v=1`
-3. `game.js?v=noise-v4-1`
-4. インラインスクリプト（小規模）
-5. importmap → `opening.js`（module、Three.js は jsdelivr から）
+3. `game-defs.js`
+4. `game.js?v=noise-v4-1`
+5. インラインスクリプト（小規模）
+6. importmap → `opening.js`（module、Three.js は jsdelivr から）
 
 遅延読込（Round 26 Phase 5、`game.js` の `loadDeferredScript` 周辺）:
 `portraits.js` と `developer-portal.js` はブロッキングから外し、
@@ -40,47 +43,47 @@ Service Worker は `game.js` 末尾の Round 25 セクションで登録され�
 
 ## 3. game.js の内部構造
 
-単一の `state` オブジェクト（約 L1342〜）が実行時状態の中心。
+単一の `state` オブジェクト（game.js 約 L879〜）が実行時状態の中心。
 永続化は `profile`（生涯記録）と run save（継続用）の2系統。
 
 主要セクション（セクション見出しの行はおおよその位置）:
 
 | 領域 | 場所の目安 | 内容 |
 |---|---|---|
-| 定数・DOM 参照 | L1–180 | HUD 要素、`BOSS_HP_MUL = 100/3` 等 |
-| 浄化/グレイズ基礎定義 | L179– | Round 8 の基礎定数 |
-| アップグレード定義 | L235– / L4695– | `UPGRADE_DEFS`（L250）、選択 UI と適用 |
-| ステージギミック定義 | L397– / L5705– | 残骸・重力・暗黒 |
-| スプライト前処理 | L943– | 起動時にオフスクリーンへ事前描画（描画は drawImage のみ） |
-| 機体定義 | L1248 | `SHIPS`（FALCON/RAPTOR/NOVA/PHANTOM） |
-| 状態 | L1342 | `state` |
-| 描画専用 RNG | L1320/L1340 | `drawRandom()`（mulberry32 系、ロジック RNG と分離＝R04） |
-| 音量設定 | L1512– | Round 18 |
-| 適応品質 | L1564– | `QUALITY_PRESETS`（L1595）、AUTO サンプラ |
-| 性能プローブ | L1763– | perfProbe（無効時ほぼゼロコスト） |
-| BGM | L1856– | マルチトラック＋クロスフェード（下記 §6） |
-| プロフィール/実績 | L2438– | `loadProfile`（L2475）、`ACHIEVEMENTS`（L2537） |
-| 塗装 | L2641– | パレット役割リマップ |
-| デイリーミッション | L2726– | 日付シード（mulberry32、L2758） |
-| デバッグ | L2936– | コード 8039 で解放 |
-| 紙芝居 | L3516– | ポートレート会話 |
-| 敵定義・出現 | L3950 | `ENEMY_DEFS`（L3950） |
-| 浄化/グレイズ実行部 | L4575 / L4654 | `purifySuppress` は NOISE 戦の表示抑制 |
-| ミラ救済 | L4944– | 致命傷回避（再充電つき） |
-| ボス捨て身攻撃 | L4956– | Round 19（残 HP ≤30%） |
-| メテオロス | L5182– | Round 20/21（トライデント要塞） |
-| ヒットストップ/スローモ | L6033– | ボス撃破時のみ（Fix v8b の確定仕様） |
-| ボス形態 | L6183– | `BOSS_FORMS`（L6188）、マザーコア L6245 |
-| ボス部位 | L6375 / L6520 | 腕・ポッド（本体は部位生存中無敵） |
-| NOISE 本体 | L6732– | 3 フェイズ、COMPRESSION で浄化を押し戻す |
-| 敵弾種・攻撃パターン集 | L6934 / L6966 | Round 15/16 |
-| エンディング | L7716– | Round 11 |
-| ボスラッシュ | L7777– | `startBossRush`（L7819） |
-| 背景テーマ | L8325– | AEGIS リング＋テーマ別（crystal/abyss 等） |
-| 浄化背景描画 | L8701 / L8759 | `drawPurifiedBackground`（Round 26 で直接描画化） |
-| メインループ | L9721– | `gameplayGateOpen`（L9721）、`frame`（L9725） |
-| 遅延読込 | L10629– | Phase 5 |
-| PWA | L10703– | 登録・更新・マルチタブ・保存入出力（Round 25） |
+| 定数・DOM 参照 | game-defs.js L8–121 / L123– | HUD 要素、`BOSS_HP_MUL = 100/3` 等 |
+| 浄化/グレイズ基礎定義 | game-defs.js L175– | Round 8 の基礎定数 |
+| アップグレード定義 | game-defs.js L231– / game.js L4,232– | `UPGRADE_DEFS`（game-defs.js L246）、選択 UI と適用 |
+| ステージギミック定義 | game-defs.js L393– / game.js L5,242– | 残骸・重力・暗黒 |
+| スプライト前処理 | L480– | 起動時にオフスクリーンへ事前描画（描画は drawImage のみ） |
+| 機体定義 | L785 | `SHIPS`（FALCON/RAPTOR/NOVA/PHANTOM） |
+| 状態 | L879 | `state` |
+| 描画専用 RNG | L857/L877 | `drawRandom()`（mulberry32 系、ロジック RNG と分離＝R04） |
+| 音量設定 | L1,049– | Round 18 |
+| 適応品質 | L1,101– | `QUALITY_PRESETS`（L1,132）、AUTO サンプラ |
+| 性能プローブ | L1,300– | perfProbe（無効時ほぼゼロコスト） |
+| BGM | L1,393– | マルチトラック＋クロスフェード（下記 §6） |
+| プロフィール/実績 | L1,975– | `loadProfile`（L2,012）、`ACHIEVEMENTS`（L2,074） |
+| 塗装 | L2,178– | パレット役割リマップ |
+| デイリーミッション | L2,263– | 日付シード（mulberry32、L2,295） |
+| デバッグ | L2,473– | コード 8039 で解放 |
+| 紙芝居 | L3,053– | ポートレート会話 |
+| 敵定義・出現 | L3,487 | `ENEMY_DEFS`（L3,487） |
+| 浄化/グレイズ実行部 | L4,112 / L4,191 | `purifySuppress` は NOISE 戦の表示抑制 |
+| ミラ救済 | L4,481– | 致命傷回避（再充電つき） |
+| ボス捨て身攻撃 | L4,493– | Round 19（残 HP ≤30%） |
+| メテオロス | L4,719– | Round 20/21（トライデント要塞） |
+| ヒットストップ/スローモ | L5,570– | ボス撃破時のみ（Fix v8b の確定仕様） |
+| ボス形態 | L5,720– | `BOSS_FORMS`（L5,725）、マザーコア L5,782 |
+| ボス部位 | L5,912 / L6,057 | 腕・ポッド（本体は部位生存中無敵） |
+| NOISE 本体 | L6,269– | 3 フェイズ、COMPRESSION で浄化を押し戻す |
+| 敵弾種・攻撃パターン集 | L6,471 / L6,503 | Round 15/16 |
+| エンディング | L7,253– | Round 11 |
+| ボスラッシュ | L7,314– | `startBossRush`（L7,356） |
+| 背景テーマ | L7,862– | AEGIS リング＋テーマ別（crystal/abyss 等） |
+| 浄化背景描画 | L8,238 / L8,296 | `drawPurifiedBackground`（Round 26 で直接描画化） |
+| メインループ | L9,258– | `gameplayGateOpen`（L9,258）、`frame`（L9,262） |
+| 遅延読込 | L10,166– | Phase 5 |
+| PWA | L10,240– | 登録・更新・マルチタブ・保存入出力（Round 25） |
 
 ## 4. メインループと固定タイムステップ（Round 26 Phase 4）
 
@@ -102,20 +105,20 @@ Service Worker は `game.js` 末尾の Round 25 セクションで登録され�
   gf 基準で進み、スローモの影響を受けない（演出は実時間で再生される）。
   60Hz では従来動作と一致（hz-qa / rng-qa が 30/60/120Hz の等価性を
   厳密値で保証）。
-- エンティティ配列の掃引は `compactInPlace`（L4523）によるインプレース
+- エンティティ配列の掃引は `compactInPlace`（L4,060）によるインプレース
   圧縮。filter() の毎ステップ割り当ては排除済み。
 
 ## 5. 状態とセーブ
 
 | キー | 内容 | 備考 |
 |---|---|---|
-| `neo-pixel-assault-save-v2` | ラン継続セーブ（`SAVE_KEY`、L114） | アップグレードも内包（R22） |
+| `neo-pixel-assault-save-v2` | ラン継続セーブ（`SAVE_KEY`、game-defs.js L121） | アップグレードも内包（R22） |
 | `neo-pixel-assault-profile-v1` | 生涯プロフィール（実績・塗装・音量・品質・ボスラッシュ記録） | `loadProfile` が移行を担当 |
 | `neo-pixel-assault-debug-unlock-v1` | デバッグ解放フラグ | コード 8039 / AMETHYST とは別系統 |
-| `neo-pixel-assault-tab-*` | マルチタブ協調（ハートビート） | localStorage の一時キー（接頭辞 `PWA_TAB_HEARTBEAT_PREFIX`、L11027） |
+| `neo-pixel-assault-tab-*` | マルチタブ協調（ハートビート） | localStorage の一時キー（接頭辞 `PWA_TAB_HEARTBEAT_PREFIX`、L10,564） |
 
 ストレージではない協調チャネル: `neo-pixel-assault-pwa` は
-**BroadcastChannel 名**（L11036）であり、localStorage キーではない
+**BroadcastChannel 名**（L10,573）であり、localStorage キーではない
 （初版はキー表に混ぜており R07 で訂正）。タブ間のロールコールと
 インポート完了通知に使う。
 
@@ -131,8 +134,8 @@ Service Worker は `game.js` 末尾の Round 25 セクションで登録され�
   無視するため、この経路が音量の実効経路（Round 26 実機バグ修正）。
   ルーティング不可の環境では要素 volume にフォールバック。
 - SFX は WebAudio 合成（ゲインノード経由）。
-- クロスフェード: `switchBgmTo`（L2067）が約1秒で切替。
-  フェードは `tickBgmFade`（L2098）が gf 基準で駆動。
+- クロスフェード: `switchBgmTo`（L1,604）が約1秒で切替。
+  フェードは `tickBgmFade`（L1,635）が gf 基準で駆動。
 - バックグラウンド: visibilitychange / pagehide で自ら開始した要素だけを
   一時停止し、復帰時に再開。復帰債務は `play()` 成功まで保持し、
   NotAllowedError / AbortError でも次のジェスチャで再試行する
@@ -177,6 +180,6 @@ sw.js のキャッシュ分類（R11 で明記、件数は実数検証済み）:
 
 | 分類 | 件数 | 失敗時の扱い |
 |---|---|---|
-| 必須プリキャッシュ `REQUIRED_PRECACHE_URLS` | 14 | 揃わなければその世代は有効化されない |
+| 必須プリキャッシュ `REQUIRED_PRECACHE_URLS` | 15 | 揃わなければその世代は有効化されない |
 | 任意 CDN ウォームアップ `CDN_WARMUP_URLS`（Three.js 本体＋postprocessing/shaders） | 11 | ベストエフォート。失敗してもインストール・世代有効化は止まらない |
 | 任意メディア `MEDIA_WARMUP_URLS`（`./bgm-title.mp3`） | 1 | ベストエフォート。同上 |

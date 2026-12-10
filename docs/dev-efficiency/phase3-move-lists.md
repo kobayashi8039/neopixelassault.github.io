@@ -12,6 +12,10 @@
 - 本書は 699 件すべてを候補または残留のいずれかに割り当て済みで、
   未割り当て・重複はない（Step A 記録 §3 の検証手順）
 - 行番号は基準時点の所在を示す参考値。移動の単位は名前である
+- **Step B-1 実施済み（2026-12-10）**: 候補 1 の 174 件を
+  `game-defs.js` へ移動し、版数を 26.0.1 へバンプした。
+  実施記録は `phase3-stepb1-record.md`。以下の候補 1 の行番号は
+  移動前の基準時点のものである
 - 候補 6 の小分け（core / meteoros / noise / support）は Step A 時点の案。
   §11-3 のとおり Step F 着手前の依存分析で確定する
 
@@ -19,7 +23,7 @@
 
 | 候補 | 新ファイル（案） | Step | 関数 | 変数 | 合計 |
 |---|---|---|---|---|---|
-| 1 定数・定義 | `game-defs.js` | B-1 | 2 | 172 | 174 |
+| 1 定数・定義 | `game-defs.js` | B-1（実施済み） | 2 | 172 | 174 |
 | 3 スプライト前処理 | `sprite-pipeline.js` | B-2 | 11 | 6 | 17 |
 | 2a 敵定義・出現 | `enemy-defs.js` | C | 9 | 2 | 11 |
 | 2b 敵攻撃パターン | `enemy-patterns.js` | C | 28 | 2 | 30 |
@@ -52,6 +56,13 @@
   （候補 7）が浄化バッファ描画時に一時的に差し替えて戻すため、
   `const` 化すると壊れる
 - developer-portal 参照 16 件がここに集中する（portal-dependencies.md）
+- **R21 補足（Step A レビュー指摘、Step B-1 で実施）**: 候補 1 の
+  174 件に加え、無名の初期化文
+  `UPGRADE_FALLBACKS.fbBomb.glyph = UPGRADE_DEFS.find((d) => d.id === 'bomb').glyph;`
+  （基準時点 game.js L365）を、両定義（`UPGRADE_DEFS` /
+  `UPGRADE_FALLBACKS`）と一体で `game-defs.js` へ移動した。
+  評価順序は移動前と同一（両定義の後、`UPGRADE_FALLBACK_SCORE`
+  の前）であり、宣言のみ原則の明示的な例外である
 
 ## 候補 3: スプライト前処理 → `sprite-pipeline.js`（Step B-2）
 

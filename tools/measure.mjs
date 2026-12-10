@@ -19,7 +19,7 @@
 //                (a complexity proxy, not a cyclomatic complexity)
 //
 // Measured targets:
-//   (default)      the 10 runtime files in DEFAULT_FILES below — this
+//   (default)      the 11 runtime files in DEFAULT_FILES below — this
 //                  is the set behind the baseline table in
 //                  docs/dev-efficiency/baseline.md
 //   --extended     the runtime set + tools/*.mjs|js + tests/**/*.js|mjs
@@ -62,7 +62,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const DEFAULT_FILES = [
-  'game.js', 'index.html', 'styles.css', 'sw.js', 'opening.js',
+  'game-defs.js', 'game.js', 'index.html', 'styles.css', 'sw.js', 'opening.js',
   'portraits.js', 'sprites2.js', 'developer-portal.js', 'noise-v4.js',
   'manifest.webmanifest',
 ];

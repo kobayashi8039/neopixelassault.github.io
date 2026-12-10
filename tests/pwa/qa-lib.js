@@ -117,7 +117,7 @@ function startStaticServer(rootDir, options = {}) {
 // site-relative paths to string contents written after the copy
 // (fixtures, e.g. demo pages).
 const SITE_FILES = [
-  'index.html', 'styles.css', 'game.js', 'sw.js', 'manifest.webmanifest',
+  'index.html', 'styles.css', 'game-defs.js', 'game.js', 'sw.js', 'manifest.webmanifest',
   'portraits.js', 'sprites2.js', 'noise-v4.js', 'developer-portal.js',
   'opening.js', 'Untitled.mp3',
 ];
