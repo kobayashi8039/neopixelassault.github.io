@@ -25,6 +25,23 @@ on:
       - 'opening.js'
       - 'noise-v4.js'
       - 'developer-portal.js'
+      # Phase 3 (R13): every current and future root-level runtime
+      # module must trigger this gate. The explicit names document
+      # the planned split; the '*.js' catch-all guarantees a
+      # module-only change can never slip past the paths filter.
+      - 'game-defs.js'
+      - 'sprite-pipeline.js'
+      - 'enemy-defs.js'
+      - 'enemy-patterns.js'
+      - 'cutscenes.js'
+      - 'game-audio.js'
+      - 'boss-core.js'
+      - 'boss-meteoros.js'
+      - 'boss-noise.js'
+      - 'boss-support.js'
+      - 'background.js'
+      - 'game-pwa.js'
+      - '*.js'
       - 'manifest.webmanifest'
       - 'icons/**'
       - 'bgm-*.mp3'
@@ -43,6 +60,23 @@ on:
       - 'opening.js'
       - 'noise-v4.js'
       - 'developer-portal.js'
+      # Phase 3 (R13): every current and future root-level runtime
+      # module must trigger this gate. The explicit names document
+      # the planned split; the '*.js' catch-all guarantees a
+      # module-only change can never slip past the paths filter.
+      - 'game-defs.js'
+      - 'sprite-pipeline.js'
+      - 'enemy-defs.js'
+      - 'enemy-patterns.js'
+      - 'cutscenes.js'
+      - 'game-audio.js'
+      - 'boss-core.js'
+      - 'boss-meteoros.js'
+      - 'boss-noise.js'
+      - 'boss-support.js'
+      - 'background.js'
+      - 'game-pwa.js'
+      - '*.js'
       - 'manifest.webmanifest'
       - 'icons/**'
       - 'bgm-*.mp3'
