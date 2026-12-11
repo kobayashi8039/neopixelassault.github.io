@@ -16,6 +16,10 @@
   `game-defs.js` へ移動し、版数を 26.0.1 へバンプした。
   実施記録は `phase3-stepb1-record.md`。以下の候補 1 の行番号は
   移動前の基準時点のものである
+- **Step B-2 実施済み（2026-12-11）**: 候補 3 の 17 件を
+  `sprite-pipeline.js` へ移動し、版数を 26.0.2 へバンプした。
+  実施記録は `phase3-stepb2-record.md`。以下の候補 3 の行番号は
+  移動前の基準時点のものである
 - 候補 6 の小分け（core / meteoros / noise / support）は Step A 時点の案。
   §11-3 のとおり Step F 着手前の依存分析で確定する
 
@@ -24,7 +28,7 @@
 | 候補 | 新ファイル（案） | Step | 関数 | 変数 | 合計 |
 |---|---|---|---|---|---|
 | 1 定数・定義 | `game-defs.js` | B-1（実施済み） | 2 | 172 | 174 |
-| 3 スプライト前処理 | `sprite-pipeline.js` | B-2 | 11 | 6 | 17 |
+| 3 スプライト前処理 | `sprite-pipeline.js` | B-2（実施済み） | 11 | 6 | 17 |
 | 2a 敵定義・出現 | `enemy-defs.js` | C | 9 | 2 | 11 |
 | 2b 敵攻撃パターン | `enemy-patterns.js` | C | 28 | 2 | 30 |
 | 4 紙芝居 | `cutscenes.js` | D | 15 | 11 | 26 |
@@ -64,7 +68,7 @@
   評価順序は移動前と同一（両定義の後、`UPGRADE_FALLBACK_SCORE`
   の前）であり、宣言のみ原則の明示的な例外である
 
-## 候補 3: スプライト前処理 → `sprite-pipeline.js`（Step B-2）
+## 候補 3: スプライト前処理 → `sprite-pipeline.js`（Step B-2、実施済み）
 
 - 関数 11 件: `spr2Shade` (L960)、`spr2Build2x` (L976)、`spr2FlashOf` (L1025)、`spr2RenderEntry` (L1036)、`spr2Crop` (L1052)、`spr2DarkOf` (L1063)、`spr2Draw` (L1110)、`spr2Flash` (L1126)、`shipSprEntry` (L1135)、`legacySprEntry` (L1144)、`initSpritePipeline` (L1164)
 - 変数 6 件: `SPR2_SCALE` (L958)、`SPR2` (L1074)、`SHIP_SPR2_KEYS` (L1081)、`SHIP_PAINT_REMAPS` (L1082)、`SHIP_SPR2` (L1108)、`legacySprCache` (L1143)

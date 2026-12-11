@@ -9,8 +9,9 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 
 ## 参照の仕組み
 
-- ポータルは game-defs.js / game.js の後に読み込まれる classic script で、
-  game-defs.js / game.js の**グローバル lexical binding を共有**して読む
+- ポータルは game-defs.js / sprite-pipeline.js / game.js の後に
+  読み込まれる classic script で、それらの**グローバル lexical
+  binding を共有**して読む
   （ファイル冒頭のコメントどおり）。`window.` 経由ではないため、
   参照先の binding が存在しない・改名されると実行時
   ReferenceError になる。
@@ -19,7 +20,7 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 - ポータルは閲覧専用で、game 側の状態を変更しない（`debugTools`
   等も読み取りのみ）。
 
-## JS binding 一覧（定義場所は Step B-1 実施後、2026-12-10）
+## JS binding 一覧（定義場所は Step B-2 実施後、2026-12-11）
 
 | binding | 定義場所 | 参照種別 | 計画書 §1 の候補区分 |
 |---|---|---|---|
@@ -39,21 +40,21 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 | `UPGRADE_DEFS` | game-defs.js:246 | 直接 | 候補 1（Step B-1 移動済み） |
 | `GIMMICK_DEFS` | game-defs.js:403 | 直接 | 候補 1（Step B-1 移動済み） |
 | `gimmicksForStage` | game-defs.js:424 | 直接 | 候補 1（Step B-1 移動済み） |
-| `sprites` | game.js:19 | 直接 | 残留領域（L19–479） |
-| `SPR2` | game.js:611 | 直接 | 候補 3（スプライト前処理） |
-| `SHIP_SPR2` | game.js:645 | 直接 | 候補 3 |
-| `legacySprEntry` | game.js:681 | 直接 | 候補 3 |
-| `difficultyTable` | game.js:778 | 直接 | 候補 3 の行範囲内（後述の注意） |
-| `SHIPS` | game.js:785 | 直接 | 残留領域（L785–1,048） |
-| `state` | game.js:879 | 直接 | 残留領域（移動しない） |
-| `qualityDisplay` | game.js:1174 | typeof ガード | 残留領域（候補 5 に含まない） |
-| `qualityDebug` | game.js:1179 | typeof ガード | 残留領域（候補 5 に含まない） |
-| `perfProbe` | game.js:1315 | typeof ガード | 残留領域（候補 5 に含まない） |
-| `debugTools` | game.js:2486 | 直接 | 残留領域（L1,975–3,052） |
-| `ENEMY_DEFS` | game.js:3487 | 直接 | 候補 2a（敵定義・出現） |
-| `wavePool` | game.js:3575 | 直接 | 候補 2a（後述の注意） |
-| `BOSS_FORMS` | game.js:5725 | 直接 | 候補 6（ボス群） |
-| `bossFormForStage` | game.js:5752 | 直接 | 候補 6 |
+| `sprites` | game.js:20 | 直接 | 残留領域（L20–480） |
+| `SPR2` | sprite-pipeline.js:139 | 直接 | 候補 3（Step B-2 移動済み）（スプライト前処理） |
+| `SHIP_SPR2` | sprite-pipeline.js:173 | 直接 | 候補 3（Step B-2 移動済み） |
+| `legacySprEntry` | sprite-pipeline.js:209 | 直接 | 候補 3（Step B-2 移動済み） |
+| `difficultyTable` | game.js:481 | 直接 | 候補 3 の行範囲内（後述の注意） |
+| `SHIPS` | game.js:488 | 直接 | 残留領域（L488–751） |
+| `state` | game.js:582 | 直接 | 残留領域（移動しない） |
+| `qualityDisplay` | game.js:877 | typeof ガード | 残留領域（候補 5 に含まない） |
+| `qualityDebug` | game.js:882 | typeof ガード | 残留領域（候補 5 に含まない） |
+| `perfProbe` | game.js:1,018 | typeof ガード | 残留領域（候補 5 に含まない） |
+| `debugTools` | game.js:2,189 | 直接 | 残留領域（L1,678–2,755） |
+| `ENEMY_DEFS` | game.js:3,190 | 直接 | 候補 2a（敵定義・出現） |
+| `wavePool` | game.js:3,278 | 直接 | 候補 2a（後述の注意） |
+| `BOSS_FORMS` | game.js:5,428 | 直接 | 候補 6（ボス群） |
+| `bossFormForStage` | game.js:5,455 | 直接 | 候補 6 |
 | `noiseV4BossPreview` | noise-v4.js:220 | typeof ガード | noise-v4.js 側（フック方式は現状維持） |
 
 ## DOM id 一覧（index.html 側）
@@ -68,7 +69,7 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
    Step B-1 で名前とグローバル性を変えずに `game-defs.js` へ
    移動済みであり、互換性は Step B-1 記録の検証で確認した。
 2. **`difficultyTable` は候補 3 の行範囲（L480–784）の内側にある**
-   （L778）が、意味的には機体・設定まわりであり候補 3
+   （L481）が、意味的には機体・設定まわりであり候補 3
    （スプライト前処理）の内容ではない。行範囲ではなく名単位の
    一覧で境界を決めるべき実例（R02 の根拠）。
 3. **`wavePool` は noise-v4.js が再代入で差し替える**

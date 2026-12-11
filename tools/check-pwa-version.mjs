@@ -82,7 +82,7 @@ function extractVersion(text, name) {
 // parsed list is authoritative; keep this in sync as a courtesy.
 const FALLBACK_PRECACHE_URLS = [
   './', './index.html', './styles.css', './portraits.js', './sprites2.js',
-  './noise-v4.js?v=1', './game-defs.js', './game.js?v=noise-v4-1', './developer-portal.js?v=noise-v4-1',
+  './noise-v4.js?v=1', './game-defs.js', './sprite-pipeline.js', './game.js?v=noise-v4-1', './developer-portal.js?v=noise-v4-1',
   './opening.js', './manifest.webmanifest', './icons/icon-192.png',
   './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
