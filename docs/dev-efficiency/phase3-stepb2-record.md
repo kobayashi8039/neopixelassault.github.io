@@ -84,8 +84,8 @@
 - 実ブラウザ検証（証跡 `verify-stepb2-bindings.js` /
   `.log`）: 候補 3 の 17 件すべてが解決し、
   developer-portal の 32 binding すべてが解決し、noise-v4 の
-  候補 3 参照（`SPR2` / `spr2Draw` / `spr2Flash` /
-  `legacySprEntry`）も解決した。`SPR2` は 35 キー構築済みで
+  候補 3 参照（`SPR2` / `SPR2_SCALE` / `spr2FlashOf` の 3 件、
+  レビュー R27 で訂正）も解決した。`SPR2` は 35 キー構築済みで
   切り抜き（`mgBody` / `mgArmL` / `meteorosPodL`）と
   昆虫フレーム B（`insect.alt`）が存在し、`SHIP_SPR2` の
   5 スキン（falcon / raptor / nova / phantom /
