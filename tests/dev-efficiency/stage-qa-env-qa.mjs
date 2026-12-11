@@ -139,7 +139,7 @@ function cdnOk(dir) {
   });
 }
 function harnessInSync(dir) {
-  const files = ['index.html', 'styles.css', 'game-defs.js', 'sprite-pipeline.js', 'game.js', 'sw.js', 'manifest.webmanifest',
+  const files = ['index.html', 'styles.css', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'game.js', 'sw.js', 'manifest.webmanifest',
     'portraits.js', 'sprites2.js', 'noise-v4.js', 'developer-portal.js', 'opening.js', 'Untitled.mp3', ...BGM_FILES];
   return files.every((f) => {
     const src = BGM_FILES.includes(f) ? path.join(dir, '..', 'bgm', f) : path.join(ROOT, f);

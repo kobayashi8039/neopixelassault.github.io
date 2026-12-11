@@ -29,7 +29,7 @@
 |---|---|---|---|---|---|
 | 1 定数・定義 | `game-defs.js` | B-1（実施済み） | 2 | 172 | 174 |
 | 3 スプライト前処理 | `sprite-pipeline.js` | B-2（実施済み） | 11 | 6 | 17 |
-| 2a 敵定義・出現 | `enemy-defs.js` | C | 9 | 2 | 11 |
+| 2a 敵定義・出現 | `enemy-defs.js` | C 前半（実施済み） | 9 | 2 | 11 |
 | 2b 敵攻撃パターン | `enemy-patterns.js` | C | 28 | 2 | 30 |
 | 4 紙芝居 | `cutscenes.js` | D | 15 | 11 | 26 |
 | 5 オーディオ | `game-audio.js` | E | 23 | 4 | 27 |
@@ -81,7 +81,7 @@
 - `SHIP_PAINT_REMAPS` の参照は `initSpritePipeline` 内のみ（L1200）
 - developer-portal 参照: `SPR2`、`SHIP_SPR2`、`legacySprEntry`
 
-## 候補 2a: 敵定義・出現 → `enemy-defs.js`（Step C）
+## 候補 2a: 敵定義・出現 → `enemy-defs.js`（Step C 前半、実施済み）
 
 - 関数 9 件: `spawnEnemy` (L3985)、`wavePool` (L4038)、`pickWaveType` (L4056)、`spawnWave` (L4067)、`tickSpawnQueue` (L4244)、`enemyDispW` (L4535)、`enemyDispH` (L4539)、`getEnemyBounds` (L4544)、`enemyDrawSprite` (L4549)
 - 変数 2 件: `ENEMY_DEFS` (L3950)、`pendingEnemySpawns` (L3983)
