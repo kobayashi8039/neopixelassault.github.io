@@ -103,11 +103,11 @@ Phase 3 のモジュール分割候補との対応は末尾の
 | 版数ゲート（CI） | `tools/check-pwa-version.mjs`, `.github/workflows/pwa-version-check.yml` |
 | 全件ランナー | `tools/run-tests.mjs` |
 
-## game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game-audio.js / game.js セクション境界と Phase 3 候補対応
+## game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game-audio.js / boss-meteoros.js / game.js セクション境界と Phase 3 候補対応
 
 Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 候補 3、Step C 前半で候補 2a、Step C 後半で候補 2b、Step D 前半で
-候補 8（宣言／初期化分離）、Step D 後半で候補 4、Step E で候補 5（宣言／初期化分離）を物理分割した後のセクション境界。境界はセクション
+候補 8（宣言／初期化分離）、Step D 後半で候補 4、Step E で候補 5（宣言／初期化分離）、Step F-1 で候補 6-meteoros を物理分割した後のセクション境界。境界はセクション
 バナーコメントとトップレベル宣言の census から特定した。
 「候補」列は `phase3-implementation-plan.md` §1 の候補番号で、
 名前単位の移動対象は `phase3-move-lists.md` が正。
@@ -133,7 +133,7 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 | enemy-defs.js L8–338 / game.js L3,188–3,483 | 敵定義・出現（enemy-defs.js）＋戦闘実行部 | `ENEMY_DEFS`, `wavePool`, `spawnWave` / `setBanner`, `firePlayerBullets`, `detonateBomb`, `collide`（中核） | 2a（実施済み）＋残留 |
 | L3,484–3,852 | 浄化・グレイズ・アップグレード実行部 | `addPurification`, `onGraze`, `openUpgradeChoice` | 残留 |
 | L3,853–4,090 | ミラ救済・ボス捨て身 | `miraSupportToast`, `tickBossDesperation`, `spawnDesperationAttack` | 6-support |
-| L4,091–4,613 | メテオロス | `updateMeteorosBoss`, `drawMeteorosBoss`, `METEOR_*` / `LASER_*` | 6-meteoros |
+| boss-meteoros.js | メテオロス | `updateMeteorosBoss`, `drawMeteorosBoss`, `METEOR_*` / `LASER_*` | 6-meteoros（実施済み） |
 | L4,614–4,941 | ギミック実行部 | `updateGimmicks`, `drawDarkSector`, `drawDebrisBlocks` | 残留 |
 | L4,942–5,091 | ヒットストップ＋戦闘実行部 | `triggerHitStop`, `triggerSlowMo` / `onEnemyKilled`, `playerHit` | 6-core＋残留 |
 | L5,092–5,640 | ボス形態・部位・パターン | `BOSS_FORMS`, `bossPartPos`, `spawnBossPattern`, `MG_ARM` | 6-core |
@@ -146,7 +146,7 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 | game-pwa.js（宣言）/ game.js L9,144–9,355 | PWA（SW 登録・更新・マルチタブ・保存入出力。宣言は game-pwa.js、初期化文は game.js 末尾） | `pwaWritesFrozen`, `PWA_KNOWN_KEYS`, `performSaveImport` | 8（実施済み） |
 
 依存関係の要点（詳細は `phase3-move-lists.md` の制約照合）:
-- noise-v4.js は game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game-audio.js / game.js の
+- noise-v4.js は game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game-audio.js / boss-meteoros.js / game.js の
   33 名を実行時参照する。名前と
   グローバル性を維持すれば所在の移動は可能。`wavePool` は
   再代入可能な binding のまま、`ctx` は `let` のまま維持する
@@ -159,4 +159,5 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
   `game-pwa.js`（DOM 取得とリテラル初期化のみ。初期化文は
   game.js 末尾に残置）、`cutscenes.js`（データリテラルのみ）、
   `game-audio.js`（宣言のみ。背景リスナー登録は game.js 従来位置に残置）、
+  `boss-meteoros.js`（宣言のみ。初期化子は全てリテラル）、
   残留初期化ブロックに限られる。他候補は宣言のみ

@@ -21,7 +21,11 @@
   実施記録は `phase3-stepb2-record.md`。以下の候補 3 の行番号は
   移動前の基準時点のものである
 - 候補 6 の小分け（core / meteoros / noise / support）は Step A 時点の案。
-  §11-3 のとおり Step F 着手前の依存分析で確定する
+  Step F 着手前の依存分析（D-024）で確定し、順序は
+  F-1 meteoros → F-2 core → F-3 noise → F-4 support とする
+- **Step F-1 実施済み（2026-12-12）**: 候補 6-meteoros の 31 件を
+  `boss-meteoros.js` へ移動し、版数を 26.0.8 へバンプした。
+  実施記録は `phase3-stepf1-meteoros-record.md`
 
 ## 割り当てサマリ
 
@@ -33,10 +37,10 @@
 | 2b 敵攻撃パターン | `enemy-patterns.js` | C 後半（実施済み） | 28 | 2 | 30 |
 | 4 紙芝居 | `cutscenes.js` | D 後半（実施済み） | 15 | 11 | 26 |
 | 5 オーディオ | `game-audio.js` | E（実施済み） | 23 | 4 | 27 |
-| 6 ボス基盤 | `boss-core.js` | F1 | 33 | 2 | 35 |
-| 6 メテオロス | `boss-meteoros.js` | F2 | 17 | 14 | 31 |
-| 6 NOISE 本体 | `boss-noise.js` | F3 | 7 | 2 | 9 |
-| 6 救済・捨て身・描画 | `boss-support.js` | F4 | 13 | 4 | 17 |
+| 6 メテオロス | `boss-meteoros.js` | F-1（実施済み） | 17 | 14 | 31 |
+| 6 ボス基盤 | `boss-core.js` | F-2 | 33 | 2 | 35 |
+| 6 NOISE 本体 | `boss-noise.js` | F-3 | 7 | 2 | 9 |
+| 6 救済・捨て身・描画 | `boss-support.js` | F-4 | 13 | 4 | 17 |
 | 7 背景・浄化描画 | `background.js` | G | 25 | 6 | 31 |
 | 8 遅延読込＋PWA | `game-pwa.js` | D 前半（実施済み） | 27 | 37 | 64 |
 | 残留（game.js） | — | — | 164 | 63 | 227 |
@@ -143,9 +147,9 @@
   リスナー登録（L2298–2320）。ハンドラは同一モジュール内の関数であり、
   登録のみで副作用はない。宣言のみ原則の例外として明記する
 
-## 候補 6: ボス群（Step F、小分けは Step F 着手前に確定）
+## 候補 6: ボス群（Step F、小分けは依存分析で確定。D-024）
 
-### 6-core: 形態・部位・パターン → `boss-core.js`（F1 案）
+### 6-core: 形態・部位・パターン → `boss-core.js`（F-2）
 
 - 関数 33 件: `triggerHitStop` (L6039)、`triggerSlowMo` (L6043)、`bossFormForStage` (L6215)、`bossBodyBox` (L6228)、`bossPatternInterval` (L6235)、`motherPartPos` (L6252)、`motherPartBox` (L6256)、`destroyMotherPart` (L6262)、`bossPartBulletBox` (L6299)、`motherCenterBulletBox` (L6307)、`bossShieldedHit` (L6324)、`hitMotherWithBullet` (L6337)、`bossPartsAlive` (L6384)、`bossTotalMaxHp` (L6388)、`bossTotalHp` (L6394)、`bossArmHandPos` (L6404)、`bossPartPos` (L6412)、`bossArmBox` (L6421)、`bossPartBox` (L6431)、`destroyBossPart` (L6443)、`hitPartBossWithBullet` (L6463)、`updateMotherBoss` (L6488)、`mgArmOrigin` (L6547)、`bossArmBob` (L6557)、`bossArmPose` (L6564)、`bossHandPositions` (L6570)、`drawBossArms` (L6576)、`spawnBossPattern` (L6604)、`bossPodPositions` (L6653)、`spawnCruiserPattern` (L6670)、`fireAvatarRadial` (L6704)、`spawnAvatarPattern` (L6716)、`spawnMotherPattern` (L6860)
 - 変数 2 件: `BOSS_FORMS` (L6188)、`MG_ARM` (L6531)
@@ -159,17 +163,17 @@
   core 案とする（Step F の依存分析で再配分可）
 - `drawBossArms` は部位描画のため core 案（support への再配分可）
 
-### 6-meteoros: メテオロス → `boss-meteoros.js`（F2 案）
+### 6-meteoros: メテオロス → `boss-meteoros.js`（F-1、実施済み）
 
 - 関数 17 件: `meteorosLensPos` (L5205)、`meteorPodsAlive` (L5213)、`meteorIntervalFor` (L5220)、`laserIntervalFor` (L5228)、`launchMeteorBarrage` (L5247)、`meteorWarnOrigin` (L5280)、`spawnMeteorFromWarn` (L5288)、`destroyMeteor` (L5302)、`updateMeteors` (L5316)、`laserImpactPoint` (L5336)、`pointSegmentDistance` (L5347)、`updateMeteorosLaser` (L5359)、`updateMeteorosBoss` (L5413)、`drawMeteorTelegraphs` (L5469)、`drawMeteors` (L5514)、`drawMeteorosLaser` (L5561)、`drawMeteorosBoss` (L5624)
 - 変数 14 件: `METEOR_TELEGRAPH_FRAMES` (L5190)、`METEOR_BARRAGE_INTERVAL` (L5191)、`METEOR_SPEED` (L5192)、`METEOR_HP` (L5193)、`METEOR_SCORE` (L5194)、`LASER_CHARGE_FRAMES` (L5195)、`LASER_LOCK_FRAMES` (L5196)、`LASER_FIRE_FRAMES` (L5197)、`LASER_INTERVAL` (L5198)、`LASER_HALF_WIDTH` (L5199)、`LASER_TURN_CHARGE` (L5200)、`LASER_TURN_FIRE` (L5201)、`LASER_CONE` (L5203)、`METEOROS_POD_CROP` (L5622)
 
-### 6-noise: NOISE 本体 → `boss-noise.js`（F3 案）
+### 6-noise: NOISE 本体 → `boss-noise.js`（F-3）
 
 - 関数 7 件: `noiseCorePhase` (L6743)、`fireNoiseRadial` (L6750)、`fireNoiseFan` (L6759)、`fireNoiseAimed` (L6766)、`spawnNoiseCorePattern` (L6774)、`onNoisePhaseChange` (L6794)、`updateNoiseCoreBoss` (L6807)
 - 変数 2 件: `NOISE_COMPRESSION_MAX` (L6740)、`NOISE_COMPRESSION_RATE` (L6741)
 
-### 6-support: ミラ救済・捨て身・個別ボス描画 → `boss-support.js`（F4 案）
+### 6-support: ミラ救済・捨て身・個別ボス描画 → `boss-support.js`（F-4）
 
 - 関数 13 件: `miraSupportToast` (L4949)、`tickBossDesperation` (L4974)、`fireClawFan` (L5021)、`fireMotherPulseRing` (L5030)、`fireDesperationSpiralStep` (L5042)、`fireDesperationFollowup` (L5051)、`spawnDesperationAttack` (L5072)、`drawDesperationTelegraph` (L5164)、`drawBossNameLabel` (L8999)、`drawCruiserBoss` (L9009)、`drawAvatarBoss` (L9051)、`drawNoiseCoreBoss` (L9073)、`drawMotherBoss` (L9110)
 - 変数 4 件: `DESPERATION_HP_FRAC` (L4966)、`DESPERATION_FIRST_DELAY` (L4967)、`DESPERATION_CHARGE_FRAMES` (L4968)、`DESPERATION_INTERVAL` (L4969)
