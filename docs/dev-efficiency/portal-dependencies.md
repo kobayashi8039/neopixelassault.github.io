@@ -9,7 +9,7 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 
 ## 参照の仕組み
 
-- ポータルは game-defs.js / sprite-pipeline.js / game.js の後に
+- ポータルは game-defs.js / sprite-pipeline.js / enemy-defs.js / game.js の後に
   読み込まれる classic script で、それらの**グローバル lexical
   binding を共有**して読む
   （ファイル冒頭のコメントどおり）。`window.` 経由ではないため、
@@ -20,7 +20,7 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 - ポータルは閲覧専用で、game 側の状態を変更しない（`debugTools`
   等も読み取りのみ）。
 
-## JS binding 一覧（定義場所は Step B-2 実施後、2026-12-11）
+## JS binding 一覧（定義場所は Step C 前半実施後、2026-12-11）
 
 | binding | 定義場所 | 参照種別 | 計画書 §1 の候補区分 |
 |---|---|---|---|
@@ -51,10 +51,10 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 | `qualityDebug` | game.js:882 | typeof ガード | 残留領域（候補 5 に含まない） |
 | `perfProbe` | game.js:1,018 | typeof ガード | 残留領域（候補 5 に含まない） |
 | `debugTools` | game.js:2,189 | 直接 | 残留領域（L1,678–2,755） |
-| `ENEMY_DEFS` | game.js:3,190 | 直接 | 候補 2a（敵定義・出現） |
-| `wavePool` | game.js:3,278 | 直接 | 候補 2a（後述の注意） |
-| `BOSS_FORMS` | game.js:5,428 | 直接 | 候補 6（ボス群） |
-| `bossFormForStage` | game.js:5,455 | 直接 | 候補 6 |
+| `ENEMY_DEFS` | enemy-defs.js:11 | 直接 | 候補 2a（Step C 前半移動済み）（敵定義・出現） |
+| `wavePool` | enemy-defs.js:96 | 直接 | 候補 2a（Step C 前半移動済み、後述の注意） |
+| `BOSS_FORMS` | game.js:5,098 | 直接 | 候補 6（ボス群） |
+| `bossFormForStage` | game.js:5,125 | 直接 | 候補 6 |
 | `noiseV4BossPreview` | noise-v4.js:220 | typeof ガード | noise-v4.js 側（フック方式は現状維持） |
 
 ## DOM id 一覧（index.html 側）

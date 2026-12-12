@@ -1,4 +1,4 @@
-# アーキテクチャ（v26.0.2、Phase 3 Step B-2 時点）
+# アーキテクチャ（v26.0.3、Phase 3 Step C 前半時点）
 
 Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 `docs/dev-efficiency/index-functions.md` の自動生成索引を参照）。
@@ -8,7 +8,7 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 静的サイト（GitHub Pages）として配信される単一ページゲーム。
 ビルド工程なし。スクリプトタグと ES モジュールの素朴な構成で、
 全モジュールが `game-defs.js` / `sprite-pipeline.js` /
-`game.js` を中心にグローバル
+`enemy-defs.js` / `game.js` を中心にグローバル
 名前空間を共有する。
 
 | ファイル | 種別 | 役割 |
@@ -16,13 +16,14 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 | `index.html` | HTML | シェル、HUD、タイトル/設定 UI、importmap |
 | `styles.css` | CSS | 全スタイル（約1,240行） |
 | `sprites2.js` | classic | スプライト画素データ `SPRITES2_SRC`（約3,000行、ほぼデータ） |
-| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game-defs.js / sprite-pipeline.js / game.js の定義を参照し、フック関数を公開 |
+| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game-defs.js / sprite-pipeline.js / enemy-defs.js / game.js の定義を参照し、フック関数を公開 |
 | `game-defs.js` | classic | 定数・定義（476行 / トップレベル関数 2 / 変数 172、候補 1＋R21） |
 | `sprite-pipeline.js` | classic | スプライト前処理（305行 / トップレベル関数 11 / 変数 6、候補 3） |
-| `game.js` | classic | ゲーム本体（10,675行 / トップレベル関数 361 / 変数 147） |
+| `enemy-defs.js` | classic | 敵定義・出現（338行 / トップレベル関数 9 / 変数 2、候補 2a） |
+| `game.js` | classic | ゲーム本体（10,344行 / トップレベル関数 352 / 変数 145） |
 | `opening.js` | ES module | Three.js オープニング映像（three@0.160.0、CDN ピン留め） |
 | `portraits.js` | classic（遅延） | 紙芝居ポートレート `PORTRAITS`（base64 WebP） |
-| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game-defs.js / sprite-pipeline.js / game.js の lexical binding を共有参照 |
+| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game-defs.js / sprite-pipeline.js / enemy-defs.js / game.js の lexical binding を共有参照 |
 | `sw.js` | Service Worker | PWA 世代管理・キャッシュ（約760行） |
 
 ## 2. 読込順序
@@ -33,9 +34,10 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 2. `noise-v4.js?v=1`
 3. `game-defs.js`
 4. `sprite-pipeline.js`
-5. `game.js?v=noise-v4-1`
-6. インラインスクリプト（小規模）
-7. importmap → `opening.js`（module、Three.js は jsdelivr から）
+5. `enemy-defs.js`
+6. `game.js?v=noise-v4-1`
+7. インラインスクリプト（小規模）
+8. importmap → `opening.js`（module、Three.js は jsdelivr から）
 
 遅延読込（Round 26 Phase 5、`game.js` の `loadDeferredScript` 周辺）:
 `portraits.js` と `developer-portal.js` はブロッキングから外し、

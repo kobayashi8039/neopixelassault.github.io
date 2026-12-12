@@ -9,7 +9,8 @@
 | パス | 役割 |
 |---|---|
 | `game-defs.js` | 定数・定義（Phase 3 Step B-1） |
-| `sprite-pipeline.js` | スプライト前処理（Phase 3 Step B-2、game-defs.js の後・game.js 直前に読込） |
+| `sprite-pipeline.js` | スプライト前処理（Phase 3 Step B-2） |
+| `enemy-defs.js` | 敵定義・出現（Phase 3 Step C 前半、sprite-pipeline.js の後・game.js 直前に読込） |
 | `game.js` | ゲーム本体（約11,000行、トップレベルスクリプト） |
 | `index.html` / `styles.css` | シェルとスタイル |
 | `sw.js` | Service Worker（PWA 世代管理） |

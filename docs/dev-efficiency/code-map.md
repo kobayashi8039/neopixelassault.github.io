@@ -14,20 +14,20 @@ Phase 3 のモジュール分割候補との対応は末尾の
 
 | 機能 | 実装 | 主要関数・定義 | テスト |
 |---|---|---|---|
-| メインループ/固定ステップ | game.js L8,961– | `frame`, `gameplayGateOpen` | HQ, RQ |
+| メインループ/固定ステップ | game.js L8,630– | `frame`, `gameplayGateOpen` | HQ, RQ |
 | エンティティ掃引 | game.js L3,763 | `compactInPlace` | VM147 |
 | 状態 | game.js L582 | `state` | — |
 | 難易度 | game.js L481（state.settings） | `difficultyTable` | VM147 |
-| ヒットストップ/スローモ | game.js L5,273– | ボス撃破時のみ発生 | HQ |
+| ヒットストップ/スローモ | game.js L4,942– | ボス撃破時のみ発生 | HQ |
 
 ## 浄化・グレイズ
 
 | 機能 | 実装 | 主要関数・定義 | テスト |
 |---|---|---|---|
-| 浄化メーター | game-defs.js L175– / game.js L3,815– | `state.purification`, `PURIFY_BY_TYPE` | VM147 |
-| 浄化背景（5段階） | game.js L7,941– | `drawPurifiedBackground`（L7,999） | bench S2 系 |
-| グレイズ | game.js L3,894– | 24px リング判定 | VM147 |
-| NOISE の浄化抑制 | game.js L6,084 | `state.purifySuppress` | VM147 |
+| 浄化メーター | game-defs.js L175– / game.js L3,484– | `state.purification`, `PURIFY_BY_TYPE` | VM147 |
+| 浄化背景（5段階） | game.js L7,610– | `drawPurifiedBackground`（L7,999） | bench S2 系 |
+| グレイズ | game.js L3,563– | 24px リング判定 | VM147 |
+| NOISE の浄化抑制 | game.js L5,753 | `state.purifySuppress` | VM147 |
 
 ## 戦闘・敵・ボス
 
@@ -35,22 +35,22 @@ Phase 3 のモジュール分割候補との対応は末尾の
 |---|---|---|---|
 | 機体 | game.js L488 | `SHIPS` | VM147, R23 ブラウザ QA |
 | 敵定義・出現 | game.js L3,190 | `ENEMY_DEFS`, `wavePool` | VM147 |
-| 敵攻撃パターン集 | game.js L6,206– | `fireFan`, `fireRing`, `fireHomingOrb` 等 | VM147 |
-| 敵弾種 | game.js L6,174– | big orb / needle / homing | VM147 |
-| ボス形態・HP | game.js L5,423– / game-defs.js L154 | `BOSS_FORMS`, `BOSS_HP_MUL = 100/3` | VM147 |
-| ボス部位（腕/ポッド/マザー） | game.js L5,615 / L5,760 / L5,485 | `bossPartPos`, `bossBodyBox`, `motherPartBox` | VM147 |
-| メテオロス | game.js L4,422– | ポッド座標・主砲レーザー原点 | VM147 |
-| NOISE 本体 | game.js L5,972– | 3 フェイズ、COMPRESSION | VM147 |
-| 捨て身攻撃 | game.js L4,196– | 残 HP ≤30%、45f 予告 | VM147 |
-| ボスラッシュ | game.js L7,017– | `startBossRush`（L7,059） | VM147, R23 ブラウザ QA |
-| NOISE V4 拡張 | noise-v4.js | `NOISE_V4.install`、`installNoiseV4`（noise-v4.js 定義、game.js 初期化ブロック L9,816 が typeof ガード付きで呼ぶ） | VM147 |
+| 敵攻撃パターン集 | game.js L5,875– | `fireFan`, `fireRing`, `fireHomingOrb` 等 | VM147 |
+| 敵弾種 | game.js L5,843– | big orb / needle / homing | VM147 |
+| ボス形態・HP | game.js L5,092– / game-defs.js L154 | `BOSS_FORMS`, `BOSS_HP_MUL = 100/3` | VM147 |
+| ボス部位（腕/ポッド/マザー） | game.js L5,284 / L5,760 / L5,485 | `bossPartPos`, `bossBodyBox`, `motherPartBox` | VM147 |
+| メテオロス | game.js L4,091– | ポッド座標・主砲レーザー原点 | VM147 |
+| NOISE 本体 | game.js L5,641– | 3 フェイズ、COMPRESSION | VM147 |
+| 捨て身攻撃 | game.js L3,865– | 残 HP ≤30%、45f 予告 | VM147 |
+| ボスラッシュ | game.js L6,686– | `startBossRush`（L7,059） | VM147, R23 ブラウザ QA |
+| NOISE V4 拡張 | noise-v4.js | `NOISE_V4.install`、`installNoiseV4`（noise-v4.js 定義、game.js 初期化ブロック L9,486 が typeof ガード付きで呼ぶ） | VM147 |
 
 ## システム・メタ
 
 | 機能 | 実装 | 主要関数・定義 | テスト |
 |---|---|---|---|
-| アップグレード選択 | game-defs.js L246 / game.js L3,935– | `UPGRADE_DEFS`, `sanitizeUpgrades` | VM147 |
-| ミラ救済 | game.js L4,184– | 致命傷回避・再充電 | VM147 |
+| アップグレード選択 | game-defs.js L246 / game.js L3,604– | `UPGRADE_DEFS`, `sanitizeUpgrades` | VM147 |
+| ミラ救済 | game.js L3,853– | 致命傷回避・再充電 | VM147 |
 | 実績（24件） | game.js L1,777 / L1,807 | `ACHIEVEMENTS`, `checkAchievements` | VM147 |
 | 塗装 | game.js L1,881– | パレット役割リマップ、AMETHYST コード | VM147 |
 | デイリーミッション | game.js L1,966– | 日付シード RNG | VM147 |
@@ -59,7 +59,7 @@ Phase 3 のモジュール分割候補との対応は末尾の
 | 紙芝居 | game.js L2,756– | `PORTRAITS`（portraits.js、遅延読込） | — |
 | デバッグモード | game.js L2,176– | コード 8039 | VM147 |
 | 開発者ポータル | developer-portal.js | IIFE、タイトル画面のみ | pwa-qa4 |
-| ステージギミック | game-defs.js L393 / game.js L4,945 / L5,078 | 残骸・重力・暗黒（暗黒はミラの探照灯） | VM147 |
+| ステージギミック | game-defs.js L393 / game.js L4,614 / L5,078 | 残骸・重力・暗黒（暗黒はミラの探照灯） | VM147 |
 
 ## オーディオ
 
@@ -76,7 +76,7 @@ Phase 3 のモジュール分割候補との対応は末尾の
 | 機能 | 実装 | 主要関数・定義 | テスト |
 |---|---|---|---|
 | スプライト前処理 | sprite-pipeline.js / sprites2.js | `SPRITES2_SRC`, `SPR2` | VM147 |
-| 背景テーマ | game.js L7,565– | AEGIS リング、crystal/abyss テーマ | bench |
+| 背景テーマ | game.js L7,234– | AEGIS リング、crystal/abyss テーマ | bench |
 | 適応品質 | game.js L804– / L835 | `QUALITY_PRESETS`, AUTO サンプラ | quality-qa |
 | 性能プローブ | game.js L1,003– | perfProbe、ポータルの性能計測タブ | profiler-qa |
 | 描画専用 RNG | game.js L560 / L580 | `drawRandom` | RQ |
@@ -86,12 +86,12 @@ Phase 3 のモジュール分割候補との対応は末尾の
 
 | 機能 | 実装 | 主要関数・定義 | テスト |
 |---|---|---|---|
-| SW 登録・更新通知 | game.js L9,984– | 強制更新なし | pwa-qa2 |
-| 版数自己照合 | game.js L10,143– / sw.js L243 | `BUILD_VERSION` × `CACHE_VERSION` | check-version-sync, pwa-qa6 |
-| マルチタブ協調 | game.js L10,245– | ハートビート＋BroadcastChannel | pwa-qa5 |
-| 保存エクスポート/インポート | game.js L10,370– | 検証・ロールバック・凍結 | pwa-qa3, pwa-qa5 |
+| SW 登録・更新通知 | game.js L9,653– | 強制更新なし | pwa-qa2 |
+| 版数自己照合 | game.js L9,812– / sw.js L243 | `BUILD_VERSION` × `CACHE_VERSION` | check-version-sync, pwa-qa6 |
+| マルチタブ協調 | game.js L9,914– | ハートビート＋BroadcastChannel | pwa-qa5 |
+| 保存エクスポート/インポート | game.js L10,039– | 検証・ロールバック・凍結 | pwa-qa3, pwa-qa5 |
 | 世代フォールバック/ピン留め | sw.js | `matchShell`, `resultingClientId` | pwa-qa6, pwa-qa7 |
-| 遅延読込 | game.js L9,869– | `loadPortraitsDeferred`, `ensureDeveloperPortal` | deferred-load-qa |
+| 遅延読込 | game.js L9,538– | `loadPortraitsDeferred`, `ensureDeveloperPortal` | deferred-load-qa |
 
 ## テスト基盤そのもの
 
@@ -103,10 +103,10 @@ Phase 3 のモジュール分割候補との対応は末尾の
 | 版数ゲート（CI） | `tools/check-pwa-version.mjs`, `.github/workflows/pwa-version-check.yml` |
 | 全件ランナー | `tools/run-tests.mjs` |
 
-## game-defs.js / sprite-pipeline.js / game.js セクション境界と Phase 3 候補対応
+## game-defs.js / sprite-pipeline.js / enemy-defs.js / game.js セクション境界と Phase 3 候補対応
 
 Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
-候補 3 を物理分割した後のセクション境界。境界はセクション
+候補 3、Step C 前半で候補 2a を物理分割した後のセクション境界。境界はセクション
 バナーコメントとトップレベル宣言の census から特定した。
 「候補」列は `phase3-implementation-plan.md` §1 の候補番号で、
 名前単位の移動対象は `phase3-move-lists.md` が正。
@@ -130,30 +130,31 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 | L1,678–2,755 | プロフィール・実績・塗装・ミッション・デバッグ・HUD・セーブ | `profile`, `ACHIEVEMENTS`, `PAINTS`, `debugTools`, `saveProgress`, `updateHud` | 残留 |
 | L2,756–3,086 | 紙芝居 | `SCENES`, `portraitFor`, `playScene` | 4 |
 | L3,087–3,189 | ラン初期化 | `resetPlayerLoadout`, `resetGame`（中核） | 残留 |
-| L3,190–3,814 | 敵定義・出現＋戦闘実行部 | `ENEMY_DEFS`, `wavePool`, `spawnWave` / `firePlayerBullets`, `detonateBomb`, `collide`（中核） | 2a＋残留 |
-| L3,815–4,183 | 浄化・グレイズ・アップグレード実行部 | `addPurification`, `onGraze`, `openUpgradeChoice` | 残留 |
-| L4,184–4,421 | ミラ救済・ボス捨て身 | `miraSupportToast`, `tickBossDesperation`, `spawnDesperationAttack` | 6-support |
-| L4,422–4,944 | メテオロス | `updateMeteorosBoss`, `drawMeteorosBoss`, `METEOR_*` / `LASER_*` | 6-meteoros |
-| L4,945–5,272 | ギミック実行部 | `updateGimmicks`, `drawDarkSector`, `drawDebrisBlocks` | 残留 |
-| L5,273–5,422 | ヒットストップ＋戦闘実行部 | `triggerHitStop`, `triggerSlowMo` / `onEnemyKilled`, `playerHit` | 6-core＋残留 |
-| L5,423–5,971 | ボス形態・部位・パターン | `BOSS_FORMS`, `bossPartPos`, `spawnBossPattern`, `MG_ARM` | 6-core |
-| L5,972–6,166 | NOISE 本体 | `updateNoiseCoreBoss`, `NOISE_COMPRESSION_*`（`spawnMotherPattern` は 6-core、`updateDiver` は 2b） | 6-noise |
-| L6,167–6,955 | 敵弾種・攻撃パターン・敵 updater | `EB_KINDS`, `fireFan`, `CUSTOM_UPDATERS` / `updateEntities`（中核）, `advanceAfterWaveClear` | 2b＋残留 |
-| L6,956–7,564 | エンディング・ボスラッシュ・衝突解決・背景レイヤ | `startBossRush`, `resolveCollisions` / `drawStarLayers`〜`drawFarMoon` | 残留＋7 |
-| L7,565–8,939 | 背景・浄化描画＋エンティティ描画 | `drawBackground`, `drawPurifiedBackground`, `bgPixCanvas` / 個別ボス描画（6-support）, `drawEntities`（中核） | 7＋残留＋6-support |
-| L8,940–9,868 | 固定ステップ・メインループ・タイトル/設定/入力・初期化 | `STEP_MS` 群（中核）, `frame`, `backToTitle`, 初期化ブロック | 残留 |
-| L9,869–9,942 | 遅延読込＋初期化後半 | `loadPortraitsDeferred`, `ensureDeveloperPortal` / タイトル初期化、`frame()` 呼び出し | 8＋残留 |
-| L9,943–10,675 | PWA（SW 登録・更新・マルチタブ・保存入出力） | `pwaWritesFrozen`, `PWA_KNOWN_KEYS`, `performSaveImport` | 8 |
+| enemy-defs.js L8–338 / game.js L3,188–3,483 | 敵定義・出現（enemy-defs.js）＋戦闘実行部 | `ENEMY_DEFS`, `wavePool`, `spawnWave` / `setBanner`, `firePlayerBullets`, `detonateBomb`, `collide`（中核） | 2a（実施済み）＋残留 |
+| L3,484–3,852 | 浄化・グレイズ・アップグレード実行部 | `addPurification`, `onGraze`, `openUpgradeChoice` | 残留 |
+| L3,853–4,090 | ミラ救済・ボス捨て身 | `miraSupportToast`, `tickBossDesperation`, `spawnDesperationAttack` | 6-support |
+| L4,091–4,613 | メテオロス | `updateMeteorosBoss`, `drawMeteorosBoss`, `METEOR_*` / `LASER_*` | 6-meteoros |
+| L4,614–4,941 | ギミック実行部 | `updateGimmicks`, `drawDarkSector`, `drawDebrisBlocks` | 残留 |
+| L4,942–5,091 | ヒットストップ＋戦闘実行部 | `triggerHitStop`, `triggerSlowMo` / `onEnemyKilled`, `playerHit` | 6-core＋残留 |
+| L5,092–5,640 | ボス形態・部位・パターン | `BOSS_FORMS`, `bossPartPos`, `spawnBossPattern`, `MG_ARM` | 6-core |
+| L5,641–5,835 | NOISE 本体 | `updateNoiseCoreBoss`, `NOISE_COMPRESSION_*`（`spawnMotherPattern` は 6-core、`updateDiver` は 2b） | 6-noise |
+| L5,836–6,624 | 敵弾種・攻撃パターン・敵 updater | `EB_KINDS`, `fireFan`, `CUSTOM_UPDATERS` / `updateEntities`（中核）, `advanceAfterWaveClear` | 2b＋残留 |
+| L6,625–7,233 | エンディング・ボスラッシュ・衝突解決・背景レイヤ | `startBossRush`, `resolveCollisions` / `drawStarLayers`〜`drawFarMoon` | 残留＋7 |
+| L7,234–8,608 | 背景・浄化描画＋エンティティ描画 | `drawBackground`, `drawPurifiedBackground`, `bgPixCanvas` / 個別ボス描画（6-support）, `drawEntities`（中核） | 7＋残留＋6-support |
+| L8,609–9,537 | 固定ステップ・メインループ・タイトル/設定/入力・初期化 | `STEP_MS` 群（中核）, `frame`, `backToTitle`, 初期化ブロック | 残留 |
+| L9,538–9,611 | 遅延読込＋初期化後半 | `loadPortraitsDeferred`, `ensureDeveloperPortal` / タイトル初期化、`frame()` 呼び出し | 8＋残留 |
+| L9,612–10,344 | PWA（SW 登録・更新・マルチタブ・保存入出力） | `pwaWritesFrozen`, `PWA_KNOWN_KEYS`, `performSaveImport` | 8 |
 
 依存関係の要点（詳細は `phase3-move-lists.md` の制約照合）:
-- noise-v4.js は game-defs.js / sprite-pipeline.js / game.js の
+- noise-v4.js は game-defs.js / sprite-pipeline.js / enemy-defs.js / game.js の
   33 名を実行時参照する。名前と
   グローバル性を維持すれば所在の移動は可能。`wavePool` は
   再代入可能な binding のまま、`ctx` は `let` のまま維持する
 - developer-portal.js は 32 binding を共有参照する
   （`portal-dependencies.md`）。候補 1 の 16 件は Step B-1 で
   `game-defs.js` へ、候補 3 の 3 件は Step B-2 で
-  `sprite-pipeline.js` へ移動済み
+  `sprite-pipeline.js` へ、候補 2a の 2 件は Step C 前半で
+  `enemy-defs.js` へ移動済み
 - 読み込み時実行は `game-defs.js`（DOM 取得＋R21 初期化文）、
   候補 5（リスナー登録）、
   候補 8（多数）、残留初期化ブロックに限られる。他候補は宣言のみ

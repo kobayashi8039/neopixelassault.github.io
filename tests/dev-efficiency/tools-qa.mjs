@@ -227,11 +227,11 @@ function indexStdout() {
   const staleDir = path.join(tmp, 'stale');
   fs.mkdirSync(path.join(harnessDir, 'round23-qa'), { recursive: true });
   fs.mkdirSync(staleDir, { recursive: true });
-  for (const f of ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js']) fs.copyFileSync(path.join(ROOT, f), path.join(staleDir, f));
+  for (const f of ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js']) fs.copyFileSync(path.join(ROOT, f), path.join(staleDir, f));
   fs.writeFileSync(path.join(staleDir, 'game.js'), `${fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8')}\n// stale\n`);
   const fake = [
     `const DIR = '${staleDir}/';`,
-    "for (const f of ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'game.js']) { /* fake */ }",
+    "for (const f of ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'game.js']) { /* fake */ }",
     "console.log('147 passed, 0 failed');",
     '',
   ].join('\n');
