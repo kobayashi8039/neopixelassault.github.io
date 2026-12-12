@@ -93,9 +93,10 @@ console.log('\nTest 19a: CI workflow wiring and import copy (static)');
   const indexHtml = fs.readFileSync(path.join(lib.REPO_ROOT, 'index.html'), 'utf8');
   check('settings carry the close-other-tabs instruction',
     indexHtml.includes('このゲームを開いている他のタブ・ウィンドウをすべて閉じてください'));
-  const gameJs = fs.readFileSync(path.join(lib.REPO_ROOT, 'game.js'), 'utf8');
+  // Phase 3 Step D: performSaveImport moved to game-pwa.js.
+  const gamePwaJs = fs.readFileSync(path.join(lib.REPO_ROOT, 'game-pwa.js'), 'utf8');
   check('the import confirm repeats the instruction',
-    gameJs.includes('読み込む前に、このゲームを開いている他のタブ・ウィンドウをすべて閉じてください'));
+    gamePwaJs.includes('読み込む前に、このゲームを開いている他のタブ・ウィンドウをすべて閉じてください'));
 }
 
 // ---------- Browser scenarios ---------------------------------------

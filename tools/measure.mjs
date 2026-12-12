@@ -62,7 +62,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const DEFAULT_FILES = [
-  'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game.js', 'index.html', 'styles.css', 'sw.js', 'opening.js',
+  'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'game.js', 'index.html', 'styles.css', 'sw.js', 'opening.js',
   'portraits.js', 'sprites2.js', 'developer-portal.js', 'noise-v4.js',
   'manifest.webmanifest',
 ];
