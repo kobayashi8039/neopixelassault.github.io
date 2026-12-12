@@ -411,3 +411,38 @@
   別 PR で扱う。ボス形態・フェーズ遷移、部位破壊・当たり
   判定、攻撃パターン・乱数消費順序、noise-v4 フック、
   ボスラッシュ・セーブ互換性は各サブステップで逐語維持する
+
+## D-025: Step F-2 として候補6-core を boss-core.js へ逐語移動し 26.0.9 として独立リリースする（2026-12-12、状態: 有効）
+
+- 背景: D-024 の 4 分割の第 2 段階。F-1（PR #15、26.0.8）は
+  レビュー 96/100 APPROVED（R31 記録訂正済み）でマージされ、
+  iPhone 実機検証も合格した（2026-12-12「合格。次へ」）
+- 依存関係（双方向、grep で実参照名を確認）:
+  - core → 外部: `MG_ARM` が初期化時に `SPR2_SCALE`
+    （sprite-pipeline.js）を参照する初期化時依存のみ
+    （R31b）。その他は `state` / `canvas` / `ctx` 等の
+    実行時参照。boss-meteoros.js への参照は 0 件
+  - 外部 → core: noise-v4 の 6 件（`BOSS_FORMS` /
+    `bossBodyBox` / `bossPartPos` / `bossPodPositions` /
+    `motherPartBox` / `motherPartPos`）、developer-portal の
+    2 件（`BOSS_FORMS` / `bossFormForStage`）、
+    boss-meteoros.js の `bossPartPos`（実行時）、残留 game.js
+    からの実行時呼び出し（形態・部位・パターン駆動）
+- 決定: 候補 6-core 35 件（関数 33＋変数 2、3 セグメント
+  589 行）を `boss-core.js` へ逐語移動する。読込順序は
+  game-audio.js の後・boss-meteoros.js の前
+  （sprite-pipeline.js より後であり MG_ARM の初期化時依存を
+  満たす。census 699 件不変）。宣言／初期化分離は不要。
+  検証基盤の追従（script タグ、プリキャッシュ 1 URL 1 行
+  （R26、22→23 点）、SITE_FILES、ハーネス読込リスト、
+  索引・計測対象）は分割と同一コミットに含め、版数は
+  26.0.9 で独立リリースする。機能追加・バランス変更・
+  最適化・命名変更・クリーンアップは混ぜない
+- 品質ゲート: 全件851件 PASS（VM147・rng-qa 厳密値不変・
+  pwa 系スイートの世代整合性を含む）、D-014／D-015
+  （S2・S4・S5 継続監視、全シナリオ測定条件維持）、
+  5画面比較、binding・セーブ互換・developer-portal 互換性。
+  実機検証（計画 §11-6、Step F 必須）の合格を F-3 への
+  移行ゲートとする
+- 影響: F-2 の完了後は F-3（候補 6-noise `boss-noise.js`）を
+  別 PR で扱う
