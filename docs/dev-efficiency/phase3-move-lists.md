@@ -32,7 +32,7 @@
 | 2a 敵定義・出現 | `enemy-defs.js` | C 前半（実施済み） | 9 | 2 | 11 |
 | 2b 敵攻撃パターン | `enemy-patterns.js` | C 後半（実施済み） | 28 | 2 | 30 |
 | 4 紙芝居 | `cutscenes.js` | D 後半（実施済み） | 15 | 11 | 26 |
-| 5 オーディオ | `game-audio.js` | E | 23 | 4 | 27 |
+| 5 オーディオ | `game-audio.js` | E（実施済み） | 23 | 4 | 27 |
 | 6 ボス基盤 | `boss-core.js` | F1 | 33 | 2 | 35 |
 | 6 メテオロス | `boss-meteoros.js` | F2 | 17 | 14 | 31 |
 | 6 NOISE 本体 | `boss-noise.js` | F3 | 7 | 2 | 9 |

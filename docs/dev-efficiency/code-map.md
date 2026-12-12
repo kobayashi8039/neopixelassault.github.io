@@ -103,11 +103,11 @@ Phase 3 のモジュール分割候補との対応は末尾の
 | 版数ゲート（CI） | `tools/check-pwa-version.mjs`, `.github/workflows/pwa-version-check.yml` |
 | 全件ランナー | `tools/run-tests.mjs` |
 
-## game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game.js セクション境界と Phase 3 候補対応
+## game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game-audio.js / game.js セクション境界と Phase 3 候補対応
 
 Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 候補 3、Step C 前半で候補 2a、Step C 後半で候補 2b、Step D 前半で
-候補 8（宣言／初期化分離）、Step D 後半で候補 4 を物理分割した後のセクション境界。境界はセクション
+候補 8（宣言／初期化分離）、Step D 後半で候補 4、Step E で候補 5（宣言／初期化分離）を物理分割した後のセクション境界。境界はセクション
 バナーコメントとトップレベル宣言の census から特定した。
 「候補」列は `phase3-implementation-plan.md` §1 の候補番号で、
 名前単位の移動対象は `phase3-move-lists.md` が正。
@@ -123,11 +123,10 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 | game-defs.js L393–476 | ステージギミック定義 | `GIMMICK_DEFS`, `gimmicksForStage`, `GIMMICK_TOASTS` | 1（実施済み） |
 | game.js L20–480 | スプライトデータ | `sprites`, `palette`, `playerSpriteMap` | 残留 |
 | sprite-pipeline.js L8–305 | スプライト前処理 | `SPR2`, `SHIP_SPR2`, `initSpritePipeline` | 3（実施済み） |
-| L481–751 | 難易度・機体・中核状態 | `difficultyTable`, `SHIPS`, `state`, `clamp`, `drawRandom`（`audioState` / `getAudioContext` のみ候補 5） | 残留 |
-| L752–803 | 音量設定 | `volumeFactor`, `applyVolumeSettings` | 5 |
+| L481–751 | 難易度・機体・中核状態 | `difficultyTable`, `SHIPS`, `state`, `clamp`, `drawRandom` | 残留 |
+| game-audio.js | 音量設定・マルチトラック BGM・SFX | `volumeFactor`, `applyVolumeSettings`, `switchBgmTo`, `tickBgmFade`, `ensureAudio`, `playSfx` | 5（実施済み） |
 | L804–1,002 | 適応品質 | `QUALITY_PRESETS`, `qualityAutoTick` | 残留 |
 | L1,003–1,095 | 性能プローブ | `perfProbe` | 残留 |
-| L1,096–1,677 | マルチトラック BGM・SFX | `switchBgmTo`, `tickBgmFade`, `ensureAudio`, `playSfx` | 5 |
 | L1,678–2,755 | プロフィール・実績・塗装・ミッション・デバッグ・HUD・セーブ | `profile`, `ACHIEVEMENTS`, `PAINTS`, `debugTools`, `saveProgress`, `updateHud` | 残留 |
 | cutscenes.js L13–342 | 紙芝居 | `SCENES`, `portraitFor`, `playScene` | 4（実施済み） |
 | L3,087–3,189 | ラン初期化 | `resetPlayerLoadout`, `resetGame`（中核） | 残留 |
@@ -147,7 +146,7 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 | game-pwa.js（宣言）/ game.js L9,144–9,355 | PWA（SW 登録・更新・マルチタブ・保存入出力。宣言は game-pwa.js、初期化文は game.js 末尾） | `pwaWritesFrozen`, `PWA_KNOWN_KEYS`, `performSaveImport` | 8（実施済み） |
 
 依存関係の要点（詳細は `phase3-move-lists.md` の制約照合）:
-- noise-v4.js は game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game.js の
+- noise-v4.js は game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game-audio.js / game.js の
   33 名を実行時参照する。名前と
   グローバル性を維持すれば所在の移動は可能。`wavePool` は
   再代入可能な binding のまま、`ctx` は `let` のまま維持する
@@ -159,5 +158,5 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 - 読み込み時実行は `game-defs.js`（DOM 取得＋R21 初期化文）、
   `game-pwa.js`（DOM 取得とリテラル初期化のみ。初期化文は
   game.js 末尾に残置）、`cutscenes.js`（データリテラルのみ）、
-  候補 5（リスナー登録）、
+  `game-audio.js`（宣言のみ。背景リスナー登録は game.js 従来位置に残置）、
   残留初期化ブロックに限られる。他候補は宣言のみ
