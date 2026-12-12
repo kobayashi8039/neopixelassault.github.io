@@ -383,7 +383,9 @@
   候補 6 の 92 件は core 35 / meteoros 31 / noise 9 /
   support 17 の 4 群とも連続セグメントを成し（core は
   3 セグメント、support は 2 セグメント、他は 1 セグメント）、
-  初期化子は全てリテラルで読み込み時実行はない。群間の参照は
+  初期化子は原則リテラルだが、F-2 の `MG_ARM` は初期化時に
+  `SPR2_SCALE`（sprite-pipeline.js、先行読み込み）を参照する
+  初期化時依存がある（R31b で訂正）。群間の参照は
   全て実行時参照（関数宣言と const の実行時読み取り）であり、
   宣言／初期化分離は不要。noise-v4 の実参照は core 6 件と
   support 描画 5 件、developer-portal は core 2 件で、

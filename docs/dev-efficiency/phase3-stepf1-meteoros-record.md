@@ -12,7 +12,7 @@ Step E の iPhone 実機検証は合格（2026-12-12、ユーザー報告
 候補 6-meteoros（メテオロス、関数 17＋変数 14＝31 件）を新規
 `boss-meteoros.js`（535 行）へ逐語移動し、版数を 26.0.7 →
 26.0.8 に上げた（`BUILD_VERSION` / `CACHE_VERSION` 同時）。
-`game.js` は 8,425 → 7,902 行。読込順序は
+`game.js` は 8,425 → 7,903 行（R31c で訂正）。読込順序は
 game-audio.js → boss-meteoros.js → game.js（`?v=` なし）。
 必須プリキャッシュは 21 → 22 点（1 URL 1 行、R26）。
 census は 699 件不変（boss-meteoros.js 17＋14、
@@ -41,10 +41,13 @@ game.js 242＋77）。
   （ミラ救済・捨て身 12 件と個別ボス描画 5 件）。
   群の間に残留コードが挟まる箇所はセグメント境界のみで、
   群内部に残留宣言は混在しない
-- **初期化・読み込み時実行**: 4 群とも初期化子は全て
-  リテラル（`BOSS_FORMS` / `MG_ARM` のオブジェクト含む）で、
-  読み込み時実行・DOM 参照・乱数消費はない。宣言／初期化
-  分離は Step F 全体で不要
+- **初期化・読み込み時実行**: 初期化子は原則リテラルだが、
+  例外として F-2 の `MG_ARM` は `scale: SPR2_SCALE` と
+  初期化時に `SPR2_SCALE`（sprite-pipeline.js）を参照する
+  （R31b で訂正）。sprite-pipeline.js はボス群より先に
+  読み込まれるため現行方針で問題はないが、初期化時依存
+  として明記する。その他に読み込み時実行・DOM 参照・
+  乱数消費はなく、宣言／初期化分離は Step F 全体で不要
 - **群間・残留との相互参照**: 全て実行時参照である。
   形態・フェーズ遷移（`BOSS_FORMS` / `bossFormForStage` /
   `noiseCorePhase` / `onNoisePhaseChange`）、部位破壊・
@@ -91,9 +94,10 @@ noise-v4 参照を含めて F-4 で扱う。
 - グローバル名・再代入可否は不変（14 変数とも `const` のまま）
 - noise-v4.js / developer-portal.js の候補 6-meteoros
   実参照は 0 件（31 名全件を grep で確認）
-- 残留側からの参照は `updateMeteorosBoss`（`updateEntities`
-  内）と `drawMeteorosBoss`（`drawEntities` 内）の実行時
-  呼び出しのみ
+- 残留側からの参照は 7 関数・10 箇所の実行時呼び出し
+  （R31a で訂正）: `destroyMeteor`、`launchMeteorBarrage`、
+  `updateMeteorosBoss`、`updateMeteors`、
+  `drawMeteorTelegraphs`、`drawMeteorosBoss`、`drawMeteors`
 
 ## 4. 検証基盤の追従（分割と同一コミット）
 
