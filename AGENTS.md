@@ -12,8 +12,9 @@
 | `sprite-pipeline.js` | スプライト前処理（Phase 3 Step B-2） |
 | `enemy-defs.js` | 敵定義・出現（Phase 3 Step C 前半） |
 | `enemy-patterns.js` | 敵攻撃パターン（Phase 3 Step C 後半） |
-| `game-pwa.js` | 遅延読込＋PWA 宣言部（Phase 3 Step D 前半、宣言のみ・初期化文は game.js 末尾、enemy-patterns.js の後・game.js 直前に読込） |
-| `game.js` | ゲーム本体（約9,400行、トップレベルスクリプト。PWA 初期化文を含む） |
+| `game-pwa.js` | 遅延読込＋PWA 宣言部（Phase 3 Step D 前半、宣言のみ・初期化文は game.js 末尾、enemy-patterns.js の後・cutscenes.js の前に読込） |
+| `cutscenes.js` | 紙芝居（Phase 3 Step D 後半、宣言のみ、game-pwa.js の後・game.js 直前に読込） |
+| `game.js` | ゲーム本体（約9,000行、トップレベルスクリプト。PWA 初期化文を含む） |
 | `index.html` / `styles.css` | シェルとスタイル |
 | `sw.js` | Service Worker（PWA 世代管理） |
 | `sprites2.js` / `portraits.js` | スプライト / ポートレート（テキスト埋め込みデータ） |

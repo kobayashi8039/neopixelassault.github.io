@@ -8,7 +8,8 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 静的サイト（GitHub Pages）として配信される単一ページゲーム。
 ビルド工程なし。スクリプトタグと ES モジュールの素朴な構成で、
 全モジュールが `game-defs.js` / `sprite-pipeline.js` /
-`enemy-defs.js` / `enemy-patterns.js` / `game-pwa.js` / `game.js` を中心にグローバル
+`enemy-defs.js` / `enemy-patterns.js` / `game-pwa.js` /
+`cutscenes.js` / `game.js` を中心にグローバル
 名前空間を共有する。
 
 | ファイル | 種別 | 役割 |
@@ -16,16 +17,17 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 | `index.html` | HTML | シェル、HUD、タイトル/設定 UI、importmap |
 | `styles.css` | CSS | 全スタイル（約1,240行） |
 | `sprites2.js` | classic | スプライト画素データ `SPRITES2_SRC`（約3,000行、ほぼデータ） |
-| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / game.js の定義を参照し、フック関数を公開 |
+| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game.js の定義を参照し、フック関数を公開 |
 | `game-defs.js` | classic | 定数・定義（476行 / トップレベル関数 2 / 変数 172、候補 1＋R21） |
 | `sprite-pipeline.js` | classic | スプライト前処理（305行 / トップレベル関数 11 / 変数 6、候補 3） |
 | `enemy-defs.js` | classic | 敵定義・出現（338行 / トップレベル関数 9 / 変数 2、候補 2a） |
 | `enemy-patterns.js` | classic | 敵攻撃パターン（422行 / トップレベル関数 28 / 変数 2、候補 2b） |
 | `game-pwa.js` | classic | 遅延読込＋PWA 宣言部（606行 / トップレベル関数 27 / 変数 37、候補 8。宣言のみで初期化文は game.js 末尾に残置） |
-| `game.js` | classic | ゲーム本体（9,355行 / トップレベル関数 297 / 変数 106。PWA 初期化文を含む） |
+| `cutscenes.js` | classic | 紙芝居（342行 / トップレベル関数 15 / 変数 11、候補 4。宣言のみ） |
+| `game.js` | classic | ゲーム本体（9,025行 / トップレベル関数 282 / 変数 95。PWA 初期化文を含む） |
 | `opening.js` | ES module | Three.js オープニング映像（three@0.160.0、CDN ピン留め） |
 | `portraits.js` | classic（遅延） | 紙芝居ポートレート `PORTRAITS`（base64 WebP） |
-| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / game.js の lexical binding を共有参照 |
+| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / cutscenes.js / game.js の lexical binding を共有参照 |
 | `sw.js` | Service Worker | PWA 世代管理・キャッシュ（約760行） |
 
 ## 2. 読込順序
@@ -39,9 +41,10 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 5. `enemy-defs.js`
 6. `enemy-patterns.js`
 7. `game-pwa.js`（宣言のみ。初期化文は game.js 末尾で従来位置・従来順序で実行）
-8. `game.js?v=noise-v4-1`
-9. インラインスクリプト（小規模）
-10. importmap → `opening.js`（module、Three.js は jsdelivr から）
+8. `cutscenes.js`（宣言のみ）
+9. `game.js?v=noise-v4-1`
+10. インラインスクリプト（小規模）
+11. importmap → `opening.js`（module、Three.js は jsdelivr から）
 
 遅延読込（Round 26 Phase 5、`game-pwa.js` のローダー宣言と
 `game.js` 末尾の初期化文）:
