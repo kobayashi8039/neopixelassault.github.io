@@ -14,9 +14,10 @@
 | `enemy-patterns.js` | 敵攻撃パターン（Phase 3 Step C 後半） |
 | `game-pwa.js` | 遅延読込＋PWA 宣言部（Phase 3 Step D 前半、宣言のみ・初期化文は game.js 末尾、enemy-patterns.js の後・cutscenes.js の前に読込） |
 | `cutscenes.js` | 紙芝居（Phase 3 Step D 後半、宣言のみ、game-pwa.js の後・game-audio.js の前に読込） |
-| `game-audio.js` | オーディオ（Phase 3 Step E、宣言のみ・背景リスナー登録は game.js 従来位置、cutscenes.js の後・boss-meteoros.js の前に読込） |
-| `boss-meteoros.js` | ボス「メテオロス」（Phase 3 Step F-1、宣言のみ、game-audio.js の後・game.js 直前に読込） |
-| `game.js` | ゲーム本体（約7,900行、トップレベルスクリプト。PWA 初期化文を含む） |
+| `game-audio.js` | オーディオ（Phase 3 Step E、宣言のみ・背景リスナー登録は game.js 従来位置、cutscenes.js の後・boss-core.js の前に読込） |
+| `boss-core.js` | ボス形態・部位・パターン（Phase 3 Step F-2、宣言のみ、game-audio.js の後・boss-meteoros.js の前に読込） |
+| `boss-meteoros.js` | ボス「メテオロス」（Phase 3 Step F-1、宣言のみ、boss-core.js の後・game.js 直前に読込） |
+| `game.js` | ゲーム本体（約7,300行、トップレベルスクリプト。PWA 初期化文を含む） |
 | `index.html` / `styles.css` | シェルとスタイル |
 | `sw.js` | Service Worker（PWA 世代管理） |
 | `sprites2.js` / `portraits.js` | スプライト / ポートレート（テキスト埋め込みデータ） |

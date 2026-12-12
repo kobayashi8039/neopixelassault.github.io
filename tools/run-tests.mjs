@@ -138,7 +138,7 @@ const GATE = resolveGateBase();
 // scripts name them in a `for (const f of [...])` loop next to a
 // hardcoded `const DIR = '...'`; both are parsed out of the script so
 // this check follows the harness instead of duplicating its config.
-const HARNESS_FALLBACK_FILES = ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'cutscenes.js', 'game-audio.js', 'boss-meteoros.js', 'game.js'];
+const HARNESS_FALLBACK_FILES = ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'cutscenes.js', 'game-audio.js', 'boss-core.js', 'boss-meteoros.js', 'game.js'];
 function sha256File(p) {
   return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 }
@@ -170,7 +170,7 @@ function verifyHarnessTarget(suite) {
 // Working-tree state of the harness-verified files. Suites exercise
 // the working tree; if it differs from HEAD, results describe the
 // tree, not the commit — harness/browser suites are then PARTIAL.
-const FINGERPRINT_FILES = ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'cutscenes.js', 'game-audio.js', 'boss-meteoros.js', 'game.js'];
+const FINGERPRINT_FILES = ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'cutscenes.js', 'game-audio.js', 'boss-core.js', 'boss-meteoros.js', 'game.js'];
 const dirtyOut = gitOrNull('status', '--porcelain', '--', ...FINGERPRINT_FILES);
 const workingTreeDirty = dirtyOut === null ? true : dirtyOut.length > 0;
 const branchName = gitOrNull('rev-parse', '--abbrev-ref', 'HEAD') || '(unknown)';
@@ -414,6 +414,7 @@ for (const s of selected) {
       await verifyServedFile(8901, '/game-pwa.js', path.join(ROOT, 'game-pwa.js'));
       await verifyServedFile(8901, '/cutscenes.js', path.join(ROOT, 'cutscenes.js'));
       await verifyServedFile(8901, '/game-audio.js', path.join(ROOT, 'game-audio.js'));
+      await verifyServedFile(8901, '/boss-core.js', path.join(ROOT, 'boss-core.js'));
       await verifyServedFile(8901, '/boss-meteoros.js', path.join(ROOT, 'boss-meteoros.js'));
       await verifyServedFile(8901, '/game.js?v=noise-v4-1', path.join(ROOT, 'game.js'));
       await verifyServedFile(8901, '/index.html', path.join(ROOT, 'index.html'));

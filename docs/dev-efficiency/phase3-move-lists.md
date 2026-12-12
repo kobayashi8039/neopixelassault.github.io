@@ -149,7 +149,7 @@
 
 ## 候補 6: ボス群（Step F、小分けは依存分析で確定。D-024）
 
-### 6-core: 形態・部位・パターン → `boss-core.js`（F-2）
+### 6-core: 形態・部位・パターン → `boss-core.js`（F-2、実施済み）
 
 - 関数 33 件: `triggerHitStop` (L6039)、`triggerSlowMo` (L6043)、`bossFormForStage` (L6215)、`bossBodyBox` (L6228)、`bossPatternInterval` (L6235)、`motherPartPos` (L6252)、`motherPartBox` (L6256)、`destroyMotherPart` (L6262)、`bossPartBulletBox` (L6299)、`motherCenterBulletBox` (L6307)、`bossShieldedHit` (L6324)、`hitMotherWithBullet` (L6337)、`bossPartsAlive` (L6384)、`bossTotalMaxHp` (L6388)、`bossTotalHp` (L6394)、`bossArmHandPos` (L6404)、`bossPartPos` (L6412)、`bossArmBox` (L6421)、`bossPartBox` (L6431)、`destroyBossPart` (L6443)、`hitPartBossWithBullet` (L6463)、`updateMotherBoss` (L6488)、`mgArmOrigin` (L6547)、`bossArmBob` (L6557)、`bossArmPose` (L6564)、`bossHandPositions` (L6570)、`drawBossArms` (L6576)、`spawnBossPattern` (L6604)、`bossPodPositions` (L6653)、`spawnCruiserPattern` (L6670)、`fireAvatarRadial` (L6704)、`spawnAvatarPattern` (L6716)、`spawnMotherPattern` (L6860)
 - 変数 2 件: `BOSS_FORMS` (L6188)、`MG_ARM` (L6531)
