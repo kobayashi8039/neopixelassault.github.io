@@ -10,7 +10,7 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 ## 参照の仕組み
 
 - ポータルは game-defs.js / sprite-pipeline.js / enemy-defs.js /
-  enemy-patterns.js / game-pwa.js / cutscenes.js / game.js の後に
+  enemy-patterns.js / game-pwa.js / cutscenes.js / game-audio.js / game.js の後に
   読み込まれる classic script で、それらの**グローバル lexical
   binding を共有**して読む
   （ファイル冒頭のコメントどおり）。`window.` 経由ではないため、
