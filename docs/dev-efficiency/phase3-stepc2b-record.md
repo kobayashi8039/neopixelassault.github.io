@@ -99,10 +99,11 @@
 - 実ブラウザ検証（証跡 `verify-stepc2b-bindings.js` /
   `.log`）: 候補 2b の 30 件すべてが解決し、
   developer-portal の 32 binding すべてが解決し、
-  noise-v4 の候補 2b 実参照（`CUSTOM_UPDATERS` /
+  noise-v4 の候補 2b 直接 binding 参照（`CUSTOM_UPDATERS` /
   `aimedAngle` / `enemyFireDensityScale` / `fireFan` /
-  `fireHomingOrb` / `fireRing` / `enemyShot` の 7 件、
-  noise-v4.js の grep で特定）も解決した。
+  `fireHomingOrb` / `fireRing` の 6 件。`enemyShot` は
+  `playSfx('enemyShot')` の文字列であり関数への直接参照では
+  ない。レビュー R30 で訂正）も解決した。
   `CUSTOM_UPDATERS` は noise-v4 追加分を含め 17 キー
   すべて関数として構築され、ポータルのボタンが
   表示され、`ctx` / `wavePool` の再代入可能性も
