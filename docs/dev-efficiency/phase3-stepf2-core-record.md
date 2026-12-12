@@ -12,7 +12,7 @@ Step F-1 の iPhone 実機検証は合格（2026-12-12、ユーザー報告
 候補 6-core（ボス形態・部位・パターン、関数 33＋変数 2＝35 件）
 を新規 `boss-core.js`（605 行）へ逐語移動し、版数を 26.0.8 →
 26.0.9 に上げた（`BUILD_VERSION` / `CACHE_VERSION` 同時）。
-`game.js` は 7,903 → 7,311 行。読込順序は
+`game.js` は 7,903 → 7,312 行（R32 で訂正）。読込順序は
 game-audio.js → boss-core.js → boss-meteoros.js → game.js
 （`?v=` なし）。必須プリキャッシュは 22 → 23 点
 （1 URL 1 行、R26）。census は 699 件不変。
@@ -32,7 +32,11 @@ game-audio.js → boss-core.js → boss-meteoros.js → game.js
 - **core → 外部**: 初期化時依存は `MG_ARM` → `SPR2_SCALE`
   のみ。その他は `state` / `canvas` / `ctx`、`difficultyTable`、
   `playSfx`（game-audio.js）、`SPR2` 系（sprite-pipeline.js）
-  等の実行時参照。boss-meteoros.js への参照は 0 件
+  等の実行時参照。boss-meteoros.js への参照は 0 件。
+  未分割群への実行時参照（R32 で追記）: F-3 対象
+  `spawnNoiseCorePattern`（boss-core.js L459、`spawnBossPattern`
+  内）、F-4 対象 `miraSupportToast`（L182）と
+  `tickBossDesperation`（L361）
 - **外部 → core**:
   - noise-v4.js: 6 件（`BOSS_FORMS` / `bossBodyBox` /
     `bossPartPos` / `bossPodPositions` / `motherPartBox` /
@@ -40,14 +44,17 @@ game-audio.js → boss-core.js → boss-meteoros.js → game.js
   - developer-portal.js: 2 件（`BOSS_FORMS` /
     `bossFormForStage`）
   - boss-meteoros.js: `bossPartPos` の実行時参照（4 箇所）
+  - enemy-defs.js: `bossFormForStage` / `BOSS_FORMS` の
+    実行時参照（L138〜139、R32 で追記）
   - 残留 game.js: 形態・フェーズ遷移（`bossFormForStage` /
     `BOSS_FORMS`）、部位座標・部位破壊・当たり判定
     （`bossPartBox` / `destroyBossPart` /
     `hitPartBossWithBullet` / `hitMotherWithBullet` 等は
     残留 `resolveCollisions` から呼ばれる）、攻撃パターン
-    （`spawnBossPattern` / `spawnCruiserPattern` /
-    `spawnAvatarPattern` / `spawnMotherPattern` は残留
-    `updateEntities` から駆動され、乱数消費は逐語移動で
+    （`spawnBossPattern` は残留 `updateEntities` 等から
+    駆動され、`spawnCruiserPattern` / `spawnAvatarPattern` /
+    `spawnMotherPattern` は `spawnBossPattern` 経由の間接
+    呼び出しである（R32 で訂正）。乱数消費は逐語移動で
     不変）、ヒットストップ・スローモ
     （`triggerHitStop` / `triggerSlowMo`）、ボスラッシュ
     （残留 `rushSpawnBoss` 等が形態名で参照）
@@ -136,7 +143,11 @@ game-audio.js → boss-core.js → boss-meteoros.js → game.js
   CPU 2.112 ms とさらに悪化したため、環境側の変動が
   疑われるが、環境要因のみとは断定せず両測定を記録する
   （`bench-stepf2-s2-recheck.json`）。S2・S4・S5 の継続監視は
-  F-3 でも同一条件で維持する
+  F-3 でも同一条件で維持する。レビュー R33 でも、S4 CPU の
+  F-1 106% → F-2 108% と初回起動の D-015 抵触を含め、
+  次工程で S2・S4・S5・初回起動時間を重点監視し、警戒
+  抵触時は同一条件で再測定するよう指示された（現時点で
+  性能改善工程の追加は不要）
 - 初回起動 title-ready 中央値 **4,081 ms**（範囲
   3,923–4,315 ms、基準 3,697 ms の ×1.104）。D-014
   （×1.2 以内）PASS。D-015（+10% 超）には僅かに触れたため
