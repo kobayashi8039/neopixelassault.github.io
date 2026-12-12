@@ -31,14 +31,14 @@
 | 3 スプライト前処理 | `sprite-pipeline.js` | B-2（実施済み） | 11 | 6 | 17 |
 | 2a 敵定義・出現 | `enemy-defs.js` | C 前半（実施済み） | 9 | 2 | 11 |
 | 2b 敵攻撃パターン | `enemy-patterns.js` | C 後半（実施済み） | 28 | 2 | 30 |
-| 4 紙芝居 | `cutscenes.js` | D | 15 | 11 | 26 |
+| 4 紙芝居 | `cutscenes.js` | D 後半（実施済み） | 15 | 11 | 26 |
 | 5 オーディオ | `game-audio.js` | E | 23 | 4 | 27 |
 | 6 ボス基盤 | `boss-core.js` | F1 | 33 | 2 | 35 |
 | 6 メテオロス | `boss-meteoros.js` | F2 | 17 | 14 | 31 |
 | 6 NOISE 本体 | `boss-noise.js` | F3 | 7 | 2 | 9 |
 | 6 救済・捨て身・描画 | `boss-support.js` | F4 | 13 | 4 | 17 |
 | 7 背景・浄化描画 | `background.js` | G | 25 | 6 | 31 |
-| 8 遅延読込＋PWA | `game-pwa.js` | D | 27 | 37 | 64 |
+| 8 遅延読込＋PWA | `game-pwa.js` | D 前半（実施済み） | 27 | 37 | 64 |
 | 残留（game.js） | — | — | 164 | 63 | 227 |
 | **合計** | | | **374** | **325** | **699** |
 
