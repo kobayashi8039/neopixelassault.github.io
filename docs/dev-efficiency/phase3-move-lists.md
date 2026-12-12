@@ -30,7 +30,7 @@
 | 1 定数・定義 | `game-defs.js` | B-1（実施済み） | 2 | 172 | 174 |
 | 3 スプライト前処理 | `sprite-pipeline.js` | B-2（実施済み） | 11 | 6 | 17 |
 | 2a 敵定義・出現 | `enemy-defs.js` | C 前半（実施済み） | 9 | 2 | 11 |
-| 2b 敵攻撃パターン | `enemy-patterns.js` | C | 28 | 2 | 30 |
+| 2b 敵攻撃パターン | `enemy-patterns.js` | C 後半（実施済み） | 28 | 2 | 30 |
 | 4 紙芝居 | `cutscenes.js` | D | 15 | 11 | 26 |
 | 5 オーディオ | `game-audio.js` | E | 23 | 4 | 27 |
 | 6 ボス基盤 | `boss-core.js` | F1 | 33 | 2 | 35 |
@@ -102,7 +102,7 @@
   noise-v4.js:198 が再代入で差し替える。`const` 化禁止）
 - developer-portal 参照: `ENEMY_DEFS`、`wavePool`
 
-## 候補 2b: 敵攻撃パターン → `enemy-patterns.js`（Step C）
+## 候補 2b: 敵攻撃パターン → `enemy-patterns.js`（Step C 後半、実施済み）
 
 - 関数 28 件: `updateDiver` (L6887)、`enemyBulletKind` (L6953)、`enemyBulletHitSize` (L6957)、`enemyShot` (L6961)、`enemyFireDensityScale` (L6974)、`aimedAngle` (L6980)、`fireFan` (L6987)、`fireRing` (L6996)、`fireHomingOrb` (L7004)、`fireSpiralPair` (L7014)、`startBurst` (L7024)、`processBurst` (L7031)、`marginBounce` (L7046)、`updateKamikaze` (L7053)、`explodeKamikaze` (L7102)、`updateBat` (L7115)、`updateHopper` (L7135)、`updateOrbiter` (L7156)、`updateMineLayer` (L7164)、`updateTornado` (L7178)、`updateShieldMite` (L7191)、`updateJellyfish` (L7197)、`updateCrystalMoth` (L7203)、`updatePrismTurret` (L7209)、`updateCrabWalker` (L7234)、`updateCrystalSerpent` (L7252)、`updateMines` (L7280)、`destroyMine` (L7288)
 - 変数 2 件: `EB_KINDS` (L6946)、`CUSTOM_UPDATERS` (L7270)
