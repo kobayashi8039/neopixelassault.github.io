@@ -353,8 +353,9 @@
   （`ensureAudio`）で遅延生成し、iOS ジェスチャー制限への
   対応、BGM 切り替え・フェード・音量設定、背景移行・復帰時
   の競合防止（resumeSeq 等のガード）は逐語維持する。
-  `audioState` / `getAudioContext` の参照は候補 5 内部のみ
-  であることを再確認した。noise-v4 の候補 5 実参照は
+  `getAudioContext` の参照は候補 5 内部のみで、`audioState` は
+  残置した背景イベント処理内にも 3 箇所の参照がある
+  （意図的な残置。R30（Step E）で訂正）。noise-v4 の候補 5 実参照は
   `playSfx` の 1 件、developer-portal は 0 件（grep で確認）。
   検証基盤の追従（script タグ、プリキャッシュ 1 URL 1 行
   （R26）、SITE_FILES、ハーネス読込リスト、索引・計測対象）
