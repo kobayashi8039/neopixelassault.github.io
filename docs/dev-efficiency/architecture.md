@@ -1,4 +1,4 @@
-# アーキテクチャ（v26.0.4、Phase 3 Step C 後半時点）
+# アーキテクチャ（v26.0.5、Phase 3 Step D 前半時点）
 
 Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 `docs/dev-efficiency/index-functions.md` の自動生成索引を参照）。
@@ -8,7 +8,7 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 静的サイト（GitHub Pages）として配信される単一ページゲーム。
 ビルド工程なし。スクリプトタグと ES モジュールの素朴な構成で、
 全モジュールが `game-defs.js` / `sprite-pipeline.js` /
-`enemy-defs.js` / `enemy-patterns.js` / `game.js` を中心にグローバル
+`enemy-defs.js` / `enemy-patterns.js` / `game-pwa.js` / `game.js` を中心にグローバル
 名前空間を共有する。
 
 | ファイル | 種別 | 役割 |
@@ -16,15 +16,16 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 | `index.html` | HTML | シェル、HUD、タイトル/設定 UI、importmap |
 | `styles.css` | CSS | 全スタイル（約1,240行） |
 | `sprites2.js` | classic | スプライト画素データ `SPRITES2_SRC`（約3,000行、ほぼデータ） |
-| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game.js の定義を参照し、フック関数を公開 |
+| `noise-v4.js` | classic | NOISE V4 敵・関節ボス。game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / game.js の定義を参照し、フック関数を公開 |
 | `game-defs.js` | classic | 定数・定義（476行 / トップレベル関数 2 / 変数 172、候補 1＋R21） |
 | `sprite-pipeline.js` | classic | スプライト前処理（305行 / トップレベル関数 11 / 変数 6、候補 3） |
 | `enemy-defs.js` | classic | 敵定義・出現（338行 / トップレベル関数 9 / 変数 2、候補 2a） |
 | `enemy-patterns.js` | classic | 敵攻撃パターン（422行 / トップレベル関数 28 / 変数 2、候補 2b） |
-| `game.js` | classic | ゲーム本体（9,930行 / トップレベル関数 324 / 変数 143） |
+| `game-pwa.js` | classic | 遅延読込＋PWA 宣言部（606行 / トップレベル関数 27 / 変数 37、候補 8。宣言のみで初期化文は game.js 末尾に残置） |
+| `game.js` | classic | ゲーム本体（9,355行 / トップレベル関数 297 / 変数 106。PWA 初期化文を含む） |
 | `opening.js` | ES module | Three.js オープニング映像（three@0.160.0、CDN ピン留め） |
 | `portraits.js` | classic（遅延） | 紙芝居ポートレート `PORTRAITS`（base64 WebP） |
-| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game.js の lexical binding を共有参照 |
+| `developer-portal.js` | classic（遅延） | 開発者ポータル。IIFE で game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / game.js の lexical binding を共有参照 |
 | `sw.js` | Service Worker | PWA 世代管理・キャッシュ（約760行） |
 
 ## 2. 読込順序
@@ -37,16 +38,18 @@ Neo Pixel Assault の実行時構造。行番号は目安（正確な位置は
 4. `sprite-pipeline.js`
 5. `enemy-defs.js`
 6. `enemy-patterns.js`
-7. `game.js?v=noise-v4-1`
-8. インラインスクリプト（小規模）
-9. importmap → `opening.js`（module、Three.js は jsdelivr から）
+7. `game-pwa.js`（宣言のみ。初期化文は game.js 末尾で従来位置・従来順序で実行）
+8. `game.js?v=noise-v4-1`
+9. インラインスクリプト（小規模）
+10. importmap → `opening.js`（module、Three.js は jsdelivr から）
 
-遅延読込（Round 26 Phase 5、`game.js` の `loadDeferredScript` 周辺）:
+遅延読込（Round 26 Phase 5、`game-pwa.js` のローダー宣言と
+`game.js` 末尾の初期化文）:
 `portraits.js` と `developer-portal.js` はブロッキングから外し、
 動的読込する。失敗時は `online` イベント等で再試行する（R05、
 `tests/perf/deferred-load-qa.js` が保証）。
 
-Service Worker は `game.js` 末尾の Round 25 セクションで登録される。
+Service Worker は `game.js` 末尾の Round 25 初期化文で登録される（宣言は `game-pwa.js`）。
 
 ## 3. game.js の内部構造
 
@@ -89,8 +92,8 @@ Service Worker は `game.js` 末尾の Round 25 セクションで登録され�
 | 背景テーマ | L7,565– | AEGIS リング＋テーマ別（crystal/abyss 等） |
 | 浄化背景描画 | L7,941 / L7,999 | `drawPurifiedBackground`（Round 26 で直接描画化） |
 | メインループ | L8,961– | `gameplayGateOpen`（L8,961）、`frame`（L8,965） |
-| 遅延読込 | L9,869– | Phase 5 |
-| PWA | L9,943– | 登録・更新・マルチタブ・保存入出力（Round 25） |
+| 遅延読込 | game-pwa.js / game.js L9,127– | Phase 5（宣言は game-pwa.js、初期化文は game.js 末尾） |
+| PWA | game-pwa.js / game.js L9,144– | 登録・更新・マルチタブ・保存入出力（Round 25、宣言／初期化分離） |
 
 ## 4. メインループと固定タイムステップ（Round 26 Phase 4）
 
@@ -122,10 +125,10 @@ Service Worker は `game.js` 末尾の Round 25 セクションで登録され�
 | `neo-pixel-assault-save-v2` | ラン継続セーブ（`SAVE_KEY`、game-defs.js L121） | アップグレードも内包（R22） |
 | `neo-pixel-assault-profile-v1` | 生涯プロフィール（実績・塗装・音量・品質・ボスラッシュ記録） | `loadProfile` が移行を担当 |
 | `neo-pixel-assault-debug-unlock-v1` | デバッグ解放フラグ | コード 8039 / AMETHYST とは別系統 |
-| `neo-pixel-assault-tab-*` | マルチタブ協調（ハートビート） | localStorage の一時キー（接頭辞 `PWA_TAB_HEARTBEAT_PREFIX`、L10,267） |
+| `neo-pixel-assault-tab-*` | マルチタブ協調（ハートビート） | localStorage の一時キー（接頭辞 `PWA_TAB_HEARTBEAT_PREFIX`、game-pwa.js） |
 
 ストレージではない協調チャネル: `neo-pixel-assault-pwa` は
-**BroadcastChannel 名**（L10,276）であり、localStorage キーではない
+**BroadcastChannel 名**（生成は game.js 末尾の初期化文）であり、localStorage キーではない
 （初版はキー表に混ぜており R07 で訂正）。タブ間のロールコールと
 インポート完了通知に使う。
 
@@ -187,6 +190,6 @@ sw.js のキャッシュ分類（R11 で明記、件数は実数検証済み）:
 
 | 分類 | 件数 | 失敗時の扱い |
 |---|---|---|
-| 必須プリキャッシュ `REQUIRED_PRECACHE_URLS` | 15 | 揃わなければその世代は有効化されない |
+| 必須プリキャッシュ `REQUIRED_PRECACHE_URLS` | 19 | 揃わなければその世代は有効化されない |
 | 任意 CDN ウォームアップ `CDN_WARMUP_URLS`（Three.js 本体＋postprocessing/shaders） | 11 | ベストエフォート。失敗してもインストール・世代有効化は止まらない |
 | 任意メディア `MEDIA_WARMUP_URLS`（`./bgm-title.mp3`） | 1 | ベストエフォート。同上 |

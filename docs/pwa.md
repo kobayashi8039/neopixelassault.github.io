@@ -75,15 +75,16 @@ AI生成画像は使っていない。maskable 版は船体を安全領域（中
   - **必須**（static、`cache.addAll` で一括・`cache:'reload'`
     取得）：`./`、index.html、styles.css、portraits.js、
     sprites2.js、`noise-v4.js?v=1`、game-defs.js、
-    sprite-pipeline.js、enemy-defs.js、enemy-patterns.js、`game.js?v=noise-v4-1`、
+    sprite-pipeline.js、enemy-defs.js、enemy-patterns.js、game-pwa.js、`game.js?v=noise-v4-1`、
     `developer-portal.js?v=noise-v4-1`、
-    opening.js、manifest.webmanifest、アイコン4点（計18点。
+    opening.js、manifest.webmanifest、アイコン4点（計19点。
     game-defs.js は Phase 3 Step B-1、26.0.1 で、
     sprite-pipeline.js は Step B-2、26.0.2 で、
     enemy-defs.js は Step C 前半、26.0.3 で、
-    enemy-patterns.js は Step C 後半、26.0.4 で追加）。1つでも
+    enemy-patterns.js は Step C 後半、26.0.4 で、
+    game-pwa.js は Step D 前半、26.0.5 で追加）。1つでも
     失敗したらインストール自体が失敗し、新 SW は破棄され、失敗
-    した世代のキャッシュも残さない。有効化時は必須18点が揃っている
+    した世代のキャッシュも残さない。有効化時は必須19点が揃っている
     ことを確認してから旧キャッシュを消す（欠けていれば消さない）。
   - **任意（ウォームアップ）**（runtime、インストール時・
     失敗許容）：Three.js CDN のモジュールグラフ全11ファイル
@@ -170,7 +171,13 @@ AI生成画像は使っていない。maskable 版は船体を安全領域（中
 旧世代がそのまま残り続ける（＝一貫性は保たれるが更新されない）。
 一致は `node tests/pwa/check-version-sync.js` で自動検証できる
 （P2）。表示上の版数は設定モーダルの「バージョン」に出る。
-現在の版は **26.0.4**（Phase 3 Step C 後半）。
+現在の版は **26.0.5**（Phase 3 Step D 前半）。
+Phase 3 Step D 前半（26.0.5）で、遅延読込＋PWA の宣言部は
+`game-pwa.js`（game.js の直前に読込）へ移動した。初期化文
+（SW 登録、イベント登録、マルチタブ開始、保存入出力の配線）は
+従来位置・従来順序のまま `game.js` 末尾に残置する宣言／初期化
+分離であり、起動順序・乱数消費・セーブ互換は不変
+（`docs/dev-efficiency/phase3-stepd-pwa-record.md`）。
 25.0.3 で追加（R25）：上げ忘れの機械的検出——
 `tools/check-pwa-version.mjs` が「プリキャッシュ対象（sw.js が
 持つ REQUIRED 一覧をパースして導出）または sw.js 自体が

@@ -103,10 +103,11 @@ Phase 3 のモジュール分割候補との対応は末尾の
 | 版数ゲート（CI） | `tools/check-pwa-version.mjs`, `.github/workflows/pwa-version-check.yml` |
 | 全件ランナー | `tools/run-tests.mjs` |
 
-## game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game.js セクション境界と Phase 3 候補対応
+## game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / game.js セクション境界と Phase 3 候補対応
 
 Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
-候補 3、Step C 前半で候補 2a、Step C 後半で候補 2b を物理分割した後のセクション境界。境界はセクション
+候補 3、Step C 前半で候補 2a、Step C 後半で候補 2b、Step D 前半で
+候補 8（宣言／初期化分離）を物理分割した後のセクション境界。境界はセクション
 バナーコメントとトップレベル宣言の census から特定した。
 「候補」列は `phase3-implementation-plan.md` §1 の候補番号で、
 名前単位の移動対象は `phase3-move-lists.md` が正。
@@ -142,11 +143,11 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
 | L6,210–6,818 | エンディング・ボスラッシュ・衝突解決・背景レイヤ | `startBossRush`, `resolveCollisions` / `drawStarLayers`〜`drawFarMoon` | 残留＋7 |
 | L6,819–8,193 | 背景・浄化描画＋エンティティ描画 | `drawBackground`, `drawPurifiedBackground`, `bgPixCanvas` / 個別ボス描画（6-support）, `drawEntities`（中核） | 7＋残留＋6-support |
 | L8,194–9,122 | 固定ステップ・メインループ・タイトル/設定/入力・初期化 | `STEP_MS` 群（中核）, `frame`, `backToTitle`, 初期化ブロック | 残留 |
-| L9,123–9,196 | 遅延読込＋初期化後半 | `loadPortraitsDeferred`, `ensureDeveloperPortal` / タイトル初期化、`frame()` 呼び出し | 8＋残留 |
-| L9,197–9,930 | PWA（SW 登録・更新・マルチタブ・保存入出力） | `pwaWritesFrozen`, `PWA_KNOWN_KEYS`, `performSaveImport` | 8 |
+| game-pwa.js L22–606 / game.js L9,127–9,142 | 遅延読込宣言（game-pwa.js）＋初期化後半（game.js） | `loadPortraitsDeferred`, `ensureDeveloperPortal` / タイトル初期化、`frame()` 呼び出し | 8（実施済み）＋残留 |
+| game-pwa.js（宣言）/ game.js L9,144–9,355 | PWA（SW 登録・更新・マルチタブ・保存入出力。宣言は game-pwa.js、初期化文は game.js 末尾） | `pwaWritesFrozen`, `PWA_KNOWN_KEYS`, `performSaveImport` | 8（実施済み） |
 
 依存関係の要点（詳細は `phase3-move-lists.md` の制約照合）:
-- noise-v4.js は game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game.js の
+- noise-v4.js は game-defs.js / sprite-pipeline.js / enemy-defs.js / enemy-patterns.js / game-pwa.js / game.js の
   33 名を実行時参照する。名前と
   グローバル性を維持すれば所在の移動は可能。`wavePool` は
   再代入可能な binding のまま、`ctx` は `let` のまま維持する
@@ -156,5 +157,6 @@ Step A（論理分割）で確定し、Step B-1 で候補 1、Step B-2 で
   `sprite-pipeline.js` へ、候補 2a の 2 件は Step C 前半で
   `enemy-defs.js` へ移動済み（候補 2b に portal 参照はない）
 - 読み込み時実行は `game-defs.js`（DOM 取得＋R21 初期化文）、
-  候補 5（リスナー登録）、
-  候補 8（多数）、残留初期化ブロックに限られる。他候補は宣言のみ
+  `game-pwa.js`（DOM 取得とリテラル初期化のみ。初期化文は
+  game.js 末尾に残置）、候補 5（リスナー登録）、
+  残留初期化ブロックに限られる。他候補は宣言のみ

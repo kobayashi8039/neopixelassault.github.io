@@ -211,7 +211,15 @@
   読み込み時実行はない（計画書 §2.4-3 の要確認事項は解消。
   Step G の順序依存は実行時参照のみ）
 
-## 候補 8: 遅延読込＋PWA → `game-pwa.js`（Step D）
+## 候補 8: 遅延読込＋PWA → `game-pwa.js`（Step D 前半、実施済み）
+
+- 実施結果（2026-12-12、26.0.5）: 64 件全件を宣言として
+  `game-pwa.js` へ移動。初期化文は全て従来位置・従来順序で
+  `game.js` 末尾に残置（宣言／初期化分離）。例外は
+  `PWA_KNOWN_KEYS` と `pwaTabId` の 2 件で、宣言は
+  `let … = null;` として移動し、代入文を従来の宣言位置に
+  残置した（TDZ 回避と乱数消費タイミング維持。
+  `phase3-stepd-pwa-record.md` §3）
 
 - 関数 27 件: `loadPortraitsDeferred` (L10651)、`ensureDeveloperPortal` (L10672)、`setSaveDataFeedback` (L10728)、`pwaWritesFrozen` (L10740)、`pwaStartLocked` (L10757)、`setPwaStartButtonsDisabled` (L10771)、`releasePwaApplyLock` (L10777)、`pwaRunInProgress` (L10792)、`refreshPwaUpdateNotice` (L10805)、`pwaIsStandalone` (L10944)、`pwaIsIos` (L10948)、`refreshInstallButton` (L10953)、`pwaHeartbeatKey` (L11042)、`pwaWriteHeartbeat` (L11045)、`pwaClearHeartbeat` (L11048)、`pwaCountOtherLiveTabs` (L11054)、`pwaRollCall` (L11078)、`pwaOtherTabsPresent` (L11099)、`exportSaveData` (L11131)、`pwaIsPlainObject` (L11176)、`pwaIsIntInRange` (L11179)、`pwaIsNumberInRange` (L11182)、`validateImportedRunSave` (L11186)、`validateImportedProfile` (L11206)、`validateSaveImport` (L11274)、`performSaveImport` (L11317)、`importSaveData` (L11398)
 - 変数 37 件: `deferredPortraitsStarted` (L10649)、`deferredPortraitsLoaded` (L10650)、`deferredPortalStarted` (L10670)、`deferredPortalLoaded` (L10671)、`PWA_SAVE_FORMAT` (L10708)、`PWA_SAVE_FORMAT_VERSION` (L10709)、`PWA_KNOWN_KEYS` (L10713)、`appVersionEl` (L10715)、`installAppButton` (L10716)、`exportSaveButton` (L10717)、`importSaveButton` (L10718)、`importSaveFile` (L10719)、`saveDataFeedback` (L10720)、`pwaUpdateNotice` (L10721)、`pwaUpdateButton` (L10722)、`pwaUpdateDismiss` (L10723)、`iosInstallGuide` (L10724)、`pwaWaitingWorker` (L10749)、`pwaUpdateDismissed` (L10750)、`pwaReloadArmed` (L10751)、`pwaUpdateApplying` (L10756)、`PWA_APPLY_TIMEOUT_MS` (L10765)、`pwaApplyTimer` (L10766)、`pwaUpdateTextEl` (L10767)、`PWA_UPDATE_DEFAULT_TEXT` (L10768)、`pwaUpdateNoticeTextOverride` (L10769)、`pwaVersionWarningEl` (L10914)、`deferredInstallPrompt` (L10942)、`PWA_TAB_HEARTBEAT_PREFIX` (L11027)、`PWA_TAB_HEARTBEAT_MS` (L11028)、`PWA_TAB_STALE_MS` (L11029)、`PWA_TAB_PRUNE_MS` (L11030)、`PWA_ROLL_CALL_TIMEOUT_MS` (L11031)、`pwaTabId` (L11032)、`pwaChannel` (L11033)、`PWA_IMPORT_MAX_BYTES` (L11173)、`PWA_IMPORT_NUMBER_CAP` (L11174)

@@ -9,7 +9,8 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 
 ## 参照の仕組み
 
-- ポータルは game-defs.js / sprite-pipeline.js / enemy-defs.js / game.js の後に
+- ポータルは game-defs.js / sprite-pipeline.js / enemy-defs.js /
+  enemy-patterns.js / game-pwa.js / game.js の後に
   読み込まれる classic script で、それらの**グローバル lexical
   binding を共有**して読む
   （ファイル冒頭のコメントどおり）。`window.` 経由ではないため、
@@ -20,7 +21,7 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 - ポータルは閲覧専用で、game 側の状態を変更しない（`debugTools`
   等も読み取りのみ）。
 
-## JS binding 一覧（定義場所は Step C 後半実施後、2026-12-12）
+## JS binding 一覧（定義場所は Step D 前半実施後、2026-12-12。候補 8 に portal 参照はない）
 
 | binding | 定義場所 | 参照種別 | 計画書 §1 の候補区分 |
 |---|---|---|---|
@@ -40,21 +41,21 @@ Phase 3 のモジュール分割では、ポータルが参照する名前が移
 | `UPGRADE_DEFS` | game-defs.js:246 | 直接 | 候補 1（Step B-1 移動済み） |
 | `GIMMICK_DEFS` | game-defs.js:403 | 直接 | 候補 1（Step B-1 移動済み） |
 | `gimmicksForStage` | game-defs.js:424 | 直接 | 候補 1（Step B-1 移動済み） |
-| `sprites` | game.js:22 | 直接 | 残留領域（L20–480） |
+| `sprites` | game.js:24 | 直接 | 残留領域（L20–480） |
 | `SPR2` | sprite-pipeline.js:139 | 直接 | 候補 3（Step B-2 移動済み）（スプライト前処理） |
 | `SHIP_SPR2` | sprite-pipeline.js:173 | 直接 | 候補 3（Step B-2 移動済み） |
 | `legacySprEntry` | sprite-pipeline.js:209 | 直接 | 候補 3（Step B-2 移動済み） |
-| `difficultyTable` | game.js:483 | 直接 | 候補 3 の行範囲内（後述の注意） |
-| `SHIPS` | game.js:490 | 直接 | 残留領域（L488–751） |
-| `state` | game.js:584 | 直接 | 残留領域（移動しない） |
-| `qualityDisplay` | game.js:879 | typeof ガード | 残留領域（候補 5 に含まない） |
-| `qualityDebug` | game.js:884 | typeof ガード | 残留領域（候補 5 に含まない） |
-| `perfProbe` | game.js:1,020 | typeof ガード | 残留領域（候補 5 に含まない） |
-| `debugTools` | game.js:2,191 | 直接 | 残留領域（L1,678–2,755） |
+| `difficultyTable` | game.js:485 | 直接 | 候補 3 の行範囲内（後述の注意） |
+| `SHIPS` | game.js:492 | 直接 | 残留領域（L488–751） |
+| `state` | game.js:586 | 直接 | 残留領域（移動しない） |
+| `qualityDisplay` | game.js:881 | typeof ガード | 残留領域（候補 5 に含まない） |
+| `qualityDebug` | game.js:886 | typeof ガード | 残留領域（候補 5 に含まない） |
+| `perfProbe` | game.js:1,022 | typeof ガード | 残留領域（候補 5 に含まない） |
+| `debugTools` | game.js:2,193 | 直接 | 残留領域（L1,678–2,755） |
 | `ENEMY_DEFS` | enemy-defs.js:11 | 直接 | 候補 2a（Step C 前半移動済み）（敵定義・出現） |
 | `wavePool` | enemy-defs.js:96 | 直接 | 候補 2a（Step C 前半移動済み、後述の注意） |
-| `BOSS_FORMS` | game.js:5,099 | 直接 | 候補 6（ボス群） |
-| `bossFormForStage` | game.js:5,126 | 直接 | 候補 6 |
+| `BOSS_FORMS` | game.js:5,101 | 直接 | 候補 6（ボス群） |
+| `bossFormForStage` | game.js:5,128 | 直接 | 候補 6 |
 | `noiseV4BossPreview` | noise-v4.js:220 | typeof ガード | noise-v4.js 側（フック方式は現状維持） |
 
 ## DOM id 一覧（index.html 側）
