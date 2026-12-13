@@ -11,7 +11,7 @@
 コメント 18 行＋空行含む）へ逐語移動。2 セグメント構成:
 セグメント A「ミラ救済・捨て身」237 行、セグメント B「個別ボス
 描画」151 行。追加はヘッダーコメントとセグメント間の空行のみ。
-game.js 7,188 → 6,798 行。census 699 件不変（索引件数合計で照合）。
+game.js 7,188 → 6,799 行（wc -l・measure.mjs とも 6,799。R38 で再確認し訂正）。census 699 件不変（索引件数合計で照合）。
 描画 4 関数は関数宣言のまま移動（noise-v4.js 再代入維持のため）。
 
 ## 2. 依存関係（全分割ファイル横断 grep 実測）
@@ -35,7 +35,9 @@ game.js 7,188 → 6,798 行。census 699 件不変（索引件数合計で照合
   game-defs.js（`canvas` / `ctx` / `BOSS_SCALE` /
   `MIRA_TOAST_GAP_MS` / `MIRA_WARN_DESPERATION`）、
   cutscenes.js（`showCommsToast` / `lastCommsToastAt`）、
-  game-audio.js（`playSfx`）、残留 game.js（`state` /
+  game-audio.js（`playSfx`）、enemy-patterns.js（`enemyShot`
+  定義 L86、boss-support.js L215 から呼出。R38 実測）、
+  残留 game.js（`state` /
   `difficultyTable` / `clamp` / `qualityPreset` / `addPopup` /
   `spawnParticles` / `spriteCenterDraw` / `sprites` /
   `drawFlashSprite`）。
@@ -137,6 +139,7 @@ S5 CPU は基点予備計測で 1.41–1.53 ms（基準比 ×1.15–1.25）
 | `bench-stepf4-prelim-base.json` | 基点予備計測 1 | `5dd6a094a1678935eb98c155ca90fd340186d5768fd3ce43abd2a4f390ad4ab7` |
 | `bench-stepf4-prelim-base2.json` | 基点予備計測 2 | `29075afb7dae04604c455bab50609bcde2281530a25193505947bf6fee8d5706` |
 | `bench-stepf4-prelim-base3.json` | 基点予備計測 3 | `190800fa419567c798e24c039cd091a278949ec967459c62aff7aafb6a838fa2` |
+| `bench-stepf4-prelim-base4.json` | 基点予備計測 4 | `33ad4397c5ae50f2e2c4beedc0870e5226bc22b4cf3603b23d666070a16be8bb` |
 | `harness-backup-stepf4-before/` | VM ハーネス変更前バックアップ | `SHA256SUMS` 同梱 |
 
 VM ハーネスの変更前 SHA-256（変更後は読込リストと冒頭
@@ -153,7 +156,66 @@ r24-regression `8a096b499ed1833de91bcb3eebd5091e5756014bb0c66389bcc880aa1389bdfa
   名前ラベル、捨て身攻撃の予告〜発動（可能なら HP30% 以下
   まで）、ミラトースト表示、ボスラッシュ、セーブ・実績の
   維持、オフライン起動
-- 性能 D-014 の正式判定は環境回復後の正式測定 1 セットで
-  確定させる（§4）。レビュー時にこの扱いの承認を得ること
+- 性能 D-014 は R37 正式測定で基点・F-4 とも合格（§7）
 - Step G（候補 7 背景・浄化）は本 Step のレビュー承認・
   マージ・実機検証合格が済むまで着手しない
+
+## 7. レビュー対応（R37/R38/R39、2026-12-13）
+
+チャッピー条件付き承認 95/100（コード修正必須 0 件）への対応。
+
+- R39: ローカル `2682532` とリモート `bd470e2` の tree SHA は
+  ともに `694be2178a1ec161fd5287160650ab03ac8b970d` で完全一致、
+  diff なし。851 件再テスト不要。
+- R38: `enemyShot` の定義先は enemy-patterns.js L86
+  （boss-support.js L215 から呼出、`playSfx('enemyShot')` は
+  game-audio.js の効果音名）。game.js は 6,799 行
+  （wc -l・measure.mjs 一致、§1 訂正）。予備計測 4 回目の
+  SHA-256 を §5 証拠表に追加。
+- R37: VM 再起動後（uptime 約 8 分）の環境確認
+  （2026-12-13 19:42 JST 頃）: load 0.57/0.38/0.21、
+  メモリ available 約 0.47GB、残存 Chromium・QA プロセスなし、
+  /tmp 空き 498MB。QA ステージングは再起動で消えていたため
+  `tools/stage-qa-env.mjs` 標準手順で復旧。
+  基点（`4f388b0`）S2/S5 予備計測 2 回:
+  1 回目 S2 FPS 59.1 / P95 16.9 / CPU 1.701、S5 60.0 / 16.8 / 1.163。
+  2 回目 S2 59.7 / 16.9 / 2.346、S5 59.9 / 16.8 / 1.116。
+  FPS・P95・S5 CPU は Step 0 ベースライン水準で環境正常化と
+  判断し、正式な交互測定 1 セットを実施した
+  （19:45–20:14 JST、基点/F-4 交互各 3 回、全シナリオ
+  `--probe on`＋初回起動各 3 回。feed-pulse 定時ジョブ
+  20:23 JST とは重なっていない。heartbeat との重なりは
+  未確認で、相関は断定しない）。
+
+  中央値（Step 0 ベースライン比）:
+
+  | | 基点 FPS/P95比/CPU比 | F-4 FPS/P95比/CPU比 |
+  |---|---|---|
+  | S2 | 59.1 / ×1.08 / ×1.05 | 59.5 / ×1.02 / ×1.03 |
+  | S3 | 59.5 / ×0.91 / ×0.94 | 59.3 / ×0.96 / ×0.99 |
+  | S4 | 59.9 / ×1.00 / ×1.10 | 60.0 / ×1.01 / ×1.18 |
+  | S5 | 59.9 / ×1.00 / ×1.08 | 59.9 / ×0.99 / ×1.04 |
+  | S8（監視） | 58.4 / ×0.93 / ×1.02 | 58.8 / ×0.81 / ×1.06 |
+  | 初回起動 | 3,792ms ×1.03 | 3,897ms ×1.05 |
+
+  **判定: D-014 は基点・F-4 とも合格**（CPU ≤×1.25、
+  P95 ≤×1.5、FPS −2 以内、初回起動 ≤×1.2 の全基準内）。
+  D-015 警戒（CPU +10%）には F-4 S4（×1.18）が触れ、
+  基点 S4 も ×1.10 と同傾向で、記録・継続監視で対応する。
+  S5 CPU は F-4 ×1.04 で警戒水準から回復した。
+  生データ: `bench-r37-{prelim-base1,prelim-base2,base-run1..3,
+  f4-run1..3}.json`、`first-load-r37-{base,f4}.json`
+  （hidden_files、SHA-256 は下表）。
+
+  | ファイル | SHA-256 |
+  |---|---|
+  | `bench-r37-prelim-base1.json` | `e9184db13f375fc0849c882d700ab632c30b240448e0052641bff776a1ca4734` |
+  | `bench-r37-prelim-base2.json` | `84786daa602a5513f922f2ed11a919d0819384e4bfccc115abc4fbb1080c505d` |
+  | `bench-r37-base-run1.json` | `ee94e18f9f6b7834cefc5498f58349d6cc837f57c6079fb9f9667aec944aa37f` |
+  | `bench-r37-base-run2.json` | `ba4ace997fcc6fd3b106c8a9f94492b6a75e21a65f04f3e6510eb69bb515f69a` |
+  | `bench-r37-base-run3.json` | `9d58db3c47a6b975cf3c837941d038b3938f74e523bdb14d1b2582389c379ed8` |
+  | `bench-r37-f4-run1.json` | `5f01f42c7e7e8209e9559ce0d9897efbf28626edf080bc8c2690be1a4a3d99c7` |
+  | `bench-r37-f4-run2.json` | `5651b733acd2c5cb548fec2503654c6c4a35dd46f5a960cb613f779ee1023603` |
+  | `bench-r37-f4-run3.json` | `ac598e578ca7ffdc004afebfe6d75f46364251e28ca01ebb16124d4c36d2b80d` |
+  | `first-load-r37-base.json` | `dcec6205e8ed2434607c89b4c1f5039fd53badf9837d3030c6a91f41bcf0a5bb` |
+  | `first-load-r37-f4.json` | `b36b4276ae9dd7e159c787ae7eb3dc499718ef15854c3ba7721e9431f1b4bd7f` |

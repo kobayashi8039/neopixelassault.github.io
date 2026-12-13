@@ -500,7 +500,8 @@
     リテラル）。実行時参照は boss-core.js（`BOSS_FORMS` 等）、
     boss-meteoros.js（`launchMeteorBarrage`）、game-defs.js
     （`canvas` / `ctx` 等）、cutscenes.js（`showCommsToast`）、
-    game-audio.js（`playSfx`）、残留 game.js（`state` /
+    game-audio.js（`playSfx`）、enemy-patterns.js
+    （`enemyShot` 定義 L86、R38 実測）、残留 game.js（`state` /
     `difficultyTable` 等）
   - 外部 → support: noise-v4.js が `install()` 内で個別ボス
     描画 4 関数（`drawCruiserBoss` / `drawAvatarBoss` /
@@ -530,5 +531,10 @@
   5画面比較、binding・セーブ互換・developer-portal 互換性、
   noise-v4 再代入の成立確認。実機検証（計画 §11-6、
   Step F 必須）の合格を Step G への移行ゲートとする
+- レビュー対応（R37/R38/R39、2026-12-13）: ローカル・
+  リモート tree SHA 一致確認。環境正常化後の予備計測 2 回＋
+  正式交互測定 1 セットで D-014 は基点・F-4 とも合格
+  （F-4 S4 CPU ×1.18 は D-015 警戒、継続監視）。詳細は
+  phase3-stepf4-support-record.md §7
 - 影響: F-4 の完了で Step F（ボス群 92 件）完了。次は
   Step G（候補 7 背景・浄化 31 件）を別 PR で扱う
