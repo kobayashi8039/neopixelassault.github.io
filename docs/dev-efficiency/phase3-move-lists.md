@@ -168,7 +168,7 @@
 - 関数 17 件: `meteorosLensPos` (L5205)、`meteorPodsAlive` (L5213)、`meteorIntervalFor` (L5220)、`laserIntervalFor` (L5228)、`launchMeteorBarrage` (L5247)、`meteorWarnOrigin` (L5280)、`spawnMeteorFromWarn` (L5288)、`destroyMeteor` (L5302)、`updateMeteors` (L5316)、`laserImpactPoint` (L5336)、`pointSegmentDistance` (L5347)、`updateMeteorosLaser` (L5359)、`updateMeteorosBoss` (L5413)、`drawMeteorTelegraphs` (L5469)、`drawMeteors` (L5514)、`drawMeteorosLaser` (L5561)、`drawMeteorosBoss` (L5624)
 - 変数 14 件: `METEOR_TELEGRAPH_FRAMES` (L5190)、`METEOR_BARRAGE_INTERVAL` (L5191)、`METEOR_SPEED` (L5192)、`METEOR_HP` (L5193)、`METEOR_SCORE` (L5194)、`LASER_CHARGE_FRAMES` (L5195)、`LASER_LOCK_FRAMES` (L5196)、`LASER_FIRE_FRAMES` (L5197)、`LASER_INTERVAL` (L5198)、`LASER_HALF_WIDTH` (L5199)、`LASER_TURN_CHARGE` (L5200)、`LASER_TURN_FIRE` (L5201)、`LASER_CONE` (L5203)、`METEOROS_POD_CROP` (L5622)
 
-### 6-noise: NOISE 本体 → `boss-noise.js`（F-3）
+### 6-noise: NOISE 本体 → `boss-noise.js`（F-3、実施済み）
 
 - 関数 7 件: `noiseCorePhase` (L6743)、`fireNoiseRadial` (L6750)、`fireNoiseFan` (L6759)、`fireNoiseAimed` (L6766)、`spawnNoiseCorePattern` (L6774)、`onNoisePhaseChange` (L6794)、`updateNoiseCoreBoss` (L6807)
 - 変数 2 件: `NOISE_COMPRESSION_MAX` (L6740)、`NOISE_COMPRESSION_RATE` (L6741)
