@@ -17,8 +17,9 @@
 | `game-audio.js` | オーディオ（Phase 3 Step E、宣言のみ・背景リスナー登録は game.js 従来位置、cutscenes.js の後・boss-core.js の前に読込） |
 | `boss-core.js` | ボス形態・部位・パターン（Phase 3 Step F-2、宣言のみ、game-audio.js の後・boss-noise.js の前に読込） |
 | `boss-noise.js` | ボス「NOISE 本体」（Phase 3 Step F-3、宣言のみ、boss-core.js の後・boss-meteoros.js の前に読込） |
-| `boss-meteoros.js` | ボス「メテオロス」（Phase 3 Step F-1、宣言のみ、boss-noise.js の後・game.js 直前に読込） |
-| `game.js` | ゲーム本体（約7,200行、トップレベルスクリプト。PWA 初期化文を含む） |
+| `boss-meteoros.js` | ボス「メテオロス」（Phase 3 Step F-1、宣言のみ、boss-noise.js の後・boss-support.js の前に読込） |
+| `boss-support.js` | ミラ救済・捨て身・個別ボス描画（Phase 3 Step F-4、宣言のみ、boss-meteoros.js の後・game.js 直前に読込） |
+| `game.js` | ゲーム本体（約6,800行、トップレベルスクリプト。PWA 初期化文を含む） |
 | `index.html` / `styles.css` | シェルとスタイル |
 | `sw.js` | Service Worker（PWA 世代管理） |
 | `sprites2.js` / `portraits.js` | スプライト / ポートレート（テキスト埋め込みデータ） |

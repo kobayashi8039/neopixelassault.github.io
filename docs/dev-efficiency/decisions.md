@@ -488,3 +488,53 @@
   移行ゲートとする
 - 影響: F-3 の完了後は F-4（候補 6-support
   `boss-support.js`）を別 PR で扱う
+
+## D-027: Step F-4 として候補6-support を boss-support.js へ逐語移動し 26.0.11 として独立リリースする（2026-12-13、状態: 有効）
+
+- 背景: D-024 の 4 分割の最終段階。F-3（PR #17、26.0.10）は
+  レビュー最終 97/100 APPROVED（R34/R35/R36 CLOSED）でマージ
+  され（main `4f388b0`）、iPhone 実機検証も合格した
+  （2026-12-13、ユーザー報告「実機合格。つぎへ」）
+- 依存関係（双方向、全分割ファイル横断 grep で実参照名を確認）:
+  - support → 外部: 初期化時依存なし（変数 4 件とも数値
+    リテラル）。実行時参照は boss-core.js（`BOSS_FORMS` 等）、
+    boss-meteoros.js（`launchMeteorBarrage`）、game-defs.js
+    （`canvas` / `ctx` 等）、cutscenes.js（`showCommsToast`）、
+    game-audio.js（`playSfx`）、enemy-patterns.js
+    （`enemyShot` 定義 L86、R38 実測）、残留 game.js（`state` /
+    `difficultyTable` 等）
+  - 外部 → support: noise-v4.js が `install()` 内で個別ボス
+    描画 4 関数（`drawCruiserBoss` / `drawAvatarBoss` /
+    `drawMotherBoss` / `drawNoiseCoreBoss`）を再代入し
+    `drawBossNameLabel` を呼ぶ（描画系 5 参照）。
+    boss-core.js `miraSupportToast` / `tickBossDesperation`
+    各 1 箇所、boss-meteoros.js・boss-noise.js
+    `tickBossDesperation` 各 1 箇所、残留 game.js 駆動
+    （`miraSupportToast` 2、`tickBossDesperation` 1、
+    `drawDesperationTelegraph` 1、個別ボス描画 4）。
+    developer-portal.js からの参照は 0 件
+- 決定: 候補 6-support 17 件（関数 13＋変数 4、2 セグメント
+  388 行）を `boss-support.js` へ逐語移動する。描画 4 関数は
+  noise-v4.js の再代入を維持するため関数宣言のまま移動する
+  （const 化禁止）。読込順序はボス群最後・game.js 直前
+  （census 699 件不変）。宣言／初期化分離は不要。検証基盤の
+  追従（script タグ、プリキャッシュ 1 URL 1 行（R26、
+  24→25 点）、SITE_FILES、ハーネス読込リスト、索引・
+  計測対象）は分割と同一コミットに含め、版数は 26.0.11 で
+  独立リリースする。機能追加・バランス変更・最適化・
+  命名変更・クリーンアップは混ぜない
+- 品質ゲート: 全件851件 PASS（VM147・rng-qa 厳密値不変・
+  pwa 系スイートの世代整合性を含む）、D-014／D-015
+  （R33 に従い S2・S4・S5 と初回起動を重点監視。計測前に
+  簡易環境確認・基点 S2/S5 予備計測を行い、環境正常化を
+  確認できた場合のみ正式測定 1 セットを実施する新方針）、
+  5画面比較、binding・セーブ互換・developer-portal 互換性、
+  noise-v4 再代入の成立確認。実機検証（計画 §11-6、
+  Step F 必須）の合格を Step G への移行ゲートとする
+- レビュー対応（R37/R38/R39、2026-12-13）: ローカル・
+  リモート tree SHA 一致確認。環境正常化後の予備計測 2 回＋
+  正式交互測定 1 セットで D-014 は基点・F-4 とも合格
+  （F-4 S4 CPU ×1.18 は D-015 警戒、継続監視）。詳細は
+  phase3-stepf4-support-record.md §7
+- 影響: F-4 の完了で Step F（ボス群 92 件）完了。次は
+  Step G（候補 7 背景・浄化 31 件）を別 PR で扱う
