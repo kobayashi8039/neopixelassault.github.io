@@ -173,7 +173,7 @@
 - 関数 7 件: `noiseCorePhase` (L6743)、`fireNoiseRadial` (L6750)、`fireNoiseFan` (L6759)、`fireNoiseAimed` (L6766)、`spawnNoiseCorePattern` (L6774)、`onNoisePhaseChange` (L6794)、`updateNoiseCoreBoss` (L6807)
 - 変数 2 件: `NOISE_COMPRESSION_MAX` (L6740)、`NOISE_COMPRESSION_RATE` (L6741)
 
-### 6-support: ミラ救済・捨て身・個別ボス描画 → `boss-support.js`（F-4）
+### 6-support: ミラ救済・捨て身・個別ボス描画 → `boss-support.js`（F-4、実施済み）
 
 - 関数 13 件: `miraSupportToast` (L4949)、`tickBossDesperation` (L4974)、`fireClawFan` (L5021)、`fireMotherPulseRing` (L5030)、`fireDesperationSpiralStep` (L5042)、`fireDesperationFollowup` (L5051)、`spawnDesperationAttack` (L5072)、`drawDesperationTelegraph` (L5164)、`drawBossNameLabel` (L8999)、`drawCruiserBoss` (L9009)、`drawAvatarBoss` (L9051)、`drawNoiseCoreBoss` (L9073)、`drawMotherBoss` (L9110)
 - 変数 4 件: `DESPERATION_HP_FRAC` (L4966)、`DESPERATION_FIRST_DELAY` (L4967)、`DESPERATION_CHARGE_FRAMES` (L4968)、`DESPERATION_INTERVAL` (L4969)
