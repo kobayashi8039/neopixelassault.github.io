@@ -538,3 +538,43 @@
   phase3-stepf4-support-record.md §7
 - 影響: F-4 の完了で Step F（ボス群 92 件）完了。次は
   Step G（候補 7 背景・浄化 31 件）を別 PR で扱う
+
+## D-028: Step G として候補7 を background.js へ逐語移動し 26.0.12 として独立リリースする（2026-12-13、状態: 有効）
+
+- 背景: Phase 3 最終段階。F-4（PR #18、26.0.11）は
+  レビュー最終 98/100 APPROVED（R37/R38/R39 CLOSED）で
+  マージされ（main `e5b19d2`）、iPhone 実機検証も合格して
+  Step F（ボス群 92 件）が正式完了した（2026-12-13、
+  オーナー報告「実機合格。次へ」）
+- 依存関係（双方向、全分割ファイル横断 grep で実参照名を確認）:
+  - 候補7 → 外部: 初期化時依存なし（`AEGIS_HUES` リテラル、
+    キャッシュ・tier バッファは `null` 初期化＋遅延生成）。
+    実行時参照は game-defs.js（`canvas` / `ctx` /
+    `PURIFY_*`）、残留 game.js（`state` / `currentTheme` /
+    `drawRandom` / `frameGf` / `qualityPreset` /
+    `mulberry32` / `seedFromString` / `purificationTier` /
+    `renderPurification`）。ctx 一時差し替えは逐語維持
+  - 外部 → 候補7: 残留 game.js の駆動 3 箇所のみ
+    （`drawPurifiedBackground` / `drawNearDebris` /
+    `drawDust`）。noise-v4.js / developer-portal.js /
+    その他分割ファイルは実参照 0 件
+- 決定: 候補 7 の 31 件（関数 25＋変数 6）を単一連続
+  セグメントのまま `background.js` へ逐語移動し、
+  boss-support.js の後・game.js 直前に読み込む。追従
+  （script タグ、プリキャッシュ 1 URL 1 行（R26、
+  25→26 点）、SITE_FILES、ハーネス読込リスト、索引・
+  計測対象）は分割と同一コミットに含め、版数は 26.0.12 で
+  独立リリースする。機能追加・バランス変更・最適化・
+  命名変更・クリーンアップは混ぜない
+- 品質ゲート: 全件851件 PASS（VM147・rng-qa 厳密値不変・
+  pwa 系スイートの世代整合性を含む）、D-014／D-015
+  （R33 に従い S2・S4・S5 と初回起動を重点監視。計測前に
+  簡易環境確認・基点 S2/S5 予備計測を行い、環境正常化を
+  確認できた場合のみ正式測定 1 セットを実施する新方針）、
+  5画面＋浄化5段階比較、binding・セーブ互換・
+  developer-portal 互換性。実機検証（計画 §11-6、
+  Step G 必須）の合格を Phase 3 完遂のゲートとする
+- 影響: Step G の完了で候補 1〜8 の分割が完了し、
+  census 699 件のまま残留 game.js は 227 件・6,073 行となる。
+  完遂後は v27.0.0 移行判断（計画 §11-2）、候補 9 再評価、
+  バランス／デザイン見直しの解禁を別途判断する

@@ -222,6 +222,21 @@
 | boss-support.js | `spriteCenterDraw` | game.js |
 | boss-support.js | `sprites` | game.js |
 | boss-support.js | `state` | game.js |
+| background.js | `PURIFY_BG_SCALES` | game-defs.js |
+| background.js | `PURIFY_STAR_ALPHA` | game-defs.js |
+| background.js | `PURIFY_STAR_FRAC` | game-defs.js |
+| background.js | `canvas` | game-defs.js |
+| background.js | `ctx` | game-defs.js |
+| background.js | `currentTheme` | game.js |
+| background.js | `drawRandom` | game.js |
+| background.js | `frameGf` | game.js |
+| background.js | `mulberry32` | game.js |
+| background.js | `purificationTier` | game.js |
+| background.js | `qualityPreset` | game.js |
+| background.js | `renderPurification` | game.js |
+| background.js | `save` | game.js |
+| background.js | `seedFromString` | game.js |
+| background.js | `state` | game.js |
 | game.js | `AOI_PURIFIED_LINE` | game-defs.js |
 | game.js | `BOMB_ENEMY_DAMAGE` | game-defs.js |
 | game.js | `BOMB_METER_SLOTS` | game-defs.js |
@@ -256,13 +271,10 @@
 | game.js | `PLAYER_HITBOX_W` | game-defs.js |
 | game.js | `PLAYER_SCALE` | game-defs.js |
 | game.js | `PURIFIED_BANNER_FRAMES` | game-defs.js |
-| game.js | `PURIFY_BG_SCALES` | game-defs.js |
 | game.js | `PURIFY_BONUS_SCORE` | game-defs.js |
 | game.js | `PURIFY_BY_TYPE` | game-defs.js |
 | game.js | `PURIFY_DEFAULT` | game-defs.js |
 | game.js | `PURIFY_GRAZE` | game-defs.js |
-| game.js | `PURIFY_STAR_ALPHA` | game-defs.js |
-| game.js | `PURIFY_STAR_FRAC` | game-defs.js |
 | game.js | `PURIFY_SWEEP_FRAMES` | game-defs.js |
 | game.js | `PURIFY_TOASTS` | game-defs.js |
 | game.js | `PURIFY_TOAST_BITS` | game-defs.js |
@@ -350,11 +362,14 @@
 | game.js | `drawBossArms` | boss-core.js |
 | game.js | `drawCruiserBoss` | boss-support.js |
 | game.js | `drawDesperationTelegraph` | boss-support.js |
+| game.js | `drawDust` | background.js |
 | game.js | `drawMeteorTelegraphs` | boss-meteoros.js |
 | game.js | `drawMeteorosBoss` | boss-meteoros.js |
 | game.js | `drawMeteors` | boss-meteoros.js |
 | game.js | `drawMotherBoss` | boss-support.js |
+| game.js | `drawNearDebris` | background.js |
 | game.js | `drawNoiseCoreBoss` | boss-support.js |
+| game.js | `drawPurifiedBackground` | background.js |
 | game.js | `endScene` | cutscenes.js |
 | game.js | `endingPanel` | game-defs.js |
 | game.js | `endingStatsEl` | game-defs.js |
@@ -1184,9 +1199,54 @@
 | `DESPERATION_CHARGE_FRAMES` | 43 | const |
 | `DESPERATION_INTERVAL` | 44 | const |
 
+## background.js
+
+トップレベル関数 25 件 / トップレベル変数 6 件。
+
+### 関数
+
+| 関数 | 開始行 | 行数 |
+|---|---|---|
+| `drawStarLayers` | 19 | 27 |
+| `getNebulaLayer` | 49 | 16 |
+| `drawNebulaPlanet` | 68 | 16 |
+| `getNebulaLayerFar` | 88 | 19 |
+| `drawFarMoon` | 110 | 12 |
+| `aegisHueIndex` | 142 | 9 |
+| `getAegisLayer` | 152 | 100 |
+| `drawAegisLayer` | 253 | 12 |
+| `drawNebulaBackground` | 266 | 18 |
+| `drawGridMoon` | 287 | 18 |
+| `drawGridBackground` | 306 | 26 |
+| `drawSunsetBackground` | 333 | 31 |
+| `getCrystalLayer` | 372 | 38 |
+| `drawCrystalBackground` | 411 | 12 |
+| `getGalaxyLayer` | 431 | 41 |
+| `drawAbyssBackground` | 473 | 16 |
+| `drawBackground` | 490 | 8 |
+| `drawPurificationGlitch` | 525 | 22 |
+| `drawSceneLayers` | 548 | 8 |
+| `drawPurifiedBackground` | 557 | 49 |
+| `drawDebris` | 609 | 26 |
+| `getDriftClusterLayer` | 640 | 36 |
+| `drawDriftClusters` | 677 | 13 |
+| `drawNearDebris` | 693 | 27 |
+| `drawDust` | 723 | 21 |
+
+### 変数
+
+| 変数 | 行 | 種別 |
+|---|---|---|
+| `AEGIS_HUES` | 132 | const |
+| `aegisCache` | 151 | let |
+| `crystalCache` | 371 | let |
+| `galaxyCache` | 430 | let |
+| `bgPixCanvas` | 522 | let |
+| `bgPixCtx` | 523 | let |
+
 ## game.js
 
-トップレベル関数 189 件 / トップレベル変数 69 件。
+トップレベル関数 164 件 / トップレベル変数 63 件。
 
 ### 関数
 
@@ -1321,66 +1381,41 @@
 | `rushFinish` | 3974 | 21 |
 | `showRushResults` | 3996 | 22 |
 | `resolveCollisions` | 4019 | 294 |
-| `drawStarLayers` | 4314 | 27 |
-| `getNebulaLayer` | 4344 | 16 |
-| `drawNebulaPlanet` | 4363 | 16 |
-| `getNebulaLayerFar` | 4383 | 19 |
-| `drawFarMoon` | 4405 | 12 |
-| `aegisHueIndex` | 4437 | 9 |
-| `getAegisLayer` | 4447 | 100 |
-| `drawAegisLayer` | 4548 | 12 |
-| `drawNebulaBackground` | 4561 | 18 |
-| `drawGridMoon` | 4582 | 18 |
-| `drawGridBackground` | 4601 | 26 |
-| `drawSunsetBackground` | 4628 | 31 |
-| `getCrystalLayer` | 4667 | 38 |
-| `drawCrystalBackground` | 4706 | 12 |
-| `getGalaxyLayer` | 4726 | 41 |
-| `drawAbyssBackground` | 4768 | 16 |
-| `drawBackground` | 4785 | 8 |
-| `drawPurificationGlitch` | 4820 | 22 |
-| `drawSceneLayers` | 4843 | 8 |
-| `drawPurifiedBackground` | 4852 | 49 |
-| `drawDebris` | 4904 | 26 |
-| `getDriftClusterLayer` | 4935 | 36 |
-| `drawDriftClusters` | 4972 | 13 |
-| `drawNearDebris` | 4988 | 27 |
-| `drawDust` | 5018 | 21 |
-| `drawFlashSprite` | 5040 | 9 |
-| `drawPowerup` | 5056 | 36 |
-| `drawPlayerBullets` | 5095 | 30 |
-| `drawEnemyBullets` | 5126 | 61 |
-| `drawPlayerCore` | 5193 | 17 |
-| `drawEntities` | 5211 | 227 |
-| `drawScreenTexts` | 5439 | 174 |
-| `updateDebugPanel` | 5614 | 20 |
-| `gameplayGateOpen` | 5662 | 3 |
-| `frame` | 5666 | 173 |
-| `applyShipStats` | 5840 | 17 |
-| `updateShipCards` | 5858 | 6 |
-| `refreshPhantomCard` | 5870 | 15 |
-| `selectShip` | 5886 | 15 |
-| `renderShipPreviews` | 5902 | 28 |
-| `rotateTitleGreeting` | 5940 | 7 |
-| `fillTitleCastPortraits` | 5948 | 10 |
-| `initTitleCast` | 5959 | 8 |
-| `renderShipBars` | 5971 | 22 |
-| `hexToRgb` | 6021 | 3 |
-| `logoGradientColor` | 6025 | 14 |
-| `drawLogoFrame` | 6040 | 44 |
-| `initLogo` | 6085 | 17 |
-| `applySettingsFromUI` | 6103 | 25 |
-| `bindVolumeSlider` | 6133 | 10 |
-| `setInGame` | 6154 | 3 |
-| `startFromNewGame` | 6158 | 17 |
-| `startFromSave` | 6176 | 20 |
-| `startFromEndless` | 6200 | 13 |
-| `restartFromGameOver` | 6214 | 14 |
-| `backToTitle` | 6229 | 64 |
-| `openSettings` | 6300 | 3 |
-| `closeSettings` | 6303 | 4 |
-| `handleStickPointer` | 6457 | 15 |
-| `resetStick` | 6473 | 6 |
+| `drawFlashSprite` | 4314 | 9 |
+| `drawPowerup` | 4330 | 36 |
+| `drawPlayerBullets` | 4369 | 30 |
+| `drawEnemyBullets` | 4400 | 61 |
+| `drawPlayerCore` | 4467 | 17 |
+| `drawEntities` | 4485 | 227 |
+| `drawScreenTexts` | 4713 | 174 |
+| `updateDebugPanel` | 4888 | 20 |
+| `gameplayGateOpen` | 4936 | 3 |
+| `frame` | 4940 | 173 |
+| `applyShipStats` | 5114 | 17 |
+| `updateShipCards` | 5132 | 6 |
+| `refreshPhantomCard` | 5144 | 15 |
+| `selectShip` | 5160 | 15 |
+| `renderShipPreviews` | 5176 | 28 |
+| `rotateTitleGreeting` | 5214 | 7 |
+| `fillTitleCastPortraits` | 5222 | 10 |
+| `initTitleCast` | 5233 | 8 |
+| `renderShipBars` | 5245 | 22 |
+| `hexToRgb` | 5295 | 3 |
+| `logoGradientColor` | 5299 | 14 |
+| `drawLogoFrame` | 5314 | 44 |
+| `initLogo` | 5359 | 17 |
+| `applySettingsFromUI` | 5377 | 25 |
+| `bindVolumeSlider` | 5407 | 10 |
+| `setInGame` | 5428 | 3 |
+| `startFromNewGame` | 5432 | 17 |
+| `startFromSave` | 5450 | 20 |
+| `startFromEndless` | 5474 | 13 |
+| `restartFromGameOver` | 5488 | 14 |
+| `backToTitle` | 5503 | 64 |
+| `openSettings` | 5574 | 3 |
+| `closeSettings` | 5577 | 4 |
+| `handleStickPointer` | 5731 | 15 |
+| `resetStick` | 5747 | 6 |
 
 ### 変数
 
@@ -1434,27 +1469,21 @@
 | `lastDarkRender` | 3074 | let |
 | `BOSS_RUSH_ORDER` | 3888 | const |
 | `BOSS_RUSH_INTROS` | 3899 | const |
-| `AEGIS_HUES` | 4427 | const |
-| `aegisCache` | 4446 | let |
-| `crystalCache` | 4666 | let |
-| `galaxyCache` | 4725 | let |
-| `bgPixCanvas` | 4817 | let |
-| `bgPixCtx` | 4818 | let |
-| `POWER_STYLE` | 5049 | const |
-| `STEP_MS` | 5641 | const |
-| `MAX_FRAME_MS` | 5642 | const |
-| `MAX_STEPS_PER_FRAME` | 5643 | const |
-| `frameLastTs` | 5644 | let |
-| `frameGf` | 5653 | let |
-| `TITLE_GREETINGS` | 5932 | const |
-| `titleGreetingIdx` | 5938 | let |
-| `LOGO_FONT` | 5999 | const |
-| `LOGO_LINES` | 6013 | const |
-| `LOGO_CELL` | 6017 | const |
-| `LOGO_W_CELLS` | 6018 | const |
-| `LOGO_H_CELLS` | 6019 | const |
-| `setTouchShoot` | 6495 | const |
-| `save` | 6504 | const |
+| `POWER_STYLE` | 4323 | const |
+| `STEP_MS` | 4915 | const |
+| `MAX_FRAME_MS` | 4916 | const |
+| `MAX_STEPS_PER_FRAME` | 4917 | const |
+| `frameLastTs` | 4918 | let |
+| `frameGf` | 4927 | let |
+| `TITLE_GREETINGS` | 5206 | const |
+| `titleGreetingIdx` | 5212 | let |
+| `LOGO_FONT` | 5273 | const |
+| `LOGO_LINES` | 5287 | const |
+| `LOGO_CELL` | 5291 | const |
+| `LOGO_W_CELLS` | 5292 | const |
+| `LOGO_H_CELLS` | 5293 | const |
+| `setTouchShoot` | 5769 | const |
+| `save` | 5778 | const |
 
 ## opening.js
 
@@ -1533,21 +1562,21 @@
 
 | 関数 | 開始行 | 行数 |
 |---|---|---|
-| `safePut` | 198 | 7 |
-| `fetchWithTimeout` | 206 | 9 |
-| `trimRuntimeCache` | 216 | 11 |
-| `scheduleRuntimeTrim` | 234 | 7 |
-| `staticSnapshotOk` | 248 | 9 |
-| `findRetainedStaticCache` | 271 | 14 |
-| `pinShellClient` | 296 | 5 |
-| `matchShell` | 312 | 14 |
-| `isMainPage` | 535 | 4 |
-| `serveMainNavigation` | 540 | 48 |
-| `serveOtherNavigation` | 589 | 18 |
-| `cdnCacheFirst` | 610 | 11 |
-| `sameOriginCacheFirst` | 622 | 20 |
-| `parseByteRange` | 656 | 18 |
-| `serveMediaRange` | 675 | 39 |
+| `safePut` | 199 | 7 |
+| `fetchWithTimeout` | 207 | 9 |
+| `trimRuntimeCache` | 217 | 11 |
+| `scheduleRuntimeTrim` | 235 | 7 |
+| `staticSnapshotOk` | 249 | 9 |
+| `findRetainedStaticCache` | 272 | 14 |
+| `pinShellClient` | 297 | 5 |
+| `matchShell` | 313 | 14 |
+| `isMainPage` | 536 | 4 |
+| `serveMainNavigation` | 541 | 48 |
+| `serveOtherNavigation` | 590 | 18 |
+| `cdnCacheFirst` | 611 | 11 |
+| `sameOriginCacheFirst` | 623 | 20 |
+| `parseByteRange` | 657 | 18 |
+| `serveMediaRange` | 676 | 39 |
 
 ### 変数
 
@@ -1564,8 +1593,8 @@
 | `CDN_FETCH_TIMEOUT_MS` | 115 | const |
 | `RUNTIME_MAX_ENTRIES` | 122 | const |
 | `REQUIRED_PRECACHE_URLS` | 133 | const |
-| `MEDIA_WARMUP_URLS` | 176 | const |
-| `CDN_WARMUP_URLS` | 178 | const |
-| `CDN_ORIGIN` | 192 | const |
-| `runtimeTrimScheduled` | 233 | let |
-| `shellPins` | 295 | const |
+| `MEDIA_WARMUP_URLS` | 177 | const |
+| `CDN_WARMUP_URLS` | 179 | const |
+| `CDN_ORIGIN` | 193 | const |
+| `runtimeTrimScheduled` | 234 | let |
+| `shellPins` | 296 | const |
