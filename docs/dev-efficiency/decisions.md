@@ -446,3 +446,45 @@
   移行ゲートとする
 - 影響: F-2 の完了後は F-3（候補 6-noise `boss-noise.js`）を
   別 PR で扱う
+
+## D-026: Step F-3 として候補6-noise を boss-noise.js へ逐語移動し 26.0.10 として独立リリースする（2026-12-13、状態: 有効）
+
+- 背景: D-024 の 4 分割の第 3 段階。F-2（PR #16、26.0.9）は
+  レビュー 96/100 APPROVED（R32/R33 記録反映済み）でマージ
+  され（main `cbb533d`）、iPhone 実機検証も合格した
+  （2026-12-13、ユーザー報告「F-2実機合格」）
+- 依存関係（双方向、全分割ファイル横断 grep で実参照名を確認）:
+  - noise → 外部: 初期化時依存なし（変数 2 件とも数値
+    リテラル）。実行時参照は `canvas`（game-defs.js）、
+    `state` / `difficultyTable`（残留 game.js）、
+    `fireAvatarRadial` / `spawnBossPattern` /
+    `bossPatternInterval`（boss-core.js）、`playSfx`
+    （game-audio.js）、`showCommsToast`（cutscenes.js）、
+    `spawnEnemy`（enemy-defs.js）、`tickBossDesperation`
+    （残留 game.js、F-4 対象）、残留 game.js の
+    `spawnParticles` / `addPopup` / `clamp` / `drawRandom`
+    （定義先はレビュー R35 で grep 実測により訂正）
+  - 外部 → noise: boss-core.js の `spawnNoiseCorePattern`
+    （実行時 1 箇所）、残留 game.js の `updateNoiseCoreBoss`
+    （実行時 1 箇所）。noise-v4.js・developer-portal.js からの
+    参照は 0 件（名前・フック衝突なし）。enemy-defs.js の
+    言及はコメントのみ
+- 決定: 候補 6-noise 9 件（関数 7＋変数 2、1 セグメント
+  124 行）を `boss-noise.js` へ逐語移動する。読込順序は
+  boss-core.js の後・boss-meteoros.js の前（実行時参照のみで
+  順序依存はないが、core → noise の駆動方向に合わせる。
+  census 699 件不変）。宣言／初期化分離は不要。検証基盤の
+  追従（script タグ、プリキャッシュ 1 URL 1 行（R26、
+  23→24 点）、SITE_FILES、ハーネス読込リスト、索引・
+  計測対象）は分割と同一コミットに含め、版数は 26.0.10 で
+  独立リリースする。機能追加・バランス変更・最適化・
+  命名変更・クリーンアップは混ぜない
+- 品質ゲート: 全件851件 PASS（VM147・rng-qa 厳密値不変・
+  pwa 系スイートの世代整合性を含む）、D-014／D-015
+  （R33 に従い S2・S4・S5 と初回起動を重点監視、全シナリオ
+  測定条件維持、警戒時は同一条件で再測定し両方記録）、
+  5画面比較、binding・セーブ互換・developer-portal 互換性。
+  実機検証（計画 §11-6、Step F 必須）の合格を F-4 への
+  移行ゲートとする
+- 影響: F-3 の完了後は F-4（候補 6-support
+  `boss-support.js`）を別 PR で扱う
