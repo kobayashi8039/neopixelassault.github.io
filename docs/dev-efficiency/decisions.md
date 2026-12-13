@@ -455,13 +455,15 @@
   （2026-12-13、ユーザー報告「F-2実機合格」）
 - 依存関係（双方向、全分割ファイル横断 grep で実参照名を確認）:
   - noise → 外部: 初期化時依存なし（変数 2 件とも数値
-    リテラル）。実行時参照は `state` / `canvas` /
-    `difficultyTable`、`fireAvatarRadial` /
-    `spawnBossPattern` / `bossPatternInterval`
-    （boss-core.js）、`playSfx`（game-audio.js）、
-    `tickBossDesperation`（F-4 対象、未分割）、残留 game.js の
-    `spawnParticles` / `addPopup` / `showCommsToast` /
-    `clamp` / `spawnEnemy` / `drawRandom`
+    リテラル）。実行時参照は `canvas`（game-defs.js）、
+    `state` / `difficultyTable`（残留 game.js）、
+    `fireAvatarRadial` / `spawnBossPattern` /
+    `bossPatternInterval`（boss-core.js）、`playSfx`
+    （game-audio.js）、`showCommsToast`（cutscenes.js）、
+    `spawnEnemy`（enemy-defs.js）、`tickBossDesperation`
+    （残留 game.js、F-4 対象）、残留 game.js の
+    `spawnParticles` / `addPopup` / `clamp` / `drawRandom`
+    （定義先はレビュー R35 で grep 実測により訂正）
   - 外部 → noise: boss-core.js の `spawnNoiseCorePattern`
     （実行時 1 箇所）、残留 game.js の `updateNoiseCoreBoss`
     （実行時 1 箇所）。noise-v4.js・developer-portal.js からの
