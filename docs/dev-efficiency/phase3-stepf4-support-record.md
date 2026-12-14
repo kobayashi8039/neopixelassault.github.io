@@ -219,3 +219,15 @@ r24-regression `8a096b499ed1833de91bcb3eebd5091e5756014bb0c66389bcc880aa1389bdfa
   | `bench-r37-f4-run3.json` | `ac598e578ca7ffdc004afebfe6d75f46364251e28ca01ebb16124d4c36d2b80d` |
   | `first-load-r37-base.json` | `dcec6205e8ed2434607c89b4c1f5039fd53badf9837d3030c6a91f41bcf0a5bb` |
   | `first-load-r37-f4.json` | `b36b4276ae9dd7e159c787ae7eb3dc499718ef15854c3ba7721e9431f1b4bd7f` |
+
+## 8. 実機結果と Step F 正式完了
+
+実機結果（2026-12-13）: チャッピー最終承認 98/100（R37/R38/R39
+CLOSED）後、main の個人情報除去・再発防止ルール（`6ab7166`）を
+保持したまま PR #18 を main へマージ（`e5b19d2`、競合なし・
+ドキュメントのみの取り込み、実行コード差分なし）、Pages
+26.0.11 反映確認済み。オーナーが iPhone 実機検証（捨て身予告〜
+発動、ミラ救済・トースト、noise-v4 描画、ボス撃破・部位破壊・
+フェーズ遷移、ボスラッシュ、セーブ、オフライン）を実施し
+「実機合格。次へ」と報告。Step F-4 正式完了をもって
+**Step F（ボス群 92 項目、F-1〜F-4）正式完了**。

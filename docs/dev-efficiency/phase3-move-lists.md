@@ -193,7 +193,7 @@
   個別ボス描画 5 件（support）
 - developer-portal 参照: `BOSS_FORMS`、`bossFormForStage`
 
-## 候補 7: 背景・浄化描画 → `background.js`（Step G）
+## 候補 7: 背景・浄化描画 → `background.js`（Step G、実施済み）
 
 - 関数 25 件: `drawStarLayers` (L8221)、`getNebulaLayer` (L8251)、`drawNebulaPlanet` (L8270)、`getNebulaLayerFar` (L8290)、`drawFarMoon` (L8312)、`aegisHueIndex` (L8344)、`getAegisLayer` (L8354)、`drawAegisLayer` (L8455)、`drawNebulaBackground` (L8468)、`drawGridMoon` (L8489)、`drawGridBackground` (L8508)、`drawSunsetBackground` (L8535)、`getCrystalLayer` (L8574)、`drawCrystalBackground` (L8613)、`getGalaxyLayer` (L8633)、`drawAbyssBackground` (L8675)、`drawBackground` (L8692)、`drawPurificationGlitch` (L8727)、`drawSceneLayers` (L8750)、`drawPurifiedBackground` (L8759)、`drawDebris` (L8811)、`getDriftClusterLayer` (L8842)、`drawDriftClusters` (L8879)、`drawNearDebris` (L8895)、`drawDust` (L8925)
 - 変数 6 件: `AEGIS_HUES` (L8334)、`aegisCache` (L8353)、`crystalCache` (L8573)、`galaxyCache` (L8632)、`bgPixCanvas` (L8724)、`bgPixCtx` (L8725)
