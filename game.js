@@ -1164,6 +1164,10 @@ function loadProfile() {
       for (const k of ['clears', 'bestScore', 'bestChapter']) {
         if (Number.isFinite(data.story2[k])) base.story2[k] = Math.max(0, Math.floor(data.story2[k]));
       }
+      // R44: bestChapter is a chapter number, not an open counter —
+      // clamp hand-edited / future values to the authored range.
+      const story2Chapters = typeof STORY2_CHAPTERS !== 'undefined' ? STORY2_CHAPTERS.length : 6;
+      base.story2.bestChapter = clamp(base.story2.bestChapter, 0, story2Chapters);
     }
     if (data.pwa && typeof data.pwa === 'object' && typeof data.pwa.installDismissed === 'boolean') {
       base.pwa.installDismissed = data.pwa.installDismissed;
@@ -1187,6 +1191,15 @@ function saveProfile() {
     // Storage unavailable (private mode etc.): stats live on in
     // memory for the session instead of crashing the run.
   }
+}
+
+// Story 2 non-contamination (R42): while a story-2 run is active
+// (including its intro, see startStory2), the existing lifetime
+// records — profile.stats, achievements and daily missions — are
+// frozen. Story-2 progress persists only in profile.story2.
+// Every shared bookkeeping entry point below checks this first.
+function existingRecordsFrozen() {
+  return !!state.story2;
 }
 
 // Achievements: pure threshold checks over the lifetime stats, so an
@@ -1225,6 +1238,7 @@ const ACHIEVEMENTS = [
 ];
 
 function checkAchievements() {
+  if (existingRecordsFrozen()) return;
   for (const def of ACHIEVEMENTS) {
     if (profile.achievements[def.id]) continue;
     if ((profile.stats[def.stat] || 0) >= def.threshold) {
@@ -1442,6 +1456,13 @@ function generateDailyMissions(dateKey) {
 
 function ensureDaily() {
   const today = localDateKey();
+  // R42: a date rollover mid-story-2 must not rewrite the daily
+  // missions either; serve the stored set (or a transient one).
+  if (existingRecordsFrozen()) {
+    return profile.daily && Array.isArray(profile.daily.missions)
+      ? profile.daily
+      : { date: today, missions: generateDailyMissions(today), allDone: false };
+  }
   if (!profile.daily || profile.daily.date !== today || !Array.isArray(profile.daily.missions)) {
     profile.daily = { date: today, missions: generateDailyMissions(today), allDone: false };
     saveProfile();
@@ -1450,6 +1471,7 @@ function ensureDaily() {
 }
 
 function addMissionProgress(type, amount) {
+  if (existingRecordsFrozen()) return;
   const daily = ensureDaily();
   for (const mission of daily.missions) {
     if (mission.type !== type || mission.done) continue;
@@ -1463,6 +1485,7 @@ function addMissionProgress(type, amount) {
 }
 
 function completeMission(mission) {
+  if (existingRecordsFrozen()) return;
   mission.done = true;
   // Missions only progress inside runs, so the reward lands on the
   // active run's score; the toast fires either way.
@@ -1482,6 +1505,7 @@ function completeMission(mission) {
 // Called at every run-save point: keeps the lifetime best score and
 // the score-type daily mission honest without per-kill storage I/O.
 function noteRunScore() {
+  if (existingRecordsFrozen()) return;
   if (state.score > profile.stats.bestScore) {
     profile.stats.bestScore = state.score;
     checkAchievements();
@@ -1490,11 +1514,13 @@ function noteRunScore() {
 }
 
 function noteMaxCombo() {
+  if (existingRecordsFrozen()) return;
   if (state.combo > profile.stats.maxCombo) profile.stats.maxCombo = state.combo;
 }
 
 // Shared kill bookkeeping for bullet kills and bomb kills alike.
 function noteKill(enemy) {
+  if (existingRecordsFrozen()) return;
   profile.stats.totalKills += 1;
   if (enemy.type === 'gold') {
     profile.stats.goldKills += 1;
@@ -1843,7 +1869,7 @@ function startDebugStage() {
 // Called wherever a run (re)starts at a stage.
 function noteStageReached() {
   // Story 2 chapter power stages are not campaign progress.
-  if (state.story2) return;
+  if (existingRecordsFrozen()) return;
   if (state.stage > (profile.stats.maxStageReached || 0)) {
     profile.stats.maxStageReached = state.stage;
     checkAchievements();
@@ -2277,7 +2303,12 @@ function resetGame(stage = 1, score = 0, lives = 3, savedBuild = null) {
   // into a campaign / endless / debug run. startBossRush assigns
   // state.bossRush AFTER its resetGame call for the same reason.
   state.bossRush = null;
-  state.story2 = null;
+  // R43: a story-2 run sets state.story2 (starting) BEFORE its
+  // intro scene, so the save/record guards cover the whole start
+  // flow; that one reset — the run's own — must not clear it, or
+  // noteStageReached/spawnWave below would run unguarded. Every
+  // other entry still clears a stale story-2 state here.
+  if (!(state.story2 && state.story2.starting)) state.story2 = null;
   if (rushPanel) rushPanel.classList.add('hidden');
   // Round 13: entering a stage (new game, continue, endless, debug
   // jump) is what "reaching" it means for the progress records.
@@ -2529,7 +2560,7 @@ function useBomb() {
   if (!infBombs) state.bombs -= 1;
   // Round 13: lifetime bomb count + the per-stage bomb flag (the
   // ノーボム主義 clear has to know a bomb went off this stage).
-  profile.stats.bombsUsed += 1;
+  if (!existingRecordsFrozen()) profile.stats.bombsUsed += 1;
   state.stageBombUsed = true;
   checkAchievements();
   // Round 12: bomb use feeds the daily missions.
@@ -2633,10 +2664,13 @@ function celebratePurified() {
   if (state.purifiedCelebrated) return;
   state.purifiedCelebrated = true;
   // Round 12: lifetime purified-sector count + missions.
-  profile.stats.sectorsPurified += 1;
-  addMissionProgress('purify', 1);
-  checkAchievements();
-  saveProfile();
+  // (Frozen during story 2 — R42; the in-run bonus below stands.)
+  if (!existingRecordsFrozen()) {
+    profile.stats.sectorsPurified += 1;
+    addMissionProgress('purify', 1);
+    checkAchievements();
+    saveProfile();
+  }
   // Round 11: results-screen stat — sectors brought to 100% this run.
   state.purifiedStages += 1;
   state.score += PURIFY_BONUS_SCORE;
@@ -2671,13 +2705,15 @@ function resetPurificationForStage() {
 // risk has to be real.
 function onGraze(bullet) {
   // Round 12: grazes feed the lifetime stats + daily missions.
-  profile.stats.totalGrazes += 1;
-  addMissionProgress('graze', 1);
+  if (!existingRecordsFrozen()) {
+    profile.stats.totalGrazes += 1;
+    addMissionProgress('graze', 1);
+  }
   state.grazeCount += 1;
   state.grazeChain = Math.min(GRAZE_CHAIN_CAP, state.grazeChain + 1);
   // Round 13: the best chain of the player's career, for the
   // グレイズの達人 progress record.
-  if (state.grazeChain > profile.stats.maxGrazeChain) {
+  if (!existingRecordsFrozen() && state.grazeChain > profile.stats.maxGrazeChain) {
     profile.stats.maxGrazeChain = state.grazeChain;
   }
   addPurification(PURIFY_GRAZE);
@@ -3351,9 +3387,11 @@ function playerHit() {
     playSfx('powerup');
     // Round 12: the save itself is a lifetime stat (and an
     // achievement the first time it happens).
-    profile.stats.miraSaves += 1;
-    checkAchievements();
-    saveProfile();
+    if (!existingRecordsFrozen()) {
+      profile.stats.miraSaves += 1;
+      checkAchievements();
+      saveProfile();
+    }
   }
   if (!state.settings.invincibleMode && state.lives <= 0) {
     state.running = false; stopBgm(); saveProgress();
@@ -3384,8 +3422,10 @@ function applyPowerup(kind) {
     state.overdrive = OVERDRIVE_FRAMES;
     addPopup(state.player.x, state.player.y - 46, 'OVERDRIVE!', '#ffd700');
     // Round 13: core pickups are a lifetime stat now.
-    profile.stats.corePickups += 1;
-    checkAchievements();
+    if (!existingRecordsFrozen()) {
+      profile.stats.corePickups += 1;
+      checkAchievements();
+    }
   } else {
     state.player.weapon = 'TRIPLE';
     state.player.weaponTimer = 600;
@@ -3816,13 +3856,13 @@ function advanceAfterWaveClear() {
   const clearedStage = state.stage;
   // Round 12: stage-clear stats land before the transition (and the
   // saveProgress below flushes them with the profile).
-  profile.stats.stagesCleared += 1;
-  if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
+  if (!existingRecordsFrozen()) profile.stats.stagesCleared += 1;
+  if (!existingRecordsFrozen() && !state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
   state.stageDamageTaken = false;
   // Round 13: the clear-style stats ride the same flags lifecycle.
-  if (!state.stageBombUsed) profile.stats.noBombStageClears += 1;
+  if (!existingRecordsFrozen() && !state.stageBombUsed) profile.stats.noBombStageClears += 1;
   state.stageBombUsed = false;
-  if (!state.stageLifeLost) profile.stats.noDeathStageClears += 1;
+  if (!existingRecordsFrozen() && !state.stageLifeLost) profile.stats.noDeathStageClears += 1;
   state.stageLifeLost = false;
   checkAchievements();
   state.stage += 1;
@@ -3857,15 +3897,15 @@ function startCampaignEnding() {
   state.campaignCleared = true;
   state.ending = true;
   // Round 12: the finale is a stage clear AND the campaign clear.
-  profile.stats.stagesCleared += 1;
-  if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
+  if (!existingRecordsFrozen()) profile.stats.stagesCleared += 1;
+  if (!existingRecordsFrozen() && !state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
   state.stageDamageTaken = false;
   // Round 13: the finale counts for the clear-style stats too.
-  if (!state.stageBombUsed) profile.stats.noBombStageClears += 1;
+  if (!existingRecordsFrozen() && !state.stageBombUsed) profile.stats.noBombStageClears += 1;
   state.stageBombUsed = false;
-  if (!state.stageLifeLost) profile.stats.noDeathStageClears += 1;
+  if (!existingRecordsFrozen() && !state.stageLifeLost) profile.stats.noDeathStageClears += 1;
   state.stageLifeLost = false;
-  profile.stats.campaignClears += 1;
+  if (!existingRecordsFrozen()) profile.stats.campaignClears += 1;
   checkAchievements();
   state.stage = CAMPAIGN_FINAL_STAGE + 1;
   saveProgress();
@@ -4282,11 +4322,13 @@ function resolveCollisions() {
       playSfx('bossExplosion');
       // Round 12: boss kills are lifetime stats (the mother core has
       // its own counter on top of the generic one).
-      profile.stats.bossKills += 1;
-      if (defeatedForm === 'mother') profile.stats.motherKills += 1;
-      addMissionProgress('boss', 1);
-      checkAchievements();
-      saveProfile();
+      if (!existingRecordsFrozen()) {
+        profile.stats.bossKills += 1;
+        if (defeatedForm === 'mother') profile.stats.motherKills += 1;
+        addMissionProgress('boss', 1);
+        checkAchievements();
+        saveProfile();
+      }
       // Round 8: the boss kill lands with a freeze + slow beat, and
       // completes the sector's purification before the stage rolls.
       triggerHitStop(6);

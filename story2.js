@@ -8,8 +8,10 @@
 // stage 13-18 power band for enemy/boss scaling, but chapters,
 // themes, rosters, boss forms and dialogue are authored here.
 // While state.story2 is set, the campaign save is never written
-// (saveProgress guards, boss-rush style) and records live in
-// profile.story2. Registration into the shared registries
+// (saveProgress guards, boss-rush style), the existing lifetime
+// records (profile.stats / achievements / daily missions) are
+// frozen (existingRecordsFrozen in game.js), and story-2 records
+// live only in profile.story2. Registration into the shared registries
 // (ENEMY_DEFS / CUSTOM_UPDATERS / BOSS_FORMS / SCENE_SPEAKERS)
 // happens at load; the few shared functions whose behaviour the
 // mode overrides (wavePool / bossFormForStage / spawnBossPattern /
@@ -423,6 +425,24 @@ wavePool = function (stage) {
   if (state.story2) return story2ChapterDef().pool.map((e) => ({ ...e }));
   return story2OrigWavePool(stage);
 };
+// R46: installNoiseV4() runs at game.js boot, AFTER this module,
+// and wraps wavePool again to append its extra enemy types by
+// stage. Left as-is, that outer wrapper would inject noise-v4
+// types into the authored chapter rosters (chapter power stages
+// 13-18 clear every stage gate). So wrap the installer: once it
+// has run, put the story-2 roster check back on the outside.
+// Outside a story-2 run the chain is exactly the noise-v4 one.
+if (typeof installNoiseV4 === 'function') {
+  const story2OrigInstallNoiseV4 = installNoiseV4;
+  installNoiseV4 = function () {
+    story2OrigInstallNoiseV4();
+    const poolAfterNoiseV4 = wavePool;
+    wavePool = function (stage) {
+      if (state.story2) return story2ChapterDef().pool.map((e) => ({ ...e }));
+      return poolAfterNoiseV4(stage);
+    };
+  };
+}
 const story2OrigBossFormForStage = bossFormForStage;
 bossFormForStage = function (stage) {
   if (state.story2) return story2ChapterDef().bossForm;
@@ -461,11 +481,26 @@ function story2Record() {
   if (!profile.story2 || typeof profile.story2 !== 'object') {
     profile.story2 = { clears: 0, bestScore: 0, bestChapter: 0 };
   }
-  return profile.story2;
+  // R44: keep the record inside its authored ranges even if the
+  // stored profile was hand-edited after load.
+  const rec = profile.story2;
+  for (const k of ['clears', 'bestScore', 'bestChapter']) {
+    rec[k] = Number.isFinite(rec[k]) ? Math.max(0, Math.floor(rec[k])) : 0;
+  }
+  rec.bestChapter = clamp(rec.bestChapter, 0, STORY2_CHAPTERS.length);
+  return rec;
+}
+function story2Unlocked() {
+  const save = loadProgress();
+  return state.campaignCleared || !!(save && save.campaignCleared);
 }
 
 function startStory2() {
   if (pwaStartLocked()) return;
+  // R45: the unlock guard lives in the start function itself, not
+  // only in the title button's visibility.
+  if (!story2Unlocked()) return;
+  if (state.story2) return;
   applySettingsFromUI();
   ensureAudio();
   state.started = true;
@@ -473,16 +508,14 @@ function startStory2() {
   setInGame(true);
   menuPanel.classList.add('hidden');
   updateControlModeUI();
+  // R43: the mode state exists from the first intro frame, so
+  // saveProgress / existing-record guards cover the intro and the
+  // reset alike (back-to-title mid-intro cannot write the
+  // campaign save). resetGame preserves a `starting` story-2
+  // state; the callback below finalizes it.
+  state.story2 = { chapter: 1, cleared: false, finished: false, starting: true };
   playScene(SCENES.story2Intro, () => {
-    // resetGame clears state.story2 (like bossRush), so the mode
-    // state is assigned after it and the opening wave re-spawned
-    // under story-2 rules over the reset's campaign wave.
-    // resetGame's noteStageReached runs before the mode state
-    // exists; snapshot/restore so chapter power stages never
-    // count as campaign stage progress.
-    const maxStageBefore = profile.stats.maxStageReached || 0;
     resetGame(STORY2_CHAPTERS[0].powerStage, 0, 3);
-    profile.stats.maxStageReached = maxStageBefore;
     state.story2 = { chapter: 1, cleared: false, finished: false };
     state.waveInStage = 1;
     state.enemies = [];
@@ -495,21 +528,19 @@ function startStory2() {
 
 // Chapter clear (chapters 1-5; the finale routes to story2Ending
 // from the boss-defeat hook instead). Mirrors the campaign stage
-// transition: stats, bonus, next chapter setup, clear+briefing
-// scene, purification reset on scene end. No campaign save.
+// transition minus its record bookkeeping: bonus, next chapter
+// setup, clear+briefing scene, purification reset on scene end.
+// No campaign save, no existing-stat updates (R42).
 function story2ChapterClear() {
   const cleared = story2ChapterDef();
-  profile.stats.stagesCleared += 1;
-  if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
+  // R42: existing lifetime stats / achievements / daily missions
+  // are not updated by story 2; only the per-stage flags reset.
   state.stageDamageTaken = false;
-  if (!state.stageBombUsed) profile.stats.noBombStageClears += 1;
   state.stageBombUsed = false;
-  if (!state.stageLifeLost) profile.stats.noDeathStageClears += 1;
   state.stageLifeLost = false;
-  checkAchievements();
   state.story2.chapter += 1;
   const rec = story2Record();
-  rec.bestChapter = Math.max(rec.bestChapter, state.story2.chapter);
+  rec.bestChapter = clamp(Math.max(rec.bestChapter, state.story2.chapter), 0, STORY2_CHAPTERS.length);
   saveProfile();
   state.stage = story2ChapterDef().powerStage;
   state.waveInStage = 1;
@@ -523,18 +554,15 @@ function story2ChapterClear() {
 function story2Ending() {
   state.story2.cleared = true;
   state.ending = true;
-  profile.stats.stagesCleared += 1;
-  if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
+  // R42: as in story2ChapterClear — flags reset, records stay
+  // inside profile.story2 only.
   state.stageDamageTaken = false;
-  if (!state.stageBombUsed) profile.stats.noBombStageClears += 1;
   state.stageBombUsed = false;
-  if (!state.stageLifeLost) profile.stats.noDeathStageClears += 1;
   state.stageLifeLost = false;
   const rec = story2Record();
   rec.clears += 1;
   rec.bestChapter = STORY2_CHAPTERS.length;
   rec.bestScore = Math.max(rec.bestScore, state.score);
-  checkAchievements();
   saveProfile();
   stopBgm();
   state.enemies = [];
@@ -553,7 +581,7 @@ function story2Finish(cleared) {
   state.running = false;
   stopBgm();
   const rec = story2Record();
-  rec.bestChapter = Math.max(rec.bestChapter, state.story2.chapter);
+  rec.bestChapter = clamp(Math.max(rec.bestChapter, state.story2.chapter), 0, STORY2_CHAPTERS.length);
   rec.bestScore = Math.max(rec.bestScore, state.score);
   saveProfile();
   story2ShowResults(cleared);
@@ -589,9 +617,7 @@ const story2Button = document.getElementById('story2Button');
 const story2RewardEl = document.getElementById('story2Reward');
 if (story2Button) story2Button.addEventListener('click', startStory2);
 function story2RefreshTitle() {
-  const save = loadProgress();
-  const cleared = state.campaignCleared || !!(save && save.campaignCleared);
-  if (story2Button) story2Button.hidden = !cleared;
+  if (story2Button) story2Button.hidden = !story2Unlocked();
 }
 function story2RenderReward() {
   if (!story2RewardEl) return;

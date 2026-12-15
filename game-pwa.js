@@ -441,6 +441,15 @@ function validateImportedProfile(value) {
       if (field in value.bossRush && !pwaIsNumberInRange(value.bossRush[field], 0, PWA_IMPORT_NUMBER_CAP)) return false;
     }
   }
+  if ('story2' in value) {
+    if (!pwaIsPlainObject(value.story2)) return false;
+    for (const field of ['clears', 'bestScore']) {
+      if (field in value.story2 && !pwaIsNumberInRange(value.story2[field], 0, PWA_IMPORT_NUMBER_CAP)) return false;
+    }
+    // R44: bestChapter is a chapter number (0 = not started,
+    // 1-6 = authored chapters), so it is range-checked strictly.
+    if ('bestChapter' in value.story2 && !pwaIsIntInRange(value.story2.bestChapter, 0, 6)) return false;
+  }
   if ('pwa' in value) {
     if (!pwaIsPlainObject(value.pwa)) return false;
     if ('installDismissed' in value.pwa && typeof value.pwa.installDismissed !== 'boolean') return false;

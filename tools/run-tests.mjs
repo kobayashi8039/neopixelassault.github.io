@@ -219,7 +219,7 @@ const SUITES = [
   // Browser QA (outside repo). Needs the repo served at 127.0.0.1:8901 —
   // the runner starts a hardened throwaway server for this suite (R03).
   { id: 'r23-browser-qa', file: path.join(HARNESS_DIR, 'round23-qa', 'r23-browser-qa.js'), expect: 27, harness: true, serveRoot: true, guards: 'boss rush end-to-end in a real browser' },
-  { id: 'story2-qa', cmd: ['node', 'tests/story2/story2-qa.js'], expect: 28, guards: 'story 2 mode: unlock, chapters, echo boss parts, save non-contamination' },
+  { id: 'story2-qa', cmd: ['node', 'tests/story2/story2-qa.js'], expect: 45, guards: 'story 2 mode: unlock guard, intro save protection, existing-record non-contamination, chapter rosters, echo boss parts, natural ending/title transitions' },
 ];
 
 // R03: throwaway static server for the browser QA suite.
