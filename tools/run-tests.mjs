@@ -138,7 +138,7 @@ const GATE = resolveGateBase();
 // scripts name them in a `for (const f of [...])` loop next to a
 // hardcoded `const DIR = '...'`; both are parsed out of the script so
 // this check follows the harness instead of duplicating its config.
-const HARNESS_FALLBACK_FILES = ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'cutscenes.js', 'game-audio.js', 'boss-core.js', 'boss-noise.js', 'boss-meteoros.js', 'boss-support.js', 'background.js', 'game.js'];
+const HARNESS_FALLBACK_FILES = ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'cutscenes.js', 'game-audio.js', 'boss-core.js', 'boss-noise.js', 'boss-meteoros.js', 'boss-support.js', 'background.js', 'story2.js', 'game.js'];
 function sha256File(p) {
   return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 }
@@ -170,7 +170,7 @@ function verifyHarnessTarget(suite) {
 // Working-tree state of the harness-verified files. Suites exercise
 // the working tree; if it differs from HEAD, results describe the
 // tree, not the commit — harness/browser suites are then PARTIAL.
-const FINGERPRINT_FILES = ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'cutscenes.js', 'game-audio.js', 'boss-core.js', 'boss-noise.js', 'boss-meteoros.js', 'boss-support.js', 'background.js', 'game.js'];
+const FINGERPRINT_FILES = ['portraits.js', 'sprites2.js', 'game-defs.js', 'sprite-pipeline.js', 'enemy-defs.js', 'enemy-patterns.js', 'game-pwa.js', 'cutscenes.js', 'game-audio.js', 'boss-core.js', 'boss-noise.js', 'boss-meteoros.js', 'boss-support.js', 'background.js', 'story2.js', 'game.js'];
 const dirtyOut = gitOrNull('status', '--porcelain', '--', ...FINGERPRINT_FILES);
 const workingTreeDirty = dirtyOut === null ? true : dirtyOut.length > 0;
 const branchName = gitOrNull('rev-parse', '--abbrev-ref', 'HEAD') || '(unknown)';
@@ -219,6 +219,7 @@ const SUITES = [
   // Browser QA (outside repo). Needs the repo served at 127.0.0.1:8901 —
   // the runner starts a hardened throwaway server for this suite (R03).
   { id: 'r23-browser-qa', file: path.join(HARNESS_DIR, 'round23-qa', 'r23-browser-qa.js'), expect: 27, harness: true, serveRoot: true, guards: 'boss rush end-to-end in a real browser' },
+  { id: 'story2-qa', cmd: ['node', 'tests/story2/story2-qa.js'], expect: 28, guards: 'story 2 mode: unlock, chapters, echo boss parts, save non-contamination' },
 ];
 
 // R03: throwaway static server for the browser QA suite.
@@ -419,6 +420,7 @@ for (const s of selected) {
       await verifyServedFile(8901, '/boss-meteoros.js', path.join(ROOT, 'boss-meteoros.js'));
       await verifyServedFile(8901, '/boss-support.js', path.join(ROOT, 'boss-support.js'));
       await verifyServedFile(8901, '/background.js', path.join(ROOT, 'background.js'));
+      await verifyServedFile(8901, '/story2.js', path.join(ROOT, 'story2.js'));
       await verifyServedFile(8901, '/game.js?v=noise-v4-1', path.join(ROOT, 'game.js'));
       await verifyServedFile(8901, '/index.html', path.join(ROOT, 'index.html'));
       console.log('    served-content check ok: :8901 serves this checkout');

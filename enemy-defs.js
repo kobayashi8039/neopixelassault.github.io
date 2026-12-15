@@ -191,6 +191,23 @@ function spawnWave() {
         { kind: 'core', dx: 58, dy: 38, hp: partHp, maxHp: partHp, alive: true, flash: 0, fireCooldown: 190, phase: 0 },
       ];
     }
+    if (form === 'echo') {
+      // Story 2 final boss: playback pods are parts at 25% of the
+      // total each, the archive core keeps 50% — the shared shield
+      // rule applies (core takes no damage while a pod lives).
+      const total = maxHp;
+      const podHp = Math.max(1, Math.round(total * 0.25));
+      const bodyHp = Math.max(1, total - podHp * 2);
+      state.boss.hp = bodyHp;
+      state.boss.maxHp = bodyHp;
+      state.boss.totalMaxHp = total;
+      state.boss.scoreBonus = 100000;
+      state.boss.parts = [
+        { kind: 'pod', side: -1, hp: podHp, maxHp: podHp, alive: true, flash: 0 },
+        { kind: 'pod', side: 1, hp: podHp, maxHp: podHp, alive: true, flash: 0 },
+      ];
+      state.boss.summonCooldown = 300;
+    }
     if (form === 'noiseCore') {
       // Round 11 final boss: phase state (1: avatar patterns,
       // 2: + summons & teleports, 3: compression) is derived from
@@ -265,6 +282,7 @@ function spawnWave() {
       // campaign / endless path is untouched.
       state.bossRush
         ? rushIntroLines(form)
+        : state.story2 ? story2BossLines()
         : form === 'noiseCore' ? SCENES.finalBossIntro : bossSceneLines(formDef.name, form, state.stage),
       null,
     );
@@ -273,7 +291,11 @@ function spawnWave() {
   // Round 10: the stage banner names the sector's gimmick(s), so the
   // hazard is announced before it is met.
   const gimmickSub = state.gimmicks.map((g) => GIMMICK_DEFS[g].label).join(' ＋ ');
-  setBanner(state.waveInStage === 1 ? `STAGE ${state.stage}` : `WAVE ${state.waveInStage}`, state.waveInStage === 1 ? (gimmickSub || 'AREA START') : '', 90);
+  setBanner(
+    state.waveInStage === 1
+      ? (state.story2 ? `第${state.story2.chapter}章 ${story2ChapterDef().name}` : `STAGE ${state.stage}`)
+      : `WAVE ${state.waveInStage}`,
+    state.waveInStage === 1 ? (gimmickSub || 'AREA START') : '', 90);
 
   // Round 15: the wave's roster is tripled and QUEUED, not
   // spawned. tickSpawnQueue releases it in staggered sub-groups
