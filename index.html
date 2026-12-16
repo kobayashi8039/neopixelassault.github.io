@@ -172,6 +172,7 @@
           <button id="continueButton" type="button" class="ghost-btn" hidden>つづきから</button>
           <button id="endlessButton" type="button" class="ghost-btn" hidden>無限セクター（STAGE 13〜）</button>
           <button id="bossRushButton" type="button" class="ghost-btn" hidden>ボスラッシュ</button>
+          <button id="story2Button" type="button" class="ghost-btn" hidden>ストーリー2 ― 反響宙域</button>
         </div>
         <div class="menu-sub-actions">
           <button id="settingsButton" type="button" class="ghost-btn">設定</button>
@@ -204,6 +205,7 @@
             <li><span class="help-key">強化</span>ウェーブクリア時に3つの強化から1つ選べます（そのラン中だけ有効）</li>
             <li><span class="help-key">ミラ</span>ミラサポートがREADYのとき、ピンチで一度だけ身代わりシールドが発動します</li>
             <li><span class="help-key">機体</span>FALCON＝バランス型／RAPTOR＝高速・連射／NOVA＝重装・高火力。タイトルのカードで選べます</li>
+            <li><span class="help-key">ストーリー2</span>キャンペーンクリア後、タイトルから「ストーリー2 ― 反響宙域」（全6章）に進めます。既存セーブは上書きされません</li>
             <li><span class="help-key">隠し機体</span>実績を12個解除すると試作機 PHANTOM が解放されます。追尾プラズマ弾とウェーブボルトの特殊武装機です</li>
           </ul>
         </div>
@@ -229,6 +231,10 @@
         <div class="help-section">
           <h4>ボスラッシュ</h4>
           <p id="bossRushReward" class="phantom-reward"></p>
+        </div>
+        <div class="help-section">
+          <h4>ストーリー2 ― 反響宙域</h4>
+          <p id="story2Reward" class="phantom-reward"></p>
         </div>
         <button id="recordsClose" type="button" class="primary-btn help-close">閉じる</button>
       </div>
@@ -369,6 +375,7 @@
     <script src="boss-meteoros.js"></script>
     <script src="boss-support.js"></script>
     <script src="background.js"></script>
+    <script src="story2.js"></script>
     <script src="game.js?v=noise-v4-1"></script>
     <script>
       // Opening failsafe (non-module, runs immediately): the opening

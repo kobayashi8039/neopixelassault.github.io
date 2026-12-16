@@ -18,7 +18,7 @@
 // MUST match CACHE_VERSION in sw.js — the two are the single bump
 // point for a release (see docs/pwa.md). Bump both, in one commit,
 // whenever any cached file changes.
-const BUILD_VERSION = '26.0.12';
+const BUILD_VERSION = '27.0.0';
 // Round 25 review (R03e): the save-import freeze flag. Declared
 // with var at the top on purpose: the boot sequence reaches
 // saveProfile() (via ensureDaily) during this file's evaluation,
@@ -727,6 +727,12 @@ const state = {
   // the rush. Shape: { idx, phase: 'fight'|'intermission'|
   // 'results', defeated, cleared }.
   bossRush: null,
+  // Story 2 run state, null outside the mode. Shape:
+  // { chapter: 1..6, cleared, finished }. While set, the campaign
+  // save is never written (see saveProgress) and records live in
+  // profile.story2. Defined here so every hook below is inert in
+  // environments that load game.js without story2.js.
+  story2: null,
   purifySuppress: 0,
   purifiedStages: 0,
   playFrames: 0,
@@ -1118,7 +1124,7 @@ function defaultProfile() {
   // Round 26 / Phase 3: `quality` is the selected graphics-quality
   // mode ('auto' for new profiles); `perfMode` stays as the legacy
   // mirror (see loadProfile's migration).
-  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, quality: 'auto', bossRush: { bestTime: 0, bestScore: 0, clears: 0 }, pwa: { installDismissed: false } };
+  return { stats: { ...STAT_DEFAULTS }, achievements: {}, paint: 'standard', ship: 'falcon', daily: null, codePaints: {}, audio: { bgm: 100, se: 100 }, perfMode: false, quality: 'auto', bossRush: { bestTime: 0, bestScore: 0, clears: 0 }, story2: { clears: 0, bestScore: 0, bestChapter: 0 }, pwa: { installDismissed: false } };
 }
 
 function loadProfile() {
@@ -1154,6 +1160,15 @@ function loadProfile() {
         if (Number.isFinite(data.bossRush[k])) base.bossRush[k] = Math.max(0, Math.floor(data.bossRush[k]));
       }
     }
+    if (data.story2 && typeof data.story2 === 'object') {
+      for (const k of ['clears', 'bestScore', 'bestChapter']) {
+        if (Number.isFinite(data.story2[k])) base.story2[k] = Math.max(0, Math.floor(data.story2[k]));
+      }
+      // R44: bestChapter is a chapter number, not an open counter —
+      // clamp hand-edited / future values to the authored range.
+      const story2Chapters = typeof STORY2_CHAPTERS !== 'undefined' ? STORY2_CHAPTERS.length : 6;
+      base.story2.bestChapter = clamp(base.story2.bestChapter, 0, story2Chapters);
+    }
     if (data.pwa && typeof data.pwa === 'object' && typeof data.pwa.installDismissed === 'boolean') {
       base.pwa.installDismissed = data.pwa.installDismissed;
     }
@@ -1176,6 +1191,15 @@ function saveProfile() {
     // Storage unavailable (private mode etc.): stats live on in
     // memory for the session instead of crashing the run.
   }
+}
+
+// Story 2 non-contamination (R42): while a story-2 run is active
+// (including its intro, see startStory2), the existing lifetime
+// records — profile.stats, achievements and daily missions — are
+// frozen. Story-2 progress persists only in profile.story2.
+// Every shared bookkeeping entry point below checks this first.
+function existingRecordsFrozen() {
+  return !!state.story2;
 }
 
 // Achievements: pure threshold checks over the lifetime stats, so an
@@ -1214,6 +1238,7 @@ const ACHIEVEMENTS = [
 ];
 
 function checkAchievements() {
+  if (existingRecordsFrozen()) return;
   for (const def of ACHIEVEMENTS) {
     if (profile.achievements[def.id]) continue;
     if ((profile.stats[def.stat] || 0) >= def.threshold) {
@@ -1431,6 +1456,13 @@ function generateDailyMissions(dateKey) {
 
 function ensureDaily() {
   const today = localDateKey();
+  // R42: a date rollover mid-story-2 must not rewrite the daily
+  // missions either; serve the stored set (or a transient one).
+  if (existingRecordsFrozen()) {
+    return profile.daily && Array.isArray(profile.daily.missions)
+      ? profile.daily
+      : { date: today, missions: generateDailyMissions(today), allDone: false };
+  }
   if (!profile.daily || profile.daily.date !== today || !Array.isArray(profile.daily.missions)) {
     profile.daily = { date: today, missions: generateDailyMissions(today), allDone: false };
     saveProfile();
@@ -1439,6 +1471,7 @@ function ensureDaily() {
 }
 
 function addMissionProgress(type, amount) {
+  if (existingRecordsFrozen()) return;
   const daily = ensureDaily();
   for (const mission of daily.missions) {
     if (mission.type !== type || mission.done) continue;
@@ -1452,6 +1485,7 @@ function addMissionProgress(type, amount) {
 }
 
 function completeMission(mission) {
+  if (existingRecordsFrozen()) return;
   mission.done = true;
   // Missions only progress inside runs, so the reward lands on the
   // active run's score; the toast fires either way.
@@ -1471,6 +1505,7 @@ function completeMission(mission) {
 // Called at every run-save point: keeps the lifetime best score and
 // the score-type daily mission honest without per-kill storage I/O.
 function noteRunScore() {
+  if (existingRecordsFrozen()) return;
   if (state.score > profile.stats.bestScore) {
     profile.stats.bestScore = state.score;
     checkAchievements();
@@ -1479,11 +1514,13 @@ function noteRunScore() {
 }
 
 function noteMaxCombo() {
+  if (existingRecordsFrozen()) return;
   if (state.combo > profile.stats.maxCombo) profile.stats.maxCombo = state.combo;
 }
 
 // Shared kill bookkeeping for bullet kills and bomb kills alike.
 function noteKill(enemy) {
+  if (existingRecordsFrozen()) return;
   profile.stats.totalKills += 1;
   if (enemy.type === 'gold') {
     profile.stats.goldKills += 1;
@@ -1565,6 +1602,7 @@ function renderRecordsPanel() {
   }
   // Round 23: the boss-rush records live in the profile next to
   // the hidden-ship reward — best clear time, best score, clears.
+  if (typeof story2RenderReward === 'function') story2RenderReward();
   if (bossRushRewardEl) {
     const rec = profile.bossRush || { bestTime: 0, bestScore: 0, clears: 0 };
     const unlocked = state.campaignCleared || !!(loadProgress() && loadProgress().campaignCleared);
@@ -1830,6 +1868,8 @@ function startDebugStage() {
 // Deepest stage ever entered — feeds the 無限の旅人 achievement.
 // Called wherever a run (re)starts at a stage.
 function noteStageReached() {
+  // Story 2 chapter power stages are not campaign progress.
+  if (existingRecordsFrozen()) return;
   if (state.stage > (profile.stats.maxStageReached || 0)) {
     profile.stats.maxStageReached = state.stage;
     checkAchievements();
@@ -1969,6 +2009,9 @@ function saveProgress(stageOverride) {
   // AND upgrade build with rush values. Rush results persist
   // through the profile's bossRush records instead (rushFinish).
   if (state.bossRush) return;
+  // Story 2: same rule — chapter power stages borrow state.stage,
+  // so an unguarded save would overwrite the campaign progress.
+  if (state.story2) return;
   // Round 25 review (R03e): same import freeze as saveProfile —
   // the in-memory run must not overwrite an imported save before
   // the post-import reload lands.
@@ -2032,6 +2075,9 @@ function updateContinueButton() {
     const cleared = state.campaignCleared || !!(save && save.campaignCleared);
     bossRushButton.hidden = !cleared;
   }
+  // Story 2 shares the campaign-clear unlock (it continues the
+  // ending, so it stays hidden until then, like the boss rush).
+  if (typeof story2RefreshTitle === 'function') story2RefreshTitle();
 }
 
 function drawSprite(sprite, x, y, scale = 4, pal = null) {
@@ -2064,6 +2110,9 @@ function spriteCenterDraw(sprite, cx, cy, scale = 4, pal = null) {
 }
 
 function currentTheme() {
+  // Story 2 chapters author their theme; the campaign rotation
+  // below is untouched outside the mode.
+  if (state.story2 && typeof story2Theme === 'function') return story2Theme();
   // Round 15: the stage background is no longer a player setting
   // (the title-screen selector was removed) — it rotates
   // automatically with the stage number across all five themes.
@@ -2117,7 +2166,7 @@ function updateHud() {
   // Round 23: in the rush the borrowed stage number is an
   // internal power setting, not a place — the HUD shows the
   // gauntlet position instead.
-  hudText(stageEl, state.bossRush ? `BOSS RUSH: ${state.bossRush.idx + 1}/${BOSS_RUSH_ORDER.length}` : `STAGE: ${state.stage}`);
+  hudText(stageEl, state.bossRush ? `BOSS RUSH: ${state.bossRush.idx + 1}/${BOSS_RUSH_ORDER.length}` : state.story2 ? `STORY2: 第${state.story2.chapter}章` : `STAGE: ${state.stage}`);
   hudText(waveEl, state.bossRush ? 'WAVE: BOSS' : `WAVE: ${state.waveInStage}/${WAVES_PER_STAGE}`);
   const weaponTimerSec = state.player.weapon === 'TRIPLE' && state.player.weaponTimer > 0
     ? ` (${Math.ceil(state.player.weaponTimer / 60)}s)`
@@ -2254,6 +2303,12 @@ function resetGame(stage = 1, score = 0, lives = 3, savedBuild = null) {
   // into a campaign / endless / debug run. startBossRush assigns
   // state.bossRush AFTER its resetGame call for the same reason.
   state.bossRush = null;
+  // R43: a story-2 run sets state.story2 (starting) BEFORE its
+  // intro scene, so the save/record guards cover the whole start
+  // flow; that one reset — the run's own — must not clear it, or
+  // noteStageReached/spawnWave below would run unguarded. Every
+  // other entry still clears a stale story-2 state here.
+  if (!(state.story2 && state.story2.starting)) state.story2 = null;
   if (rushPanel) rushPanel.classList.add('hidden');
   // Round 13: entering a stage (new game, continue, endless, debug
   // jump) is what "reaching" it means for the progress records.
@@ -2505,7 +2560,7 @@ function useBomb() {
   if (!infBombs) state.bombs -= 1;
   // Round 13: lifetime bomb count + the per-stage bomb flag (the
   // ノーボム主義 clear has to know a bomb went off this stage).
-  profile.stats.bombsUsed += 1;
+  if (!existingRecordsFrozen()) profile.stats.bombsUsed += 1;
   state.stageBombUsed = true;
   checkAchievements();
   // Round 12: bomb use feeds the daily missions.
@@ -2609,10 +2664,13 @@ function celebratePurified() {
   if (state.purifiedCelebrated) return;
   state.purifiedCelebrated = true;
   // Round 12: lifetime purified-sector count + missions.
-  profile.stats.sectorsPurified += 1;
-  addMissionProgress('purify', 1);
-  checkAchievements();
-  saveProfile();
+  // (Frozen during story 2 — R42; the in-run bonus below stands.)
+  if (!existingRecordsFrozen()) {
+    profile.stats.sectorsPurified += 1;
+    addMissionProgress('purify', 1);
+    checkAchievements();
+    saveProfile();
+  }
   // Round 11: results-screen stat — sectors brought to 100% this run.
   state.purifiedStages += 1;
   state.score += PURIFY_BONUS_SCORE;
@@ -2647,13 +2705,15 @@ function resetPurificationForStage() {
 // risk has to be real.
 function onGraze(bullet) {
   // Round 12: grazes feed the lifetime stats + daily missions.
-  profile.stats.totalGrazes += 1;
-  addMissionProgress('graze', 1);
+  if (!existingRecordsFrozen()) {
+    profile.stats.totalGrazes += 1;
+    addMissionProgress('graze', 1);
+  }
   state.grazeCount += 1;
   state.grazeChain = Math.min(GRAZE_CHAIN_CAP, state.grazeChain + 1);
   // Round 13: the best chain of the player's career, for the
   // グレイズの達人 progress record.
-  if (state.grazeChain > profile.stats.maxGrazeChain) {
+  if (!existingRecordsFrozen() && state.grazeChain > profile.stats.maxGrazeChain) {
     profile.stats.maxGrazeChain = state.grazeChain;
   }
   addPurification(PURIFY_GRAZE);
@@ -3327,11 +3387,19 @@ function playerHit() {
     playSfx('powerup');
     // Round 12: the save itself is a lifetime stat (and an
     // achievement the first time it happens).
-    profile.stats.miraSaves += 1;
-    checkAchievements();
-    saveProfile();
+    if (!existingRecordsFrozen()) {
+      profile.stats.miraSaves += 1;
+      checkAchievements();
+      saveProfile();
+    }
   }
-  if (!state.settings.invincibleMode && state.lives <= 0) {
+  if (!state.settings.invincibleMode && state.lives <= 0
+      && !(state.story2 && state.story2.outcome === 'cleared')) {
+    // R48: latch the defeat determination for story 2 so a boss
+    // kill resolved later in the same frame cannot also determine
+    // a chapter clear / ending (first determination wins). The
+    // outcome==='cleared' case above is the mirror guard.
+    if (state.story2 && !state.story2.outcome) state.story2.outcome = 'dead';
     state.running = false; stopBgm(); saveProgress();
     if (!state.gameOverSceneShown) {
       state.gameOverSceneShown = true;
@@ -3339,9 +3407,11 @@ function playerHit() {
       // game-over scene closes (or is skipped), the partial
       // results go up instead of a campaign restart offer. The
       // saveProgress above is a no-op in rush by design.
-      playScene(SCENES.gameover, state.bossRush ? () => rushFinish(false) : null);
+      playScene(SCENES.gameover, state.bossRush ? () => rushFinish(false) : state.story2 ? () => story2Finish(false) : null);
     } else if (state.bossRush) {
       rushFinish(false);
+    } else if (state.story2) {
+      story2Finish(false);
     }
   }
 }
@@ -3358,8 +3428,10 @@ function applyPowerup(kind) {
     state.overdrive = OVERDRIVE_FRAMES;
     addPopup(state.player.x, state.player.y - 46, 'OVERDRIVE!', '#ffd700');
     // Round 13: core pickups are a lifetime stat now.
-    profile.stats.corePickups += 1;
-    checkAchievements();
+    if (!existingRecordsFrozen()) {
+      profile.stats.corePickups += 1;
+      checkAchievements();
+    }
   } else {
     state.player.weapon = 'TRIPLE';
     state.player.weaponTimer = 600;
@@ -3673,7 +3745,7 @@ function updateEntities() {
     // decay, and a destroyed part keeps spitting the odd spark so
     // the wreck reads as wreckage, not scenery. (The mother core
     // ticks its own parts inside updateMotherBoss.)
-    if ((boss.form === 'guardian' || boss.form === 'cruiser' || boss.form === 'meteoros') && boss.parts) {
+    if ((boss.form === 'guardian' || boss.form === 'cruiser' || boss.form === 'meteoros' || boss.form === 'echo') && boss.parts) {
       for (const part of boss.parts) {
         if (part.flash > 0) part.flash -= 1;
         if (!part.alive && drawRandom() < 0.07) {
@@ -3694,6 +3766,8 @@ function updateEntities() {
       updateNoiseCoreBoss(boss);
     } else if (boss.form === 'meteoros') {
       updateMeteorosBoss(boss);
+    } else if (boss.form === 'echo') {
+      updateEchoBoss(boss);
     } else {
       // Movement per form. Guardian / cruiser: hover bob + slow sine
       // strafe inside the canvas margins. Avatar: hovers in place and
@@ -3762,6 +3836,13 @@ function updateEntities() {
 }
 
 function advanceAfterWaveClear() {
+  // Story 2: a cleared boss wave advances the chapter instead of
+  // the campaign stage (the finale never reaches here — the
+  // boss-defeat hook routes chapter 6 to story2Ending).
+  if (state.story2 && state.waveInStage >= WAVES_PER_STAGE) {
+    story2ChapterClear();
+    return;
+  }
   if (state.waveInStage < WAVES_PER_STAGE) {
     // Round 9: between waves the run pauses for an upgrade choice;
     // the wave counter, clear bonus and next spawn all land in
@@ -3781,13 +3862,13 @@ function advanceAfterWaveClear() {
   const clearedStage = state.stage;
   // Round 12: stage-clear stats land before the transition (and the
   // saveProgress below flushes them with the profile).
-  profile.stats.stagesCleared += 1;
-  if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
+  if (!existingRecordsFrozen()) profile.stats.stagesCleared += 1;
+  if (!existingRecordsFrozen() && !state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
   state.stageDamageTaken = false;
   // Round 13: the clear-style stats ride the same flags lifecycle.
-  if (!state.stageBombUsed) profile.stats.noBombStageClears += 1;
+  if (!existingRecordsFrozen() && !state.stageBombUsed) profile.stats.noBombStageClears += 1;
   state.stageBombUsed = false;
-  if (!state.stageLifeLost) profile.stats.noDeathStageClears += 1;
+  if (!existingRecordsFrozen() && !state.stageLifeLost) profile.stats.noDeathStageClears += 1;
   state.stageLifeLost = false;
   checkAchievements();
   state.stage += 1;
@@ -3822,15 +3903,15 @@ function startCampaignEnding() {
   state.campaignCleared = true;
   state.ending = true;
   // Round 12: the finale is a stage clear AND the campaign clear.
-  profile.stats.stagesCleared += 1;
-  if (!state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
+  if (!existingRecordsFrozen()) profile.stats.stagesCleared += 1;
+  if (!existingRecordsFrozen() && !state.stageDamageTaken) profile.stats.noDamageStageClears += 1;
   state.stageDamageTaken = false;
   // Round 13: the finale counts for the clear-style stats too.
-  if (!state.stageBombUsed) profile.stats.noBombStageClears += 1;
+  if (!existingRecordsFrozen() && !state.stageBombUsed) profile.stats.noBombStageClears += 1;
   state.stageBombUsed = false;
-  if (!state.stageLifeLost) profile.stats.noDeathStageClears += 1;
+  if (!existingRecordsFrozen() && !state.stageLifeLost) profile.stats.noDeathStageClears += 1;
   state.stageLifeLost = false;
-  profile.stats.campaignClears += 1;
+  if (!existingRecordsFrozen()) profile.stats.campaignClears += 1;
   checkAchievements();
   state.stage = CAMPAIGN_FINAL_STAGE + 1;
   saveProgress();
@@ -4094,7 +4175,7 @@ function resolveCollisions() {
     if (state.boss) {
       if (state.boss.form === 'mother') {
         hitMotherWithBullet(state.boss, bullet, bulletBox);
-      } else if (state.boss.form === 'guardian' || state.boss.form === 'cruiser' || state.boss.form === 'meteoros') {
+      } else if (state.boss.form === 'guardian' || state.boss.form === 'cruiser' || state.boss.form === 'meteoros' || state.boss.form === 'echo') {
         hitPartBossWithBullet(state.boss, bullet, bulletBox);
       } else {
         const bossBox = bossBodyBox(state.boss);
@@ -4247,11 +4328,13 @@ function resolveCollisions() {
       playSfx('bossExplosion');
       // Round 12: boss kills are lifetime stats (the mother core has
       // its own counter on top of the generic one).
-      profile.stats.bossKills += 1;
-      if (defeatedForm === 'mother') profile.stats.motherKills += 1;
-      addMissionProgress('boss', 1);
-      checkAchievements();
-      saveProfile();
+      if (!existingRecordsFrozen()) {
+        profile.stats.bossKills += 1;
+        if (defeatedForm === 'mother') profile.stats.motherKills += 1;
+        addMissionProgress('boss', 1);
+        checkAchievements();
+        saveProfile();
+      }
       // Round 8: the boss kill lands with a freeze + slow beat, and
       // completes the sector's purification before the stage rolls.
       triggerHitStop(6);
@@ -4265,6 +4348,14 @@ function resolveCollisions() {
       // advance, and no campaign save (saveProgress also guards).
       if (state.bossRush) {
         rushOnBossDefeated();
+      } else if (state.story2) {
+        // R48: a same-frame death already determined defeat; the
+        // boss kill must not complete purification or advance.
+        if (state.story2.outcome !== 'dead') {
+          completePurification();
+          if (state.story2.chapter >= STORY2_CHAPTERS.length) story2Ending();
+          else advanceAfterWaveClear();
+        }
       } else {
         completePurification();
         // Round 11: the final boss does not advance to stage 13 —
@@ -4568,6 +4659,7 @@ function drawEntities() {
     else if (boss.form === 'avatar') drawAvatarBoss(boss);
     else if (boss.form === 'noiseCore') drawNoiseCoreBoss(boss);
     else if (boss.form === 'meteoros') drawMeteorosBoss(boss);
+    else if (boss.form === 'echo') drawEchoBoss(boss);
     else {
       // Round 14: the guardian IS the machine god — face/body from
       // the lab sheet's centre crop, claw arms as its parts.
@@ -5492,6 +5584,7 @@ function restartFromGameOver() {
   // leaves through its results panel, never into a campaign
   // restart (which would also resurrect the campaign save flow).
   if (state.bossRush) return;
+  if (state.story2) return;
   setInGame(true);
   const save = loadProgress();
   // Round 22: same restore as the title Continue — build included.
@@ -5550,6 +5643,7 @@ function backToTitle() {
   // because state.bossRush was still set at that point.
   if (rushPanel) rushPanel.classList.add('hidden');
   state.bossRush = null;
+  state.story2 = null;
   state.keys.clear();
   resetStick();
   menuPanel.classList.remove('hidden');

@@ -19,7 +19,8 @@
 | `boss-noise.js` | ボス「NOISE 本体」（Phase 3 Step F-3、宣言のみ、boss-core.js の後・boss-meteoros.js の前に読込） |
 | `boss-meteoros.js` | ボス「メテオロス」（Phase 3 Step F-1、宣言のみ、boss-noise.js の後・boss-support.js の前に読込） |
 | `boss-support.js` | ミラ救済・捨て身・個別ボス描画（Phase 3 Step F-4、宣言のみ、boss-meteoros.js の後・background.js の前に読込） |
-| `background.js` | 背景・浄化描画（Phase 3 Step G、宣言のみ、boss-support.js の後・game.js 直前に読込） |
+| `background.js` | 背景・浄化描画（Phase 3 Step G、宣言のみ、boss-support.js の後・story2.js の前に読込） |
+| `story2.js` | ストーリー2「反響宙域」（全6章・新ボス反響核エコー・新敵3種。background.js の後・game.js 直前に読込。既存キャンペーン無変更、セーブ非汚染） |
 | `game.js` | ゲーム本体（約6,100行、トップレベルスクリプト。PWA 初期化文を含む） |
 | `index.html` / `styles.css` | シェルとスタイル |
 | `sw.js` | Service Worker（PWA 世代管理） |

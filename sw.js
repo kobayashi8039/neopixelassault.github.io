@@ -66,7 +66,7 @@
 // without the network. See docs/pwa.md for the exact guarantee
 // and the residual risk.
 
-const CACHE_VERSION = '26.0.12';
+const CACHE_VERSION = '27.0.0';
 const STATIC_CACHE = `neo-pixel-assault-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `neo-pixel-assault-runtime-${CACHE_VERSION}`;
 const KNOWN_CACHES = [STATIC_CACHE, RUNTIME_CACHE];
@@ -149,6 +149,7 @@ const REQUIRED_PRECACHE_URLS = [
   './boss-meteoros.js',
   './boss-support.js',
   './background.js',
+  './story2.js',
   './game.js?v=noise-v4-1',
   './developer-portal.js?v=noise-v4-1',
   './opening.js',
