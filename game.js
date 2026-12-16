@@ -3393,7 +3393,13 @@ function playerHit() {
       saveProfile();
     }
   }
-  if (!state.settings.invincibleMode && state.lives <= 0) {
+  if (!state.settings.invincibleMode && state.lives <= 0
+      && !(state.story2 && state.story2.outcome === 'cleared')) {
+    // R48: latch the defeat determination for story 2 so a boss
+    // kill resolved later in the same frame cannot also determine
+    // a chapter clear / ending (first determination wins). The
+    // outcome==='cleared' case above is the mirror guard.
+    if (state.story2 && !state.story2.outcome) state.story2.outcome = 'dead';
     state.running = false; stopBgm(); saveProgress();
     if (!state.gameOverSceneShown) {
       state.gameOverSceneShown = true;
@@ -4343,9 +4349,13 @@ function resolveCollisions() {
       if (state.bossRush) {
         rushOnBossDefeated();
       } else if (state.story2) {
-        completePurification();
-        if (state.story2.chapter >= STORY2_CHAPTERS.length) story2Ending();
-        else advanceAfterWaveClear();
+        // R48: a same-frame death already determined defeat; the
+        // boss kill must not complete purification or advance.
+        if (state.story2.outcome !== 'dead') {
+          completePurification();
+          if (state.story2.chapter >= STORY2_CHAPTERS.length) story2Ending();
+          else advanceAfterWaveClear();
+        }
       } else {
         completePurification();
         // Round 11: the final boss does not advance to stage 13 —

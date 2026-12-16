@@ -84,3 +84,29 @@
 wall 1817.8s、QA_VERSION_BASE=354fab4）。実行中 /tmp の
 QAステージング残骸で空きが圧迫されたため、終了済みスイートの
 ステージングのみ掃除して継続した（記録に明記）。
+
+## R48 対応（2026-12-16、再レビュー96/100 条件付き承認）
+
+- 競合の有無: あり。同一フレーム内では被弾判定（playerHit）が
+  ボス撃破ブロックより先に処理されるため、残機ゼロ確定後に
+  章クリア／エンディングも確定し得た（クリア記録と敗北
+  リザルトの二重確定）
+- 修正: state.story2.outcome ラッチ（先に確定した側が勝つ）。
+  playerHit の敗北確定で outcome='dead' を立て、同一フレーム
+  後段のボス撃破では浄化完了・章進行・エンディングを行わない。
+  story2ChapterClear / story2Ending は story2OutcomeLatched()
+  でガード（'chapter' は遷移シーン表示中のみラッチし、シーン
+  打ち切りで後続章が塞がれない）。story2Finish は確定済み
+  クリアを敗北で上書きしない。playerHit 側も outcome='cleared'
+  後は敗北確定しない
+- QA: story2-qa 45件→53件。同フレーム残機ゼロ＋ボス撃破
+  （第1章・最終章の両方）で敗北のみ確定すること、通常
+  ゲームオーバー→リザルト→タイトル復帰→既存セーブで
+  コンティニュー（STAGE 13 / score 123456 復元）を確認。
+  run-tests.mjs の story2-qa 期待件数を53に更新
+- 検証: 全件テスト RESULT: PASS（904 passed = 既存851 +
+  story2-qa 53、0 failed / 0 skipped、wall 1816.9s、
+  QA_VERSION_BASE=354fab4）。途中ランタイム再起動で
+  QAステージングが消失し、また /tmp（512MB）がステージング
+  残骸で満杯になって ENOSPC が発生したため、stage-qa-env で
+  復旧＋残骸掃除のうえ再実行して PASS（記録に明記）

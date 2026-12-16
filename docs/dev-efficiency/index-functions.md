@@ -1309,7 +1309,7 @@
 
 ## story2.js
 
-トップレベル関数 20 件 / トップレベル変数 10 件。
+トップレベル関数 21 件 / トップレベル変数 10 件。
 
 ### 関数
 
@@ -1329,12 +1329,13 @@
 | `story2Record` | 480 | 13 |
 | `story2Unlocked` | 493 | 4 |
 | `startStory2` | 498 | 30 |
-| `story2ChapterClear` | 534 | 19 |
-| `story2Ending` | 554 | 21 |
-| `story2Finish` | 578 | 11 |
-| `story2ShowResults` | 590 | 23 |
-| `story2RefreshTitle` | 619 | 3 |
-| `story2RenderReward` | 622 | 10 |
+| `story2OutcomeLatched` | 540 | 5 |
+| `story2ChapterClear` | 546 | 26 |
+| `story2Ending` | 573 | 25 |
+| `story2Finish` | 601 | 14 |
+| `story2ShowResults` | 616 | 23 |
+| `story2RefreshTitle` | 645 | 3 |
+| `story2RenderReward` | 648 | 10 |
 
 ### 変数
 
@@ -1348,8 +1349,8 @@
 | `story2OrigBossFormForStage` | 446 | const |
 | `story2OrigSpawnBossPattern` | 451 | const |
 | `story2OrigSpawnDesperation` | 456 | const |
-| `story2Button` | 616 | const |
-| `story2RewardEl` | 617 | const |
+| `story2Button` | 642 | const |
+| `story2RewardEl` | 643 | const |
 
 ## game.js
 
@@ -1474,56 +1475,56 @@
 | `drawMines` | 3270 | 12 |
 | `drawDebrisBlocks` | 3283 | 35 |
 | `onEnemyKilled` | 3319 | 25 |
-| `playerHit` | 3345 | 67 |
-| `applyPowerup` | 3413 | 22 |
-| `handleInputMovement` | 3436 | 21 |
-| `updateEntities` | 3458 | 373 |
-| `advanceAfterWaveClear` | 3832 | 51 |
-| `startCampaignEnding` | 3896 | 25 |
-| `formatPlayTime` | 3922 | 6 |
-| `showEndingResults` | 3929 | 15 |
-| `rushIntroLines` | 3983 | 3 |
-| `startBossRush` | 3987 | 19 |
-| `rushSpawnBoss` | 4007 | 20 |
-| `rushOnBossDefeated` | 4028 | 20 |
-| `rushFinish` | 4049 | 21 |
-| `showRushResults` | 4071 | 22 |
-| `resolveCollisions` | 4094 | 300 |
-| `drawFlashSprite` | 4395 | 9 |
-| `drawPowerup` | 4411 | 36 |
-| `drawPlayerBullets` | 4450 | 30 |
-| `drawEnemyBullets` | 4481 | 61 |
-| `drawPlayerCore` | 4548 | 17 |
-| `drawEntities` | 4566 | 228 |
-| `drawScreenTexts` | 4795 | 174 |
-| `updateDebugPanel` | 4970 | 20 |
-| `gameplayGateOpen` | 5018 | 3 |
-| `frame` | 5022 | 173 |
-| `applyShipStats` | 5196 | 17 |
-| `updateShipCards` | 5214 | 6 |
-| `refreshPhantomCard` | 5226 | 15 |
-| `selectShip` | 5242 | 15 |
-| `renderShipPreviews` | 5258 | 28 |
-| `rotateTitleGreeting` | 5296 | 7 |
-| `fillTitleCastPortraits` | 5304 | 10 |
-| `initTitleCast` | 5315 | 8 |
-| `renderShipBars` | 5327 | 22 |
-| `hexToRgb` | 5377 | 3 |
-| `logoGradientColor` | 5381 | 14 |
-| `drawLogoFrame` | 5396 | 44 |
-| `initLogo` | 5441 | 17 |
-| `applySettingsFromUI` | 5459 | 25 |
-| `bindVolumeSlider` | 5489 | 10 |
-| `setInGame` | 5510 | 3 |
-| `startFromNewGame` | 5514 | 17 |
-| `startFromSave` | 5532 | 20 |
-| `startFromEndless` | 5556 | 13 |
-| `restartFromGameOver` | 5570 | 15 |
-| `backToTitle` | 5586 | 65 |
-| `openSettings` | 5658 | 3 |
-| `closeSettings` | 5661 | 4 |
-| `handleStickPointer` | 5815 | 15 |
-| `resetStick` | 5831 | 6 |
+| `playerHit` | 3345 | 73 |
+| `applyPowerup` | 3419 | 22 |
+| `handleInputMovement` | 3442 | 21 |
+| `updateEntities` | 3464 | 373 |
+| `advanceAfterWaveClear` | 3838 | 51 |
+| `startCampaignEnding` | 3902 | 25 |
+| `formatPlayTime` | 3928 | 6 |
+| `showEndingResults` | 3935 | 15 |
+| `rushIntroLines` | 3989 | 3 |
+| `startBossRush` | 3993 | 19 |
+| `rushSpawnBoss` | 4013 | 20 |
+| `rushOnBossDefeated` | 4034 | 20 |
+| `rushFinish` | 4055 | 21 |
+| `showRushResults` | 4077 | 22 |
+| `resolveCollisions` | 4100 | 304 |
+| `drawFlashSprite` | 4405 | 9 |
+| `drawPowerup` | 4421 | 36 |
+| `drawPlayerBullets` | 4460 | 30 |
+| `drawEnemyBullets` | 4491 | 61 |
+| `drawPlayerCore` | 4558 | 17 |
+| `drawEntities` | 4576 | 228 |
+| `drawScreenTexts` | 4805 | 174 |
+| `updateDebugPanel` | 4980 | 20 |
+| `gameplayGateOpen` | 5028 | 3 |
+| `frame` | 5032 | 173 |
+| `applyShipStats` | 5206 | 17 |
+| `updateShipCards` | 5224 | 6 |
+| `refreshPhantomCard` | 5236 | 15 |
+| `selectShip` | 5252 | 15 |
+| `renderShipPreviews` | 5268 | 28 |
+| `rotateTitleGreeting` | 5306 | 7 |
+| `fillTitleCastPortraits` | 5314 | 10 |
+| `initTitleCast` | 5325 | 8 |
+| `renderShipBars` | 5337 | 22 |
+| `hexToRgb` | 5387 | 3 |
+| `logoGradientColor` | 5391 | 14 |
+| `drawLogoFrame` | 5406 | 44 |
+| `initLogo` | 5451 | 17 |
+| `applySettingsFromUI` | 5469 | 25 |
+| `bindVolumeSlider` | 5499 | 10 |
+| `setInGame` | 5520 | 3 |
+| `startFromNewGame` | 5524 | 17 |
+| `startFromSave` | 5542 | 20 |
+| `startFromEndless` | 5566 | 13 |
+| `restartFromGameOver` | 5580 | 15 |
+| `backToTitle` | 5596 | 65 |
+| `openSettings` | 5668 | 3 |
+| `closeSettings` | 5671 | 4 |
+| `handleStickPointer` | 5825 | 15 |
+| `resetStick` | 5841 | 6 |
 
 ### 変数
 
@@ -1575,23 +1576,23 @@
 | `MAX_PARTICLES` | 2327 | const |
 | `darkCanvas` | 3133 | let |
 | `lastDarkRender` | 3134 | let |
-| `BOSS_RUSH_ORDER` | 3963 | const |
-| `BOSS_RUSH_INTROS` | 3974 | const |
-| `POWER_STYLE` | 4404 | const |
-| `STEP_MS` | 4997 | const |
-| `MAX_FRAME_MS` | 4998 | const |
-| `MAX_STEPS_PER_FRAME` | 4999 | const |
-| `frameLastTs` | 5000 | let |
-| `frameGf` | 5009 | let |
-| `TITLE_GREETINGS` | 5288 | const |
-| `titleGreetingIdx` | 5294 | let |
-| `LOGO_FONT` | 5355 | const |
-| `LOGO_LINES` | 5369 | const |
-| `LOGO_CELL` | 5373 | const |
-| `LOGO_W_CELLS` | 5374 | const |
-| `LOGO_H_CELLS` | 5375 | const |
-| `setTouchShoot` | 5853 | const |
-| `save` | 5862 | const |
+| `BOSS_RUSH_ORDER` | 3969 | const |
+| `BOSS_RUSH_INTROS` | 3980 | const |
+| `POWER_STYLE` | 4414 | const |
+| `STEP_MS` | 5007 | const |
+| `MAX_FRAME_MS` | 5008 | const |
+| `MAX_STEPS_PER_FRAME` | 5009 | const |
+| `frameLastTs` | 5010 | let |
+| `frameGf` | 5019 | let |
+| `TITLE_GREETINGS` | 5298 | const |
+| `titleGreetingIdx` | 5304 | let |
+| `LOGO_FONT` | 5365 | const |
+| `LOGO_LINES` | 5379 | const |
+| `LOGO_CELL` | 5383 | const |
+| `LOGO_W_CELLS` | 5384 | const |
+| `LOGO_H_CELLS` | 5385 | const |
+| `setTouchShoot` | 5863 | const |
+| `save` | 5872 | const |
 
 ## opening.js
 

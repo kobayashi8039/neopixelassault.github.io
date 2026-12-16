@@ -345,6 +345,138 @@ const sleep = lib.sleep;
     && campaign.queue > 0 && campaign.menuHidden);
   check('existing records intact after campaign restart', campaign.unchanged);
 
+  // R48: simultaneous last-life death + boss kill must determine
+  // exactly one outcome (defeat latches first in frame order), for
+  // both a chapter clear and the finale ending; plus the normal
+  // game-over -> results -> title -> continue path. Reseed clean.
+  await seedAndReload(
+    { stage: 13, score: 123456, lives: 3, upgrades: {}, campaignCleared: true, timestamp: 1 },
+    {
+      stats: { totalKills: 10, maxStageReached: 12 },
+      achievements: {}, paint: 'standard', ship: 'falcon', daily: '__GENERATE__',
+      story2: { clears: 0, bestScore: 0, bestChapter: 0 },
+    },
+  );
+  const snapshot2 = await page.evaluate(() => window.__existingSnapshot());
+  async function startStory2SkippingScenes() {
+    await page.evaluate(() => { state.settings.soundEnabled = false; document.getElementById('story2Button').click(); });
+    await sleep(400);
+    await page.evaluate(() => { endScene(); });
+    await sleep(400);
+    await page.evaluate(() => { endScene(); });
+    await sleep(200);
+  }
+  async function lethalBulletOnPlayer() {
+    await page.evaluate(() => {
+      state.lives = 1;
+      state.miraCharge = 0;
+      state.player.invincible = 0;
+      state.settings.invincibleMode = false;
+      state.running = true;
+      state.cutscene = false;
+      state.enemyBullets = [{ x: state.player.x, y: state.player.y, vx: 0, vy: 0, kind: 'normal' }];
+      resolveCollisions();
+    });
+    await sleep(300);
+  }
+  async function walkScenesToResults() {
+    return page.evaluate(() => {
+      for (let i = 0; i < 6 && document.getElementById('rushPanel').classList.contains('hidden'); i += 1) {
+        endScene();
+      }
+      return {
+        resultsVisible: !document.getElementById('rushPanel').classList.contains('hidden'),
+        title: document.getElementById('rushTitle').textContent,
+        chapter: state.story2 && state.story2.chapter,
+        outcome: state.story2 && state.story2.outcome,
+        finished: !!(state.story2 && state.story2.finished),
+        clears: profile.story2.clears,
+      };
+    });
+  }
+
+  // Chapter 1: boss at hp 0 and a lethal bullet in the same frame.
+  await startStory2SkippingScenes();
+  await page.evaluate(() => {
+    state.enemies = []; state.spawnQueue = [];
+    state.waveInStage = WAVES_PER_STAGE;
+    spawnWave();
+    cancelScene();
+    state.boss.hp = 0;
+    state.boss.entering = 0;
+    state.boss.x = 60; state.boss.y = 60;
+  });
+  await lethalBulletOnPlayer();
+  const chapterRace = await walkScenesToResults();
+  check('R48 same-frame death+boss kill: no chapter advance',
+    chapterRace.chapter === 1 && chapterRace.outcome === 'dead', JSON.stringify(chapterRace));
+  check('R48 same-frame death+boss kill: defeat results only',
+    chapterRace.resultsVisible && chapterRace.title === 'STORY 2 RESULT' && chapterRace.finished && chapterRace.clears === 0,
+    JSON.stringify(chapterRace));
+  await page.evaluate(() => { document.getElementById('rushTitleButton').click(); });
+  await sleep(300);
+
+  // Finale: echo core at hp 0 and a lethal bullet in the same frame.
+  await startStory2SkippingScenes();
+  await page.evaluate(() => {
+    state.story2.chapter = 6;
+    state.stage = STORY2_CHAPTERS[5].powerStage;
+    state.enemies = []; state.spawnQueue = [];
+    state.waveInStage = WAVES_PER_STAGE;
+    spawnWave();
+    cancelScene();
+    state.boss.hp = 0;
+    state.boss.entering = 0;
+    state.boss.x = 60; state.boss.y = 60;
+  });
+  await lethalBulletOnPlayer();
+  const finaleRace = await walkScenesToResults();
+  check('R48 same-frame death+finale kill: no clear recorded',
+    finaleRace.clears === 0 && finaleRace.outcome === 'dead', JSON.stringify(finaleRace));
+  check('R48 same-frame death+finale kill: defeat results only',
+    finaleRace.resultsVisible && finaleRace.title === 'STORY 2 RESULT' && finaleRace.finished,
+    JSON.stringify(finaleRace));
+  await page.evaluate(() => { document.getElementById('rushTitleButton').click(); });
+  await sleep(300);
+
+  // Normal game over (no boss): results -> title -> continue the
+  // existing campaign save.
+  await startStory2SkippingScenes();
+  await page.evaluate(() => { state.enemies = []; state.spawnQueue = []; state.boss = null; state.waveInStage = 1; });
+  await lethalBulletOnPlayer();
+  const gameOver = await walkScenesToResults();
+  check('normal game over reaches defeat results',
+    gameOver.resultsVisible && gameOver.title === 'STORY 2 RESULT' && gameOver.finished,
+    JSON.stringify(gameOver));
+  await page.evaluate(() => { document.getElementById('rushTitleButton').click(); });
+  await sleep(300);
+  const backTitle = await page.evaluate((snap) => ({
+    story2: state.story2,
+    menuVisible: !document.getElementById('menuPanel').classList.contains('hidden'),
+    continueVisible: !document.getElementById('continueButton').hidden,
+    continueText: document.getElementById('continueButton').textContent,
+    unchanged: window.__existingSnapshot() === snap,
+  }), snapshot2);
+  check('game over returns to title with continue offered',
+    backTitle.story2 === null && backTitle.menuVisible && backTitle.continueVisible
+      && backTitle.continueText.includes('STAGE 13'), JSON.stringify(backTitle));
+  check('existing records untouched through R48 paths', backTitle.unchanged);
+  await page.evaluate(() => { document.getElementById('continueButton').click(); });
+  await sleep(400);
+  const continued = await page.evaluate(() => {
+    endScene();
+    const save = JSON.parse(localStorage.getItem('neo-pixel-assault-save-v2'));
+    return {
+      stage: state.stage, score: state.score, story2: state.story2,
+      menuHidden: document.getElementById('menuPanel').classList.contains('hidden'),
+      saveStage: save.stage, saveScore: save.score,
+    };
+  });
+  check('continue restores existing campaign save',
+    continued.stage === 13 && continued.score === 123456 && continued.story2 === null
+      && continued.menuHidden && continued.saveStage === 13 && continued.saveScore === 123456,
+    JSON.stringify(continued));
+
   check('no page errors', errors.length === 0, errors.join(' | '));
 
   await browser.close();

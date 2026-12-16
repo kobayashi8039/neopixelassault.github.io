@@ -531,7 +531,21 @@ function startStory2() {
 // transition minus its record bookkeeping: bonus, next chapter
 // setup, clear+briefing scene, purification reset on scene end.
 // No campaign save, no existing-stat updates (R42).
+// R48: first determination wins. Within one frame the player-hit
+// checks run before the boss-defeat block, so a same-frame death
+// latches outcome='dead' in playerHit and a chapter clear / ending
+// resolved later in that frame must not also determine victory.
+// 'chapter' only latches while its transition scene is up, so a
+// cancelled scene cannot wedge later chapters.
+function story2OutcomeLatched() {
+  if (!state.story2 || state.story2.finished) return true;
+  const o = state.story2.outcome;
+  return o === 'dead' || o === 'cleared' || (o === 'chapter' && state.cutscene);
+}
+
 function story2ChapterClear() {
+  if (story2OutcomeLatched()) return;
+  state.story2.outcome = 'chapter';
   const cleared = story2ChapterDef();
   // R42: existing lifetime stats / achievements / daily missions
   // are not updated by story 2; only the per-stage flags reset.
@@ -548,10 +562,19 @@ function story2ChapterClear() {
   state.bombs = Math.min(bombCap(), state.bombs + 1);
   setupGimmicksForStage();
   spawnWave();
-  playScene([...cleared.clearLines, ...story2BriefingLines()], () => resetPurificationForStage());
+  playScene([...cleared.clearLines, ...story2BriefingLines()], () => {
+    // R48: the chapter transition is over; release the latch so the
+    // next chapter can determine its own outcome.
+    if (state.story2) state.story2.outcome = null;
+    resetPurificationForStage();
+  });
 }
 
 function story2Ending() {
+  // R48: see story2OutcomeLatched — a same-frame death already
+  // determined defeat; do not record a clear on top of it.
+  if (story2OutcomeLatched()) return;
+  state.story2.outcome = 'cleared';
   state.story2.cleared = true;
   state.ending = true;
   // R42: as in story2ChapterClear — flags reset, records stay
@@ -577,6 +600,9 @@ function story2Ending() {
 // persist in the profile only.
 function story2Finish(cleared) {
   if (!state.story2 || state.story2.finished) return;
+  // R48: a latched clear is final — a late defeat determination
+  // must not overwrite the victory results.
+  if (!cleared && state.story2.outcome === 'cleared') return;
   state.story2.finished = true;
   state.running = false;
   stopBgm();
